@@ -104,7 +104,7 @@ export default function SocialPage() {
       if (connected === 'facebook' && ig === 'true') setPublishPlatform('instagram');
     }
     if (oauthError) {
-      setError(`Social connection failed (${oauthError}). Check the platform app keys/redirect URI in .env and try again.`);
+      setError(`Social connection failed (${oauthError}). Check the platform app credentials / redirect URIs (Facebook & Instagram: Settings → Meta app setup) and try again.`);
     }
     // Clear the query string so refresh doesn't repeat the notice.
     if (connected || oauthError) {
@@ -376,8 +376,20 @@ export default function SocialPage() {
                       </button>
                     ) : (
                       <div className="text-xs leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-                        OAuth keys are not set in server <code>.env</code> for {info.label}. Add the app credentials
-                        and redirect URI, then restart the API before connecting.
+                        {platform === 'facebook' || platform === 'instagram' ? (
+                          <>
+                            Meta App ID &amp; App Secret are not configured yet. The owner can add them in{' '}
+                            <Link href="/settings" className="font-medium underline">
+                              Settings → Social setup
+                            </Link>
+                            ; Connect becomes active immediately.
+                          </>
+                        ) : (
+                          <>
+                            OAuth keys are not set in server <code>.env</code> for {info.label}. Add the app credentials
+                            and redirect URI, then restart the API before connecting.
+                          </>
+                        )}
                       </div>
                     )}
                   </div>
@@ -402,7 +414,7 @@ export default function SocialPage() {
               <p className="text-slate-600 max-w-lg mx-auto">
                 {PLATFORM_ORDER.some((p) => configured[p])
                   ? 'Use the Connect buttons above to link your own Facebook Page, Instagram, YouTube or LinkedIn account.'
-                  : 'No platform OAuth apps are configured on the server yet. Once credentials are added to .env, Connect buttons will become active here and on the dashboard.'}
+                  : 'No platform OAuth apps are configured yet. For Facebook & Instagram the owner can add the Meta App ID & Secret in Settings → Social setup. For YouTube & LinkedIn, add the server OAuth keys — Connect buttons then become active here and on the dashboard.'}
               </p>
             </div>
           ) : (

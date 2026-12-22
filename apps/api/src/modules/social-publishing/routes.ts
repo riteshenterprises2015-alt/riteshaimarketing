@@ -9,7 +9,7 @@ import { SocialPublishSchema } from '../../shared';
 import {
   getOAuthUrl,
   getOAuthConfigStatus,
-  isPlatformConfigured,
+  resolveOAuthCredentials,
   exchangeOAuthCode,
   socialPublishingService,
   SocialPlatform,
@@ -53,7 +53,8 @@ router.get(
     if (!isPlatform(platform)) {
       return res.status(400).json({ error: `Unsupported platform: ${platform}` });
     }
-    if (!isPlatformConfigured(platform)) {
+    const credentials = await resolveOAuthCredentials(platform);
+    if (!credentials) {
       const envNames: Record<SocialPlatform, string> = {
         facebook: 'FACEBOOK_APP_ID, FACEBOOK_APP_SECRET, FACEBOOK_REDIRECT_URI',
         instagram: 'INSTAGRAM_APP_ID (or FACEBOOK_APP_ID), INSTAGRAM_APP_SECRET (or FACEBOOK_APP_SECRET), INSTAGRAM_REDIRECT_URI',
@@ -61,7 +62,10 @@ router.get(
         linkedin: 'LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET, LINKEDIN_REDIRECT_URI',
       };
       return res.status(400).json({
-        error: `${platform} OAuth is not configured on the server. Set ${envNames[platform]} in .env and restart the API.`,
+        error:
+          platform === 'facebook' || platform === 'instagram'
+            ? `${platform} OAuth is not configured yet. The owner can add the Meta App ID and App Secret in Settings → Social setup (or set ${envNames[platform]} in the server environment).`
+            : `${platform} OAuth is not configured on the server. Set ${envNames[platform]} in .env and restart the API.`,
         platform,
         configured: false,
       });
@@ -73,7 +77,7 @@ router.get(
         env.JWT_SECRET,
         { expiresIn: '15m' }
       );
-      const authUrl = getOAuthUrl(platform, state);
+      const authUrl = getOAuthUrl(platform, state, credentials);
       res.json({ authUrl, platform });
     } catch (err: any) {
       res.status(400).json({ error: err.message || 'OAuth not configured for this platform' });
@@ -261,7 +265,7 @@ router.get(
     const accounts = await socialPublishingService.getAccounts(req.user!.id);
     res.json({
       accounts,
-      configured: getOAuthConfigStatus(),
+      configured: await getOAuthConfigStatus(),
     });
   }
 );

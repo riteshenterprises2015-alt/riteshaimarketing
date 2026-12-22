@@ -4,13 +4,30 @@
  * Tokens encrypted at rest. Retry + failure logging.
  */
 
-import { env } from '../../config';
 import { logger } from '../../lib/logger';
 import { db } from '../../lib/db';
 import { encrypt, decrypt } from '../../lib/encryption';
 import { getSignedFileUrl } from '../storage';
+import {
+  type OAuthCredentials,
+  type OAuthPlatform,
+  getEnvOAuthUrlParts,
+  resolveOAuthCredentials,
+} from './oauth-config';
 
-export type SocialPlatform = 'youtube' | 'facebook' | 'instagram' | 'linkedin';
+export type SocialPlatform = OAuthPlatform;
+
+// Re-exported so existing imports from the social-publishing service keep working.
+export {
+  META_PROVIDER,
+  getEnvOAuthCredentials,
+  getMetaIntegrationSummary,
+  getMetaRedirectUris,
+  getOAuthConfigStatus,
+  isMetaEnvManaged,
+  resolveOAuthCredentials,
+} from './oauth-config';
+export type { MetaIntegrationSummary, OAuthCredentials } from './oauth-config';
 
 export interface SocialAccountInfo {
   id: string;
@@ -62,52 +79,19 @@ export interface MetaAccountInfo {
 // OAuth URL builders
 // ============================================================================
 
-export function isPlatformConfigured(platform: SocialPlatform): boolean {
-  switch (platform) {
-    case 'youtube':
-      return !!(env.YOUTUBE_CLIENT_ID && env.YOUTUBE_CLIENT_SECRET && env.YOUTUBE_REDIRECT_URI);
-    case 'facebook':
-      return !!(env.FACEBOOK_APP_ID && env.FACEBOOK_APP_SECRET && env.FACEBOOK_REDIRECT_URI);
-    case 'instagram':
-      // Instagram publishing uses Facebook Login for Business (same Meta app as the Facebook Page).
-      return !!(
-        (env.INSTAGRAM_APP_ID || env.FACEBOOK_APP_ID) &&
-        (env.INSTAGRAM_APP_SECRET || env.FACEBOOK_APP_SECRET) &&
-        (env.INSTAGRAM_REDIRECT_URI || env.FACEBOOK_REDIRECT_URI)
-      );
-    case 'linkedin':
-      return !!(env.LINKEDIN_CLIENT_ID && env.LINKEDIN_CLIENT_SECRET && env.LINKEDIN_REDIRECT_URI);
-    default:
-      return false;
-  }
-}
-
-export function getOAuthConfigStatus(): Record<SocialPlatform, boolean> {
-  return {
-    youtube: isPlatformConfigured('youtube'),
-    facebook: isPlatformConfigured('facebook'),
-    instagram: isPlatformConfigured('instagram'),
-    linkedin: isPlatformConfigured('linkedin'),
-  };
-}
-
-export function getOAuthUrl(platform: SocialPlatform, state?: string): string {
-  const redirectUris: Record<SocialPlatform, string> = {
-    youtube: env.YOUTUBE_REDIRECT_URI || '',
-    facebook: env.FACEBOOK_REDIRECT_URI || '',
-    instagram: env.INSTAGRAM_REDIRECT_URI || env.FACEBOOK_REDIRECT_URI || '',
-    linkedin: env.LINKEDIN_REDIRECT_URI || '',
-  };
-
-  const clientIds: Record<SocialPlatform, string> = {
-    youtube: env.YOUTUBE_CLIENT_ID || '',
-    facebook: env.FACEBOOK_APP_ID || '',
-    instagram: env.INSTAGRAM_APP_ID || env.FACEBOOK_APP_ID || '',
-    linkedin: env.LINKEDIN_CLIENT_ID || '',
-  };
-
-  const redirectUri = redirectUris[platform];
-  const clientId = clientIds[platform];
+/**
+ * Build the provider authorization URL.
+ * Pass `credentials` resolved via resolveOAuthCredentials() (env or owner-saved
+ * Meta app config). When omitted, only env credentials are used (legacy/tests).
+ */
+export function getOAuthUrl(
+  platform: SocialPlatform,
+  state?: string,
+  credentials?: OAuthCredentials | null
+): string {
+  const resolved = credentials === undefined ? getEnvOAuthUrlParts(platform) : credentials;
+  const redirectUri = resolved?.redirectUri || '';
+  const clientId = resolved?.clientId || '';
 
   if (!redirectUri || !clientId) {
     throw new Error(`${platform} OAuth not configured`);
@@ -180,29 +164,34 @@ export async function exchangeOAuthCode(
     pageId?: string;
   }>;
 }> {
+  const credentials = await resolveOAuthCredentials(platform);
+  if (!credentials) {
+    throw new Error(`${platform} OAuth not configured`);
+  }
+
   switch (platform) {
     case 'youtube':
-      return exchangeYouTubeToken(code);
+      return exchangeYouTubeToken(code, credentials);
     case 'facebook':
-      return exchangeFacebookToken(code);
+      return exchangeFacebookToken(code, credentials);
     case 'instagram':
-      return exchangeInstagramToken(code);
+      return exchangeInstagramToken(code, credentials);
     case 'linkedin':
-      return exchangeLinkedInToken(code);
+      return exchangeLinkedInToken(code, credentials);
     default:
       throw new Error(`Unknown platform: ${platform}`);
   }
 }
 
-async function exchangeYouTubeToken(code: string) {
+async function exchangeYouTubeToken(code: string, creds: OAuthCredentials) {
   const resp = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       code,
-      client_id: env.YOUTUBE_CLIENT_ID || '',
-      client_secret: env.YOUTUBE_CLIENT_SECRET || '',
-      redirect_uri: env.YOUTUBE_REDIRECT_URI || '',
+      client_id: creds.clientId,
+      client_secret: creds.clientSecret,
+      redirect_uri: creds.redirectUri,
       grant_type: 'authorization_code',
     }),
   });
@@ -217,13 +206,13 @@ async function exchangeYouTubeToken(code: string) {
   };
 }
 
-async function exchangeFacebookToken(code: string) {
+async function exchangeFacebookToken(code: string, creds: OAuthCredentials) {
   // Step 1: Exchange code for short-lived user access token
   const resp = await fetch(`https://graph.facebook.com/v18.0/oauth/access_token?` +
-    `client_id=${env.FACEBOOK_APP_ID}&` +
-    `redirect_uri=${encodeURIComponent(env.FACEBOOK_REDIRECT_URI || '')}&` +
-    `client_secret=${env.FACEBOOK_APP_SECRET}&` +
-    `code=${code}`);
+    `client_id=${encodeURIComponent(creds.clientId)}&` +
+    `redirect_uri=${encodeURIComponent(creds.redirectUri)}&` +
+    `client_secret=${encodeURIComponent(creds.clientSecret)}&` +
+    `code=${encodeURIComponent(code)}`);
   if (!resp.ok) throw new Error(`Facebook token exchange failed: ${resp.status}`);
   const data = (await resp.json()) as { access_token?: string; expires_in?: number; id?: string };
   const userAccessToken = data.access_token || '';
@@ -272,17 +261,14 @@ async function exchangeFacebookToken(code: string) {
   };
 }
 
-async function exchangeInstagramToken(code: string) {
+async function exchangeInstagramToken(code: string, creds: OAuthCredentials) {
   // Instagram Business publishing uses Facebook Login: exchange the code for a
   // user token, then resolve the Page-linked Instagram Business account.
-  const appId = env.INSTAGRAM_APP_ID || env.FACEBOOK_APP_ID || '';
-  const appSecret = env.INSTAGRAM_APP_SECRET || env.FACEBOOK_APP_SECRET || '';
-  const redirectUri = env.INSTAGRAM_REDIRECT_URI || env.FACEBOOK_REDIRECT_URI || '';
   const resp = await fetch(
     `https://graph.facebook.com/v18.0/oauth/access_token?` +
-    `client_id=${encodeURIComponent(appId)}&` +
-    `redirect_uri=${encodeURIComponent(redirectUri)}&` +
-    `client_secret=${encodeURIComponent(appSecret)}&` +
+    `client_id=${encodeURIComponent(creds.clientId)}&` +
+    `redirect_uri=${encodeURIComponent(creds.redirectUri)}&` +
+    `client_secret=${encodeURIComponent(creds.clientSecret)}&` +
     `code=${encodeURIComponent(code)}`
   );
   if (!resp.ok) throw new Error(`Instagram token exchange failed: ${resp.status}`);
@@ -318,16 +304,16 @@ async function exchangeInstagramToken(code: string) {
   throw new Error('No Instagram Business account is linked to any Facebook Page');
 }
 
-async function exchangeLinkedInToken(code: string) {
+async function exchangeLinkedInToken(code: string, creds: OAuthCredentials) {
   const resp = await fetch('https://www.linkedin.com/oauth/v2/accessToken', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'authorization_code',
       code,
-      redirect_uri: env.LINKEDIN_REDIRECT_URI || '',
-      client_id: env.LINKEDIN_CLIENT_ID || '',
-      client_secret: env.LINKEDIN_CLIENT_SECRET || '',
+      redirect_uri: creds.redirectUri,
+      client_id: creds.clientId,
+      client_secret: creds.clientSecret,
     }),
   });
   if (!resp.ok) throw new Error(`LinkedIn token exchange failed: ${resp.status}`);

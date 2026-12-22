@@ -17,6 +17,7 @@ import analyticsRoutes from './modules/analytics';
 import aiRoutes from './modules/ai';
 import whatsappRoutes from './modules/whatsapp';
 import socialPublishingRoutes from './modules/social-publishing';
+import settingsRoutes from './modules/settings';
 import publishControlRoutes from './modules/social-publishing/publish-control';
 import leadsRoutes from './modules/leads/routes';
 
@@ -129,6 +130,7 @@ app.use('/api', analyticsRoutes);
 app.use('/api', aiRoutes);
 app.use('/api', whatsappRoutes);
 app.use('/api', socialPublishingRoutes);
+app.use('/api', settingsRoutes);
 app.use('/api', publishControlRoutes);
 app.use('/api', leadsRoutes);
 
@@ -163,6 +165,9 @@ app.get('/', (_req, res) => {
       'GET /api/social/accounts',
       'GET /api/social/oauth/:platform',
       'GET /api/social/oauth/:platform/callback',
+      'GET /api/settings/integrations',
+      'PUT /api/settings/integrations/meta',
+      'DELETE /api/settings/integrations/meta',
       'POST /api/social/accounts/:id/test',
       'GET /api/social/published',
       'POST /api/social/publish',

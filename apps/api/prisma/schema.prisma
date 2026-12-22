@@ -560,3 +560,17 @@ model LeadSource {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
+
+// ============================================================================
+// Owner-managed integration credentials (encrypted at rest)
+// ============================================================================
+
+model IntegrationConfig {
+  id                 String   @id() @default(uuid()) @db.Uuid
+  provider           String   @unique
+  appId              String
+  appSecretEncrypted String
+  updatedBy          String?  @db.Uuid
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
