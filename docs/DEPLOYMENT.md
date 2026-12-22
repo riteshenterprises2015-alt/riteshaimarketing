@@ -106,6 +106,14 @@ This repo deploys as **two Vercel projects** from the same GitHub repository, wi
 | API (Express, one serverless Function) | Vercel project e.g. `riteshe-api` | `apps/api` |
 | PostgreSQL (+ optional file storage) | Supabase project | — |
 
+> **Current production deployment (December 2026)**
+>
+> - Web: **https://riteshe-web.vercel.app** — Vercel project `riteshe-web`, Root Directory `apps/web`, Functions region `sin1` (Singapore), Node.js `26.x`.
+> - API: **https://riteshe-api.vercel.app** — Vercel project `riteshe-api`, Root Directory `apps/api`, Functions region `sin1`, Node.js `26.x`. `/health` reports `database: "ok"`, `redis: "not-configured"`, `storage: "not-configured"`.
+> - Database: Supabase project in **ap-southeast-1 (Singapore)**. The application lives in its own schema **`riteshe`** with the runtime role **`riteshe_app`** (the project's `public` schema belongs to another app and is untouched).
+> - Both projects were deployed with the Vercel CLI from the repo root (`vercel deploy --prod --project <name> --yes`). A `.vercelignore` at the repo root keeps `.env` out of CLI uploads.
+> - Integrations (social OAuth, live WhatsApp, real AI providers, Ads) are **not configured yet**; the UI and `/health` label those states truthfully. See B8.
+
 #### B1. Supabase database
 
 1. Create a Supabase project (Mumbai / Singapore region is closest for India).
@@ -113,7 +121,15 @@ This repo deploys as **two Vercel projects** from the same GitHub repository, wi
    - **`DATABASE_URL`** — **Transaction pooler**, port **6543**, with `?pgbouncer=true&connection_limit=1` appended. Used by the API at runtime (serverless functions open short-lived connections).
    - **`DIRECT_URL`** — **Session pooler / direct**, port **5432**. Used only by Prisma Migrate to apply schema changes.
 3. If the database password contains special characters (`@`, `#`, `%`, `:` …), URL-encode them.
-4. Security: the migrations enable **Row Level Security** on all 22 application tables (with no policies). Prisma connects as the table owner / `postgres` role and bypasses RLS, so the app works normally, while the Supabase auto-generated REST API (anon/authenticated keys) cannot read or write any business data.
+4. **Dedicated schema for a shared Supabase project (what production uses):** the project's `public` schema is already used by another app, so create an isolated schema and a non-superuser login role instead of writing into `public`:
+   ```sql
+   CREATE ROLE riteshe_app LOGIN PASSWORD '<strong-password>' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+   CREATE SCHEMA riteshe;
+   GRANT ALL ON SCHEMA riteshe TO riteshe_app;
+   ```
+   Point Prisma at that schema by appending `&schema=riteshe` (or `?schema=riteshe`) to both URLs. The pooler username becomes `riteshe_app.<project-ref>`.
+   For a fresh, empty Supabase project the default `public` schema and `postgres` role are fine — just append `?schema=public`.
+5. Security: the migrations enable **Row Level Security** on all 22 application tables (migration tracking table excluded) with no policies. Prisma connects as the table owner (`riteshe_app` or `postgres`), which bypasses RLS, so the app works normally, while `anon` / `authenticated` have neither `USAGE` on the `riteshe` schema nor any table privileges — the Supabase auto-generated REST API cannot read or write business data.
 
 > Supabase free projects pause after ~1 week of inactivity; open the dashboard to resume.
 
@@ -129,6 +145,8 @@ npm run db:deploy
 ```
 
 Expected: `Applying migration 20261222000000_init`, `Applying migration 20261223000000_enable_rls`, `All migrations have been successfully applied.`
+
+If you are using the dedicated `riteshe` schema from B1, append `&schema=riteshe` to `DATABASE_URL` and `?schema=riteshe` to `DIRECT_URL` (as in production). If a previous failed migrate attempt left a stale advisory lock, terminate idle `riteshe_app` sessions or retry the deploy.
 
 Do **not** run `npm run seed` against this database — it creates development users with the known password `Ritesh@2018`. Use the library-only import in B7 if you want the FMCG/Medical content library.
 
@@ -152,7 +170,7 @@ Check `git status` / `git ls-files` before pushing and confirm `.env` is NOT lis
 1. Vercel Dashboard → **Add New → Project** → import the GitHub repo.
 2. Project name: `riteshe-api`.
 3. **Root Directory:** `apps/api`. Framework Preset should auto-detect **Express** (no `vercel.json` needed; `apps/api/src/app.ts` exports the Express app and skips `app.listen()` on Vercel). Leave **Include source files outside of the Root Directory in the Build Step** enabled (default) — the API imports shared schemas from `packages/shared`.
-4. Node.js version: **20.x** or **22.x**.
+4. **Node.js Version: `26.x`** and **Function Region: `sin1` (Singapore)** if the database is in `ap-southeast-1`. Vercel rejects Node `20.x` as discontinued (December 2026), and cross-region functions↔Supabase calls add 2–5 s of latency per page (co-locating them brings requests down to ~0.2–0.6 s).
 5. Add environment variables (Production, and Preview if you want previews):
 
 | Variable | Value |
@@ -188,12 +206,17 @@ Check `git status` / `git ls-files` before pushing and confirm `.env` is NOT lis
    - `prisma generate` runs automatically during install via `postinstall`.
 
 6. **Deploy** and open `https://riteshe-api.vercel.app/health` → expect `{"status":"ok",...,"checks":{"database":"ok",...}}`.
+   - **CLI deploy (no Git connection required):** run from the repository root with `.vercelignore` present (it excludes `.env`, `.next`, `dist`, `node_modules`):
+     ```powershell
+     vercel deploy --prod --project riteshe-api --yes --archive=tgz
+     ```
+     Verify first with `vercel deploy --dry --project riteshe-api --yes`: the file list must not contain `.env`.
 
 #### B5. Deploy the Web project on Vercel
 
 1. Vercel Dashboard → **Add New → Project** → import the **same** repo.
 2. Project name: `riteshe-web`.
-3. **Root Directory:** `apps/web`; Framework Preset: **Next.js**. Keep **Include source files outside of the Root Directory in the Build Step** enabled (default).
+3. **Root Directory:** `apps/web`; Framework Preset: **Next.js**; **Node.js Version: `26.x`**; **Function Region: `sin1`**. Keep **Include source files outside of the Root Directory in the Build Step** enabled (default).
 4. Environment variables (Production):
 
 | Variable | Value |
@@ -204,6 +227,8 @@ Check `git status` / `git ls-files` before pushing and confirm `.env` is NOT lis
 5. Deploy → open `https://riteshe-web.vercel.app`.
    - The browser calls the API on `NEXT_PUBLIC_API_URL`; `CORS_ORIGIN` on the API must equal this web origin exactly.
    - `NEXT_PUBLIC_*` values are baked in at build time — change them only by redeploying.
+   - **CLI deploy:** `vercel deploy --prod --project riteshe-web --yes --archive=tgz` from the repository root.
+   - Deploy order for first-time setups: **API first, then Web** (the Web build needs the API URL to exist).
 
 #### B6. Connect the two projects
 
@@ -232,15 +257,19 @@ Then **Deployments → ⋯ → Redeploy** the API. If you later attach custom do
 
 #### B8. Enable real integrations later
 
-Add/change these variables on the **riteshe-api** Vercel project and redeploy:
+All of these are configured as **environment variables on the `riteshe-api` Vercel project** (Production + Preview), then the API is redeployed. The redirect URIs below are already present in the production API env so only the app credentials are missing.
 
-- **Social OAuth** — register these exact redirect URIs in each provider's developer console:
-  `https://riteshe-api.vercel.app/api/social/oauth/<facebook|instagram|youtube|linkedin>/callback`
-  Then set `FACEBOOK_APP_ID/SECRET`, `INSTAGRAM_APP_ID/SECRET` (or reuse the Facebook app), `YOUTUBE_CLIENT_ID/SECRET`, `LINKEDIN_CLIENT_ID/SECRET`, and the four `*_REDIRECT_URI` values.
-- **WhatsApp via Twilio** — set `MOCK_WHATSAPP=false`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM=whatsapp:+14155238886` (sandbox) or your approved sender. Join the Twilio Sandbox from the owner's phone (`join <sandbox-code>` sent to the sandbox number), and set the Twilio Sandbox inbound webhook URL to `https://riteshe-api.vercel.app/api/whatsapp/webhook` (HTTP POST). Owner replies `APPROVE`, `REJECT`, `MODIFY <notes>` are processed; numbers are normalized automatically.
-- **WhatsApp via Meta Cloud API** — set `WHATSAPP_PROVIDER=meta-whatsapp-business`, `META_WHATSAPP_TOKEN`, `META_WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, and use `https://riteshe-api.vercel.app/api/whatsapp/webhook` as the callback URL (the GET verification handshake is implemented). Business-initiated messages outside the 24-hour customer service window need an approved template.
-- **AI generation** — `MOCK_AI=false`, `NEMOTRON_API_KEY`, `NEMOTRON_BASE_URL`, `NEMOTRON_MODEL`.
-- **Media storage (optional)** — Supabase Storage is S3-compatible: `STORAGE_PROVIDER=s3`, `S3_ENDPOINT=https://<project-ref>.supabase.co/storage/v1/s3`, `S3_REGION=<project-region>`, `S3_BUCKET=<bucket>`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (Project Settings → Storage → S3 access keys).
+- **Social OAuth** — create one developer app per provider and register the exact callback URL:
+  - **YouTube:** Google Cloud project → enable *YouTube Data API v3* → OAuth consent screen (External) → Credentials → OAuth client ID (Web application). Authorized redirect URI: `https://riteshe-api.vercel.app/api/social/oauth/youtube/callback`. Scopes requested: `youtube.upload`, `youtube.readonly`. Set `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`.
+  - **Facebook Page:** Meta for Developers → Business app → Facebook Login for Business. Valid OAuth redirect URI: `https://riteshe-api.vercel.app/api/social/oauth/facebook/callback`. Scopes requested: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`, `pages_read_user_content`, `pages_manage_engagement`. Set `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` (and `META_APP_ID`, `META_APP_SECRET` for Ads/lead webhooks).
+  - **Instagram:** uses the same Meta app + Facebook Login. Add `https://riteshe-api.vercel.app/api/social/oauth/instagram/callback` as a valid OAuth redirect URI. Set `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` (or reuse the Facebook app values). The Instagram account must be a professional/business account linked to a Facebook Page.
+  - **LinkedIn:** LinkedIn Developer → Create app → request *Sign In with LinkedIn using OpenID Connect* and *Share on LinkedIn* products. Authorized redirect URL: `https://riteshe-api.vercel.app/api/social/oauth/linkedin/callback`. Scopes requested: `openid profile w_member_social`. Set `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`.
+  - **Current status:** none of the app IDs/secrets are set, so every platform reports `Not configured` on `/social` and the dashboard. App review may be required for production posting scopes (Meta/Instagram and LinkedIn `w_member_social`).
+- **WhatsApp via Twilio** — set `MOCK_WHATSAPP=false`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM=whatsapp:+14155238886` (sandbox) or your approved sender. Join the Twilio Sandbox from the owner's phone (`join <sandbox-code>` sent to the sandbox number), and set the Twilio Sandbox inbound webhook URL to `https://riteshe-api.vercel.app/api/whatsapp/webhook` (HTTP POST). Owner replies `APPROVE`, `REJECT`, `MODIFY <notes>` are processed; numbers are normalized automatically. **Current status:** `MOCK_WHATSAPP=true`, no Twilio credentials — settings show "MOCK mode — not delivered".
+- **WhatsApp via Meta Cloud API** — set `WHATSAPP_PROVIDER=meta-whatsapp-business`, `META_WHATSAPP_TOKEN`, `META_WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN` (already generated in production), and use `https://riteshe-api.vercel.app/api/whatsapp/webhook` as the callback URL (the GET verification handshake is implemented). Business-initiated messages outside the 24-hour customer service window need an approved template.
+- **AI generation** — `MOCK_AI=false`, `NEMOTRON_API_KEY`, `NEMOTRON_BASE_URL`, `NEMOTRON_MODEL`. The AI Generator page currently shows a `MOCK AI mode` banner. Image/video/voiceover flags (`MOCK_IMAGE`, `MOCK_VIDEO`, `MOCK_VOICEOVER`) stay `true` until corresponding provider keys are added.
+- **Ads** — Google Ads: `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET`, `GOOGLE_ADS_REFRESH_TOKEN`, `GOOGLE_ADS_LOGIN_CUSTOMER_ID`. Meta Ads: `META_APP_ID`, `META_APP_SECRET`, `META_ACCESS_TOKEN`, `META_AD_ACCOUNT_ID`. Keep `GOOGLE_ADS_REQUIRE_OWNER_APPROVAL=true` and `META_ADS_REQUIRE_OWNER_APPROVAL=true` so no campaign spend happens without owner approval. The `/ads` page labels both providers "not configured" and reports unconfigured accounts with HTTP 200 `{ configured: false, error }`.
+- **Media storage (optional)** — Supabase Storage is S3-compatible: `STORAGE_PROVIDER=s3`, `S3_ENDPOINT=https://<project-ref>.supabase.co/storage/v1/s3`, `S3_REGION=<project-region>`, `S3_BUCKET=<bucket>`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (Project Settings → Storage → S3 access keys). `/health` reports `storage: "not-configured"` until this is set.
 
 #### B9. Vercel troubleshooting
 
@@ -252,6 +281,10 @@ Add/change these variables on the **riteshe-api** Vercel project and redeploy:
 | Web calls `localhost:4000` or fails on Vercel | `NEXT_PUBLIC_API_URL` was missing at build time — set it and redeploy the web project. |
 | 401 and redirect to `/login` after some time | Access tokens last `JWT_ACCESS_TTL` (default 15m); log in again or raise the TTL. |
 | Build fails at `prisma generate` | Ensure the project's install runs workspace `postinstall` (do not disable lifecycle scripts). |
+| `Found invalid or discontinued Node.js Version: "20.x"` | Vercel now requires Node `26.x`; set **Project Settings → General → Node.js Version** (or `PATCH /v9/projects/{id}` with `{"nodeVersion":"26.x"}`) and redeploy. |
+| Pages take 2–5 s per request | Function region and database region differ. Put the Vercel projects and Supabase database in the same region (`sin1` for `ap-southeast-1`) and redeploy. |
+| `.env` accidentally uploaded with CLI deploy | Vercel CLI ignores `.gitignore` and only honours `.vercelignore`. Keep the repo-root `.vercelignore` committed and run `vercel deploy --dry --project <name> --yes` to verify `.env` is absent before deploying. |
+| `/ads` shows "not configured" without errors | Expected: unconfigured Ads providers return HTTP 200 `{ configured: false, error }`, and the UI labels them truthfully. |
 
 ### Option C: Kubernetes / Managed Platform
 

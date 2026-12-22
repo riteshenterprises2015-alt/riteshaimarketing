@@ -1,0 +1,13 @@
+# Files that must never be uploaded to a Vercel deployment.
+# Vercel CLI uses .vercelignore (not .gitignore) when packaging local deploys.
+.env
+.env.*
+!.env.example
+.git
+.vercel
+node_modules
+.next
+dist
+coverage
+*.log
+*.tsbuildinfo

@@ -2,6 +2,10 @@
 
 AI-powered marketing automation for **Ritesh Enterprises** — MargERP accounting and inventory software sales & service in India.
 
+- **Live web app:** https://riteshe-web.vercel.app
+- **Live API health:** https://riteshe-api.vercel.app/health
+- **Production stack:** Vercel (web + API, Singapore region) + Supabase Postgres (schema `riteshe`, RLS enabled) — see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#option-b-vercel--supabase-recommended).
+
 ## Overview
 
 This platform transforms your supplied business content (topics, customer problems, product features, segments, offers, content ideas) into marketing assets:

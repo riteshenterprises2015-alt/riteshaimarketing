@@ -42,7 +42,10 @@ router.get(
       const info = await googleAdsService.getAccountInfo();
       res.json({ info, configured: true });
     } catch (err: any) {
-      res.status(400).json({
+      // An unconfigured Ads integration is an expected state, not a client
+      // error. Return 200 with configured:false so the UI can label it
+      // truthfully without logging failed network requests.
+      res.json({
         configured: false,
         error: err.message || 'Google Ads not configured',
       });
@@ -413,7 +416,8 @@ router.get(
       const info = await metaAdsService.getAccountInfo();
       res.json({ info, configured: true });
     } catch (err: any) {
-      res.status(400).json({
+      // Unconfigured state is reported honestly without an error status.
+      res.json({
         configured: false,
         error: err.message || 'Meta Ads not configured',
       });
