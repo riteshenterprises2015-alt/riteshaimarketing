@@ -1,0 +1,33 @@
+{
+  "name": "riteshe-ai-marketing",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI Marketing Automation Platform for Ritesh Enterprises (MargERP accounting & inventory software, India)",
+  "workspaces": [
+    "apps/web",
+    "apps/api",
+    "packages/shared"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm run dev --workspace=apps/web\" \"npm run dev --workspace=apps/api\"",
+    "dev:web": "npm run dev --workspace=apps/web",
+    "dev:api": "npm run dev --workspace=apps/api",
+    "build": "npm run build --workspace=apps/web && npm run build --workspace=apps/api",
+    "test": "npm run test --workspace=apps/web && npm run test --workspace=apps/api",
+    "test:api": "npm run test --workspace=apps/api",
+    "test:web": "npm run test --workspace=apps/web",
+    "lint": "npm run lint --workspace=apps/web && npm run lint --workspace=apps/api",
+    "seed": "node apps/api/scripts/seed.js",
+    "seed:library": "node apps/api/scripts/seed.js --library-only",
+    "postinstall": "npm run build --workspace=packages/shared",
+    "db:deploy": "npm run db:deploy --workspace=apps/api",
+    "db:migrate": "npm run db:migrate --workspace=apps/api",
+    "db:studio": "npm run db:studio --workspace=apps/api"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

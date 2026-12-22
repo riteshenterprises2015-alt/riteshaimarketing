@@ -1,0 +1,562 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  MARKETER
+  VIEWER
+}
+
+enum ContentStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  MODIFICATION_REQUESTED
+  PUBLISHED
+  FAILED
+  ARCHIVED
+}
+
+enum ContentFormat {
+  SHORT_VIDEO
+  IMAGE_POST
+  CAROUSEL
+  TEXT_POST
+  REEL
+  YOUTUBE_VIDEO
+  AD_COPY
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  THUMBNAIL
+  VOICEOVER
+  SUBTITLE
+}
+
+enum MediaStatus {
+  QUEUED
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum SocialPlatform {
+  YOUTUBE
+  FACEBOOK
+  INSTAGRAM
+  LINKEDIN
+}
+
+enum AdsPlatform {
+  GOOGLE_ADS
+  META_ADS
+}
+
+enum JobType {
+  PUBLISH
+  MEDIA_GENERATE
+  METRICS_SYNC
+  ADS_SYNC
+  WEEKLY_REPORT
+}
+
+enum JobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+  RETRIED
+}
+
+enum ApprovalDecision {
+  APPROVED
+  REJECTED
+  MODIFICATION_REQUESTED
+  PENDING
+  EXPIRED
+}
+
+model User {
+  id                String   @id() @default(uuid()) @db.Uuid
+  email             String   @unique
+  passwordHash      String
+  fullName          String
+  role              UserRole @default(MARKETER)
+  phone             String?
+  whatsappOptIn     Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  emailVerified     Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  deletedAt         DateTime?
+
+  contentItems      ContentItem[] @relation("ContentItemCreator")
+  contentVersions   ContentVersion[]
+  approvals         Approval[]
+  socialAccounts    SocialAccount[]
+  googleAdsCampaigns GoogleAdsCampaign[] @relation("GoogleAdsCampaignCreator")
+  metaAdsCampaigns   MetaAdsCampaign[] @relation("MetaAdsCampaignCreator")
+  auditLogs         AuditLog[]
+  contentTopicsCreated ContentTopic[] @relation("ContentTopicCreator")
+  contentItemsApproved ContentItem[] @relation("ContentItemApprover")
+  googleAdsCampaignsApproved GoogleAdsCampaign[] @relation("GoogleAdsCampaignApprover")
+  metaAdsCampaignsApproved MetaAdsCampaign[] @relation("MetaAdsCampaignApprover")
+  instagramAccounts InstagramAccount[] @relation("InstagramAccountUser")
+  leads             Lead[] @relation("LeadAssignee")
+  leadActivities    LeadActivity[] @relation("LeadActivityApprover")
+}
+
+model BusinessProfile {
+  id            String   @id() @default(uuid()) @db.Uuid
+  businessName  String
+  businessType  String
+  location      String
+  website       String?
+  brandVoice    String?
+  ctaText       String?
+  ctaPhone      String?
+  ctaWebsite    String?
+  brandColors   Json?
+  logoUrl       String?
+  about         String?
+  updatedAt     DateTime @updatedAt
+}
+
+model ContentTopic {
+  id          String   @id() @default(uuid()) @db.Uuid
+  title       String
+  category    String
+  description String?
+  businessSegment String?
+  keywords    Json?
+  isActive    Boolean  @default(true)
+  createdBy   String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdByUser User? @relation("ContentTopicCreator", fields: [createdBy], references: [id])
+  contentItems ContentItem[] @relation("ContentTopicItems")
+}
+
+model ContentItem {
+  id                   String         @id() @default(uuid()) @db.Uuid
+  topicId              String?        @db.Uuid
+  title                String
+  format               String
+  targetPlatforms      Json
+  businessSegment      String?
+  status               ContentStatus  @default(DRAFT)
+  priority             Int            @default(0)
+  scheduledFor         DateTime?
+  publishedAt          DateTime?
+  createdBy            String?        @db.Uuid
+  approvedBy           String?        @db.Uuid
+  approvedAt           DateTime?
+  approvalExpiresAt    DateTime?
+  rejectionReason      String?
+  approvedVersionId    String?        @db.Uuid
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  topic                ContentTopic?   @relation("ContentTopicItems", fields: [topicId], references: [id])
+  versions             ContentVersion[] @relation("ContentItemVersions")
+  approvals            Approval[]
+  media                GeneratedMedia[]
+  publishedContent     PublishedContent[]
+  creator              User?           @relation("ContentItemCreator", fields: [createdBy], references: [id])
+  approver             User?           @relation("ContentItemApprover", fields: [approvedBy], references: [id])
+  approvedVersion      ContentVersion? @relation("ContentItemApprovedVersion", fields: [approvedVersionId], references: [id])
+}
+
+model ContentVersion {
+  id             String   @id() @default(uuid()) @db.Uuid
+  contentItemId  String   @db.Uuid
+  versionNumber  Int
+  hook           String?
+  script         String?
+  imagePrompt    String?
+  caption        String?
+  hashtags       Json?
+  youtubeTitle   String?
+  youtubeDescription String?
+  facebookCaption String?
+  instagramCaption String?
+  linkedinPost   String?
+  cta            String?
+  platformMetadata Json?
+  createdBy      String?  @db.Uuid
+  createdAt      DateTime @default(now())
+
+  contentItem    ContentItem @relation("ContentItemVersions", fields: [contentItemId], references: [id])
+  creator        User?       @relation(fields: [createdBy], references: [id])
+  media          GeneratedMedia[]
+  approvals      Approval[]
+  publishedContent PublishedContent[]
+  approvedByContentItems ContentItem[] @relation("ContentItemApprovedVersion")
+
+  @@unique([contentItemId, versionNumber])
+}
+
+model Approval {
+  id                String          @id() @default(uuid()) @db.Uuid
+  contentItemId     String          @db.Uuid
+  contentVersionId  String          @db.Uuid
+  whatsappMessageSid String?
+  whatsappTo        String
+  decision          ApprovalDecision @default(PENDING)
+  decidedBy         String?         @db.Uuid
+  decidedAt         DateTime?
+  modificationNotes String?
+  expiresAt         DateTime
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  contentItem       ContentItem @relation(fields: [contentItemId], references: [id])
+  contentVersion    ContentVersion @relation(fields: [contentVersionId], references: [id])
+  decider           User?         @relation(fields: [decidedBy], references: [id])
+}
+
+model GeneratedMedia {
+  id             String      @id() @default(uuid()) @db.Uuid
+  contentItemId  String?     @db.Uuid
+  contentVersionId String?   @db.Uuid
+  mediaType      String
+  provider       String
+  providerJobId  String?
+  fileUrl        String
+  filePath       String?
+  fileSize       Int?
+  mimeType       String?
+  durationSeconds Int?
+  width          Int?
+  height         Int?
+  status         MediaStatus @default(QUEUED)
+  errorMessage   String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  readyAt        DateTime?
+
+  contentItem    ContentItem?   @relation(fields: [contentItemId], references: [id])
+  contentVersion ContentVersion? @relation(fields: [contentVersionId], references: [id])
+}
+
+model SocialAccount {
+  id                 String   @id() @default(uuid()) @db.Uuid
+  userId             String   @db.Uuid
+  platform           String
+  accountName        String
+  accountId          String
+  pageId             String?
+  accessTokenEncrypted String
+  refreshTokenEncrypted String?
+  tokenExpiresAt     DateTime?
+  scope              Json?
+  isActive           Boolean  @default(true)
+  profilePictureUrl  String?
+  pageCategory       String?
+  instagramAccountId String?
+  instagramAccountUsername String?
+  accessTokenScopes  Json?
+  lastSyncAt         DateTime?
+  isVerified         Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  user               User @relation(fields: [userId], references: [id])
+  instagramAccount   InstagramAccount?
+  publishedContent   PublishedContent[]
+}
+
+model InstagramAccount {
+  id                 String   @id() @default(uuid()) @db.Uuid
+  userId             String   @db.Uuid
+  facebookPageId     String?  @unique @db.Uuid
+  instagramAccountId String @unique
+  instagramUsername  String
+  instagramProfilePictureUrl String?
+  accessTokenEncrypted String
+  tokenExpiresAt     DateTime?
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  user               User @relation("InstagramAccountUser", fields: [userId], references: [id])
+  facebookPage       SocialAccount? @relation(fields: [facebookPageId], references: [id])
+}
+
+model MetaWebhookSubscription {
+  id          String   @id() @default(uuid()) @db.Uuid
+  objectType  String   // 'page' | 'instagram'
+  callbackUrl String
+  verifyToken String
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model PublishedContent {
+  id                String   @id() @default(uuid()) @db.Uuid
+  contentItemId     String   @db.Uuid
+  contentVersionId  String   @db.Uuid
+  socialAccountId   String   @db.Uuid
+  platform          String
+  externalPostId    String?
+  externalUrl       String?
+  status            String
+  publishedAt       DateTime?
+  errorMessage      String?
+  retryCount        Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  contentItem       ContentItem @relation(fields: [contentItemId], references: [id])
+  contentVersion    ContentVersion @relation(fields: [contentVersionId], references: [id])
+  socialAccount     SocialAccount @relation(fields: [socialAccountId], references: [id])
+  metrics           PlatformMetric[]
+}
+
+model PlatformMetric {
+  id             String   @id() @default(uuid()) @db.Uuid
+  publishedContentId String @db.Uuid
+  platform       String
+  metricDate     DateTime @default(now())
+  views          Int      @default(0)
+  reach          Int      @default(0)
+  engagement     Int      @default(0)
+  clicks         Int      @default(0)
+  ctr            Float    @default(0)
+  likes          Int      @default(0)
+  shares         Int      @default(0)
+  comments       Int      @default(0)
+  saves          Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  publishedContent PublishedContent @relation(fields: [publishedContentId], references: [id])
+
+  @@index([platform, metricDate])
+}
+
+model GoogleAdsCampaign {
+  id                  String   @id() @default(uuid()) @db.Uuid
+  customerId          String
+  campaignName        String
+  status              String
+  campaignType        String?
+  budgetAmountCents   Int?
+  budgetCurrency      String   @default("INR")
+  biddingStrategy     String?
+  targeting           Json?
+  adGroups            Json?
+  keywords            Json?
+  adCopy              Json?
+  landingPageUrl      String?
+  externalCampaignId  String?
+  requiresOwnerApproval Boolean @default(true)
+  approvedBy          String?  @db.Uuid
+  approvedAt          DateTime?
+  createdBy           String?  @db.Uuid
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  approver            User?     @relation("GoogleAdsCampaignApprover", fields: [approvedBy], references: [id])
+  creator             User?     @relation("GoogleAdsCampaignCreator", fields: [createdBy], references: [id])
+  keywordEntries      GoogleAdsKeyword[] @relation("GoogleAdsKeywordCampaign")
+}
+
+model GoogleAdsKeyword {
+  id                String   @id() @default(uuid()) @db.Uuid
+  campaignId        String   @db.Uuid
+  keyword           String
+  matchType         String?
+  avgMonthlySearches Int?
+  competition       String?
+  topOfPageBidCents  Int?
+  suggestedBidCents   Int?
+  createdAt         DateTime @default(now())
+
+  campaign          GoogleAdsCampaign @relation("GoogleAdsKeywordCampaign", fields: [campaignId], references: [id])
+}
+
+model MetaAdsCampaign {
+  id                  String   @id() @default(uuid()) @db.Uuid
+  adAccountId         String
+  campaignName        String
+  status              String
+  objective           String?
+  budgetAmountCents   Int?
+  budgetCurrency      String   @default("INR")
+  bidStrategy         String?
+  targeting           Json?
+  creatives           Json?
+  externalCampaignId  String?
+  requiresOwnerApproval Boolean @default(true)
+  approvedBy          String?  @db.Uuid
+  approvedAt          DateTime?
+  createdBy           String?  @db.Uuid
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  approver            User?     @relation("MetaAdsCampaignApprover", fields: [approvedBy], references: [id])
+  creator             User?     @relation("MetaAdsCampaignCreator", fields: [createdBy], references: [id])
+}
+
+model AdsMetric {
+  id                  String   @id() @default(uuid()) @db.Uuid
+  platform            String
+  campaignId          String?
+  metricDate          DateTime @default(now())
+  spendCents          Int      @default(0)
+  impressions         Int      @default(0)
+  clicks              Int      @default(0)
+  ctr                 Float    @default(0)
+  cpcCents            Int      @default(0)
+  conversions         Int      @default(0)
+  costPerConversionCents Int   @default(0)
+  cplCents            Int      @default(0)
+  createdAt           DateTime @default(now())
+
+  @@index([platform, metricDate])
+}
+
+model Job {
+  id          String   @id() @default(uuid()) @db.Uuid
+  type        String
+  payload     Json
+  status      JobStatus @default(QUEUED)
+  attempts    Int      @default(0)
+  maxAttempts Int      @default(3)
+  runAt       DateTime
+  lockedAt    DateTime?
+  lockedBy    String?
+  errorMessage String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  completedAt DateTime?
+
+  @@index([status, runAt])
+}
+
+model AuditLog {
+  id         String   @id() @default(uuid()) @db.Uuid
+  userId     String?  @db.Uuid
+  action     String
+  resourceType String
+  resourceId String   @db.Uuid
+  details    Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  user       User?    @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+}
+
+model WebhookEvent {
+  id         String   @id() @default(uuid()) @db.Uuid
+  source     String
+  eventType  String
+  payload    Json
+  processed  Boolean  @default(false)
+  receivedAt DateTime @default(now())
+}
+
+// ============================================================================
+// Lead Management — Lead Generation & Online Sale
+// ============================================================================
+
+enum LeadSourceType {
+  FACEBOOK_COMMENT
+  INSTAGRAM_COMMENT
+  INSTAGRAM_DM
+  META_LEAD_AD
+  WHATSAPP_DIRECT
+  WEBSITE
+  REFERRAL
+  OTHER
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  DEMO_BOOKED
+  CLOSED_WON
+  CLOSED_LOST
+}
+
+enum LeadActivityType {
+  MESSAGE_RECEIVED
+  AUTO_RESPONSE_SENT
+  MANUAL_RESPONSE_SENT
+  STATUS_CHANGED
+  CALL_MADE
+  MEETING_BOOKED
+  SALE_CLOSED
+  NOTE_ADDED
+}
+
+model Lead {
+  id             String        @id() @default(uuid()) @db.Uuid
+  name           String
+  phone          String
+  email          String?
+  source         LeadSourceType
+  sourcePlatform String?
+  sourcePostId   String?
+  sourceCommentId String?
+  sourceAdId     String?
+  status         LeadStatus  @default(NEW)
+  interest       String?
+  budget         String?
+  timeline       String?
+  notes          String?
+  assignedTo     String?     @db.Uuid
+  lastContactedAt DateTime?
+  nextFollowUpAt DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  assignedToUser User? @relation("LeadAssignee", fields: [assignedTo], references: [id])
+  activities     LeadActivity[]
+}
+
+model LeadActivity {
+  id             String           @id() @default(uuid()) @db.Uuid
+  leadId         String           @db.Uuid
+  type           LeadActivityType
+  direction      String           // 'inbound' | 'outbound'
+  message        String?
+  whatsappMessageSid String?
+  autoResponded  Boolean         @default(false)
+  requiresApproval Boolean      @default(false)
+  approvedBy     String?         @db.Uuid
+  approvedAt     DateTime?
+  createdAt      DateTime        @default(now())
+
+  lead           Lead @relation(fields: [leadId], references: [id])
+  approver       User? @relation("LeadActivityApprover", fields: [approvedBy], references: [id])
+
+  @@index([leadId, createdAt])
+}
+
+model LeadSource {
+  id          String   @id() @default(uuid()) @db.Uuid
+  name        String
+  type        LeadSourceType
+  config      Json?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}

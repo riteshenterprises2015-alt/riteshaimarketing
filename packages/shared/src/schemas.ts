@@ -1,0 +1,427 @@
+import { z } from 'zod';
+
+// ============================================================================
+// Content Schemas
+// ============================================================================
+
+export const ContentTopicSchema = z.object({
+  title: z.string().min(1).max(200),
+  category: z.enum([
+    'customer_problem',
+    'product_feature',
+    'offer',
+    'general_businessman_topic',
+  ]),
+  description: z.string().optional(),
+  business_segment: z.enum([
+    'retail_trader',
+    'wholesaler',
+    'accountant',
+    'manufacturer',
+    'fmcg',
+    'medical',
+    'general',
+  ]).optional(),
+  keywords: z.array(z.string()).optional(),
+  is_active: z.boolean().optional(),
+});
+
+export const CONTENT_SEGMENT_VALUES = [
+  'retail_trader',
+  'wholesaler',
+  'accountant',
+  'manufacturer',
+  'fmcg',
+  'medical',
+  'general',
+] as const;
+
+export const CONTENT_FORMAT_VALUES = [
+  'short_video',
+  'image_post',
+  'carousel',
+  'text_post',
+  'reel',
+  'youtube_video',
+  'ad_copy',
+  'pdf',
+  'blog',
+  'whatsapp_message',
+] as const;
+
+export const ContentItemCreateSchema = z.object({
+  topic_id: z.string().uuid().optional().nullable(),
+  title: z.string().min(1).max(300),
+  format: z.enum(CONTENT_FORMAT_VALUES),
+  target_platforms: z.array(z.enum(['youtube', 'facebook', 'instagram', 'linkedin', 'google_ads', 'meta_ads'])).min(1),
+  business_segment: z.enum(CONTENT_SEGMENT_VALUES).optional(),
+  scheduled_for: z.string().datetime().optional().nullable(),
+  priority: z.number().int().min(0).max(10).optional(),
+});
+
+export const ContentItemUpdateSchema = z.object({
+  title: z.string().min(1).max(300).optional(),
+  format: z.enum(CONTENT_FORMAT_VALUES).optional(),
+  target_platforms: z.array(z.enum(['youtube', 'facebook', 'instagram', 'linkedin', 'google_ads', 'meta_ads'])).optional(),
+  status: z.enum([
+    'draft', 'pending_approval', 'approved', 'rejected', 'modification_requested', 'published', 'failed', 'archived'
+  ]).optional(),
+  scheduled_for: z.string().datetime().optional().nullable(),
+  priority: z.number().int().min(0).max(10).optional(),
+});
+
+export const ContentVersionCreateSchema = z.object({
+  content_item_id: z.string().uuid().optional(),
+  hook: z.string().optional(),
+  script: z.string().optional(),
+  image_prompt: z.string().optional(),
+  caption: z.string().optional(),
+  hashtags: z.array(z.string()).optional(),
+  youtube_title: z.string().optional(),
+  youtube_description: z.string().optional(),
+  facebook_caption: z.string().optional(),
+  instagram_caption: z.string().optional(),
+  linkedin_post: z.string().optional(),
+  cta: z.string().optional(),
+  platform_metadata: z.record(z.string(), z.any()).optional(),
+});
+
+// ============================================================================
+// Auth Schemas
+// ============================================================================
+
+export const LoginSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(8),
+});
+
+export const RegisterSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(8),
+  full_name: z.string().min(1).max(100),
+  role: z.enum(['owner', 'admin', 'marketer', 'viewer']).optional(),
+  phone: z.string().optional(),
+});
+
+export const ChangePasswordSchema = z.object({
+  current_password: z.string().min(1),
+  new_password: z.string().min(8),
+});
+
+// ============================================================================
+// WhatsApp Approval Schemas
+// ============================================================================
+
+export const ApprovalDecisionSchema = z.object({
+  content_item_id: z.string().uuid(),
+  decision: z.enum(['approved', 'rejected', 'modification_requested']),
+  modification_notes: z.string().optional(),
+});
+
+export const WhatsAppWebhookSchema = z.object({
+  message_sid: z.string(),
+  from: z.string(),
+  body: z.string(),
+  timestamp: z.string(),
+});
+
+// ============================================================================
+// Social Media Schemas
+// ============================================================================
+
+export const SocialAccountConnectSchema = z.object({
+  platform: z.enum(['youtube', 'facebook', 'instagram', 'linkedin']),
+  code: z.string(),
+});
+
+export const PublishContentSchema = z.object({
+  content_item_id: z.string().uuid(),
+  platform: z.enum(['youtube', 'facebook', 'instagram', 'linkedin']),
+  scheduled_for: z.string().datetime().optional().nullable(),
+});
+
+// ============================================================================
+// Google Ads Schemas
+// ============================================================================
+
+export const GoogleAdsCampaignCreateSchema = z.object({
+  campaign_name: z.string().min(1).max(200),
+  campaign_type: z.enum(['search', 'display', 'performance_max', 'shopping']),
+  budget_amount_cents: z.number().int().positive(),
+  targeting: z.record(z.string(), z.any()).optional(),
+  keywords: z.array(z.object({
+    keyword: z.string(),
+    match_type: z.enum(['broad', 'phrase', 'exact']),
+  })).optional(),
+  ad_copy: z.record(z.string(), z.any()).optional(),
+  landing_page_url: z.string().url().optional(),
+});
+
+export const GoogleAdsKeywordResearchSchema = z.object({
+  seed_keywords: z.array(z.string()).min(1),
+  location_id: z.string().optional(),
+  language_id: z.string().optional(),
+});
+
+// ============================================================================
+// Meta Ads Schemas
+// ============================================================================
+
+export const MetaAdsCampaignCreateSchema = z.object({
+  campaign_name: z.string().min(1).max(200),
+  objective: z.enum(['awareness', 'traffic', 'leads', 'sales']),
+  budget_amount_cents: z.number().int().positive(),
+  targeting: z.record(z.string(), z.any()).optional(),
+  creatives: z.array(z.record(z.string(), z.any())).optional(),
+});
+
+// ============================================================================
+// Meta Ads Schemas (Phase 7)
+// ============================================================================
+
+export const MetaAdsAudienceSuggestionsSchema = z.object({
+  product_or_service: z.string().min(1),
+  target_segment: z.enum(['retail_trader', 'wholesaler', 'accountant', 'manufacturer', 'general']).optional(),
+  location: z.string().optional(),
+  age_range: z.string().optional(),
+});
+
+export const MetaAdsCreativeSuggestionsSchema = z.object({
+  campaign_goal: z.string().min(1),
+  product_or_service: z.string().min(1),
+  target_segment: z.enum(['retail_trader', 'wholesaler', 'accountant', 'manufacturer', 'general']).optional(),
+  call_to_action: z.string().min(1),
+});
+
+export const MetaAdsBudgetRecommendationSchema = z.object({
+  daily_budget_cents: z.number().int().positive(),
+  target_reach: z.number().int().positive(),
+  average_cpm_cents: z.number().int().positive(),
+});
+
+export const MetaAdsCampaignUpdateSchema = z.object({
+  campaign_name: z.string().min(1).max(200).optional(),
+  status: z.enum(['active', 'paused', 'archived']).optional(),
+  budget_amount_cents: z.number().int().positive().optional(),
+});
+
+export const MetaAdsCampaignPerformanceSchema = z.object({
+  ad_account_id: z.string().optional(),
+  campaign_id: z.string().optional(),
+  start_date: z.string().date().optional(),
+  end_date: z.string().date().optional(),
+});
+
+// ============================================================================
+// Business Profile Schema
+// ============================================================================
+
+export const BusinessProfileSchema = z.object({
+  business_name: z.string().min(1).max(200),
+  business_type: z.string().min(1).max(200),
+  location: z.string().min(1).max(200),
+  website: z.string().url().optional().nullable(),
+  brand_voice: z.string().optional(),
+  cta_text: z.string().optional(),
+  cta_phone: z.string().optional(),
+  cta_website: z.string().url().optional().nullable(),
+  brand_colors: z.record(z.string(), z.string()).optional(),
+  logo_url: z.string().url().optional().nullable(),
+  about: z.string().optional(),
+});
+
+// ============================================================================
+// Analytics Query Schema
+// ============================================================================
+
+export const AnalyticsQuerySchema = z.object({
+  platform: z.enum(['youtube', 'facebook', 'instagram', 'linkedin', 'google_ads', 'meta_ads']).optional(),
+  start_date: z.string().date().optional(),
+  end_date: z.string().date().optional(),
+  group_by: z.enum(['day', 'week', 'month', 'platform', 'topic']).optional(),
+});
+
+// ============================================================================
+// AI Content Generation Schemas
+// ============================================================================
+
+export const AIGenerateSchema = z.object({
+  content_type: z.enum([
+    'hook',
+    'script',
+    'image_prompt',
+    'caption',
+    'hashtags',
+    'youtube',
+    'facebook',
+    'instagram',
+    'linkedin',
+    'variation',
+    'all',
+  ]),
+  topic: z.string().optional(),
+  customer_problem: z.string().optional(),
+  product_feature: z.string().optional(),
+  business_segment: z.enum(CONTENT_SEGMENT_VALUES).optional(),
+  marketing_offer: z.string().optional(),
+  cta: z.string().optional(),
+  brand_voice: z.string().optional(),
+  platform: z.string().optional(),
+  tone: z.enum(['professional', 'engaging', 'friendly', 'urgent', 'trustworthy']).optional(),
+  language: z.string().optional(),
+  num_variations: z.number().int().min(1).max(10).optional(),
+});
+
+export const AIApplyToContentSchema = z.object({
+  content_item_id: z.string().uuid(),
+  version_number: z.number().int().positive().optional(),
+  hook: z.string().optional(),
+  script: z.string().optional(),
+  image_prompt: z.string().optional(),
+  caption: z.string().optional(),
+  hashtags: z.array(z.string()).optional(),
+  youtube_title: z.string().optional(),
+  youtube_description: z.string().optional(),
+  facebook_caption: z.string().optional(),
+  instagram_caption: z.string().optional(),
+  linkedin_post: z.string().optional(),
+  cta: z.string().optional(),
+});
+
+// ============================================================================
+// WhatsApp Approval Schemas
+// ============================================================================
+
+export const WhatsAppSendForApprovalSchema = z.object({
+  content_item_id: z.string().uuid(),
+  whatsapp_to: z.string().min(1),
+});
+
+// ============================================================================
+// Social Publishing Schemas
+// ============================================================================
+
+export const SocialConnectSchema = z.object({
+  platform: z.enum(['youtube', 'facebook', 'instagram', 'linkedin']),
+  code: z.string(),
+});
+
+export const SocialPublishSchema = z.object({
+  content_item_id: z.string().uuid(),
+  platform: z.enum(['youtube', 'facebook', 'instagram', 'linkedin']),
+  social_account_id: z.string().uuid(),
+  scheduled_for: z.string().datetime().optional().nullable(),
+});
+
+// ============================================================================
+// Google Ads Schemas
+// ============================================================================
+
+export const GoogleAdsAccountInfoSchema = z.object({
+  customerId: z.string(),
+  currency: z.string(),
+  timeZone: z.string(),
+  canManageCustomers: z.boolean(),
+});
+
+export const GoogleAdsAdCopySchema = z.object({
+  headline_theme: z.string().min(1),
+  description_theme: z.string().optional(),
+  call_to_action: z.string().min(1),
+  business_segment: z.enum(['retail_trader', 'wholesaler', 'accountant', 'manufacturer', 'general']).optional(),
+});
+
+export const GoogleAdsBudgetRecommendationSchema = z.object({
+  daily_budget_cents: z.number().int().positive(),
+  target_clicks_per_day: z.number().int().positive(),
+  average_cpc_cents: z.number().int().positive(),
+});
+
+export const GoogleAdsCampaignUpdateSchema = z.object({
+  campaign_name: z.string().min(1).max(200).optional(),
+  status: z.enum(['enabled', 'paused', 'removed']).optional(),
+  budget_amount_cents: z.number().int().positive().optional(),
+});
+
+export const GoogleAdsConversionTrackingSchema = z.object({
+  conversion_name: z.string().min(1),
+  conversion_type: z.enum(['purchase', 'lead', 'sign_up', 'add_to_cart', 'phone_call']),
+  category: z.enum(['purchase', 'lead', 'sign_up', 'add_to_cart', 'phone_call']).optional(),
+  value: z.number().optional(),
+  count_type: z.enum(['one_per_click', 'every_per_click']).optional(),
+});
+
+export const GoogleAdsCampaignPerformanceSchema = z.object({
+  customer_id: z.string().optional(),
+  campaign_id: z.string().optional(),
+  start_date: z.string().date().optional(),
+  end_date: z.string().date().optional(),
+});
+
+export const GoogleAdsLandingPageSuggestionsSchema = z.object({
+  theme: z.string().min(1),
+});
+
+// ============================================================================
+// Lead Management Schemas
+// ============================================================================
+
+export const LeadCreateSchema = z.object({
+  name: z.string().min(1).max(200),
+  phone: z.string().min(5).max(20),
+  email: z.string().email().optional(),
+  source: z.enum([
+    'FACEBOOK_COMMENT',
+    'INSTAGRAM_COMMENT',
+    'INSTAGRAM_DM',
+    'META_LEAD_AD',
+    'WHATSAPP_DIRECT',
+    'WEBSITE',
+    'REFERRAL',
+    'OTHER',
+  ]),
+  sourcePlatform: z.string().optional(),
+  sourcePostId: z.string().optional(),
+  sourceCommentId: z.string().optional(),
+  sourceAdId: z.string().optional(),
+  interest: z.string().optional(),
+  budget: z.string().optional(),
+  timeline: z.string().optional(),
+  notes: z.string().optional(),
+});
+
+export const LeadUpdateSchema = z.object({
+  name: z.string().min(1).max(200).optional(),
+  phone: z.string().min(5).max(20).optional(),
+  email: z.string().email().optional(),
+  status: z.enum(['NEW', 'CONTACTED', 'QUALIFIED', 'DEMO_BOOKED', 'CLOSED_WON', 'CLOSED_LOST']).optional(),
+  interest: z.string().optional(),
+  budget: z.string().optional(),
+  timeline: z.string().optional(),
+  notes: z.string().optional(),
+  assignedTo: z.string().uuid().optional(),
+  nextFollowUpAt: z.string().datetime().optional().nullable(),
+});
+
+export const LeadActivityCreateSchema = z.object({
+  leadId: z.string().uuid(),
+  type: z.enum([
+    'MESSAGE_RECEIVED',
+    'AUTO_RESPONSE_SENT',
+    'MANUAL_RESPONSE_SENT',
+    'STATUS_CHANGED',
+    'CALL_MADE',
+    'MEETING_BOOKED',
+    'SALE_CLOSED',
+    'NOTE_ADDED',
+  ]),
+  direction: z.enum(['inbound', 'outbound']),
+  message: z.string().optional(),
+  whatsappMessageSid: z.string().optional(),
+  autoResponded: z.boolean().optional(),
+  requiresApproval: z.boolean().optional(),
+});
+
+export const LeadStatsSchema = z.object({
+  period: z.enum(['7d', '30d', '90d']).optional().default('30d'),
+});

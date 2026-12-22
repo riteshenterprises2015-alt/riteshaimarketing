@@ -1,0 +1,408 @@
+import { Router, Request, Response } from 'express';
+import { randomUUID } from 'crypto';
+import jwt from 'jsonwebtoken';
+import { env } from '../../config';
+import { db } from '../../lib/db';
+import { authenticate, authorize, AuthenticatedRequest } from '../../middleware/auth';
+import { validateBody } from '../../middleware/validation';
+import { SocialPublishSchema } from '../../shared';
+import {
+  getOAuthUrl,
+  getOAuthConfigStatus,
+  isPlatformConfigured,
+  exchangeOAuthCode,
+  socialPublishingService,
+  SocialPlatform,
+} from '../../services/social-publishing';
+import { logger } from '../../lib/logger';
+
+const router = Router();
+
+const PLATFORMS: SocialPlatform[] = ['youtube', 'facebook', 'instagram', 'linkedin'];
+
+function isPlatform(value: any): value is SocialPlatform {
+  return PLATFORMS.includes(value);
+}
+
+function webBaseUrl(): string {
+  const cors = (env.CORS_ORIGIN || '').split(',')[0].trim();
+  return (cors || env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
+}
+
+function redirectToWeb(res: Response, pathname: string, params: Record<string, string> = {}) {
+  const qs = new URLSearchParams(params).toString();
+  return res.redirect(`${webBaseUrl()}${pathname}${qs ? `?${qs}` : ''}`);
+}
+
+interface OAuthStatePayload {
+  typ: 'social_oauth';
+  userId: string;
+  platform: SocialPlatform;
+}
+
+// ============================================================================
+// GET /api/social/oauth/:platform — initiate OAuth flow
+// Returns { authUrl } (with a signed state token bound to the current user).
+// Requires a Bearer token because the frontend calls this via fetch().
+// ============================================================================
+router.get(
+  '/oauth/:platform',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { platform } = req.params;
+    if (!isPlatform(platform)) {
+      return res.status(400).json({ error: `Unsupported platform: ${platform}` });
+    }
+    if (!isPlatformConfigured(platform)) {
+      const envNames: Record<SocialPlatform, string> = {
+        facebook: 'FACEBOOK_APP_ID, FACEBOOK_APP_SECRET, FACEBOOK_REDIRECT_URI',
+        instagram: 'INSTAGRAM_APP_ID (or FACEBOOK_APP_ID), INSTAGRAM_APP_SECRET (or FACEBOOK_APP_SECRET), INSTAGRAM_REDIRECT_URI',
+        youtube: 'YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, YOUTUBE_REDIRECT_URI',
+        linkedin: 'LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET, LINKEDIN_REDIRECT_URI',
+      };
+      return res.status(400).json({
+        error: `${platform} OAuth is not configured on the server. Set ${envNames[platform]} in .env and restart the API.`,
+        platform,
+        configured: false,
+      });
+    }
+
+    try {
+      const state = jwt.sign(
+        { typ: 'social_oauth', userId: req.user!.id, platform } as OAuthStatePayload,
+        env.JWT_SECRET,
+        { expiresIn: '15m' }
+      );
+      const authUrl = getOAuthUrl(platform, state);
+      res.json({ authUrl, platform });
+    } catch (err: any) {
+      res.status(400).json({ error: err.message || 'OAuth not configured for this platform' });
+    }
+  }
+);
+
+// ============================================================================
+// GET /api/social/oauth/:platform/callback — OAuth callback
+// No Bearer auth here: the provider redirects the browser. Identity comes from
+// the signed `state` token created by GET /oauth/:platform.
+// ============================================================================
+router.get(
+  '/oauth/:platform/callback',
+  async (req: Request, res: Response) => {
+    const { platform } = req.params;
+    const { code, error, state } = req.query as { code?: string; error?: string; state?: string };
+
+    if (!isPlatform(platform)) {
+      return redirectToWeb(res, '/social', { error: 'unsupported_platform' });
+    }
+    if (error) {
+      return redirectToWeb(res, '/social', { error: `oauth_${error}`, platform });
+    }
+    if (!code) {
+      return redirectToWeb(res, '/social', { error: 'no_code', platform });
+    }
+    if (!state) {
+      return redirectToWeb(res, '/social', { error: 'missing_state', platform });
+    }
+
+    let statePayload: OAuthStatePayload;
+    try {
+      const decoded = jwt.verify(state, env.JWT_SECRET) as OAuthStatePayload;
+      if (decoded.typ !== 'social_oauth' || decoded.platform !== platform || !decoded.userId) {
+        throw new Error('state mismatch');
+      }
+      statePayload = decoded;
+    } catch {
+      return redirectToWeb(res, '/social', { error: 'invalid_state', platform });
+    }
+
+    const user = await db.user.findUnique({ where: { id: statePayload.userId } });
+    if (!user || !user.isActive || user.deletedAt) {
+      return redirectToWeb(res, '/social', { error: 'invalid_user', platform });
+    }
+    const userId = user.id;
+
+    try {
+      const tokens = await exchangeOAuthCode(platform, code);
+      if (!tokens.accessToken) {
+        throw new Error('Token exchange returned no access token');
+      }
+
+      if (platform === 'facebook') {
+        const stored = await socialPublishingService.storeTokens(
+          userId,
+          'facebook',
+          tokens.accountName || 'Facebook Page',
+          tokens.accountId || '',
+          {
+            accessToken: tokens.pageAccessToken || tokens.accessToken,
+            refreshToken: tokens.refreshToken,
+            expiresIn: tokens.expiresIn,
+            pageId: tokens.pageId || tokens.accountId,
+            profilePictureUrl: tokens.accountPictureUrl,
+            pageCategory: tokens.accountCategory,
+            scopes: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'instagram_basic', 'instagram_content_publish'],
+          }
+        );
+
+        const igAccounts = tokens.instagramAccounts || [];
+        for (const ig of igAccounts) {
+          await socialPublishingService.storeTokens(
+            userId,
+            'instagram',
+            ig.instagramUsername || 'Instagram Account',
+            ig.instagramAccountId,
+            {
+              accessToken: ig.accessToken || tokens.pageAccessToken || tokens.accessToken,
+              expiresIn: tokens.expiresIn,
+              pageId: ig.instagramAccountId,
+              profilePictureUrl: ig.instagramProfilePictureUrl,
+              scopes: ['instagram_basic', 'instagram_content_publish'],
+            }
+          );
+        }
+        if (igAccounts.length > 0) {
+          await db.socialAccount.update({
+            where: { id: stored.id },
+            data: {
+              instagramAccountId: igAccounts[0].instagramAccountId,
+              instagramAccountUsername: igAccounts[0].instagramUsername,
+            },
+          });
+        }
+
+        await db.auditLog.create({
+          data: {
+            userId,
+            action: 'social_oauth_connect',
+            resourceType: 'social_account',
+            resourceId: stored.id,
+            details: {
+              platform,
+              accountName: tokens.accountName,
+              accountId: tokens.accountId,
+              instagramAccounts: igAccounts.length,
+            },
+          },
+        });
+
+        return redirectToWeb(res, '/social', {
+          connected: 'facebook',
+          instagram: igAccounts.length > 0 ? 'true' : 'false',
+        });
+      }
+
+      if (platform === 'instagram') {
+        const stored = await socialPublishingService.storeTokens(
+          userId,
+          'instagram',
+          tokens.accountName || 'Instagram Account',
+          tokens.accountId || '',
+          {
+            accessToken: tokens.pageAccessToken || tokens.accessToken,
+            expiresIn: tokens.expiresIn,
+            pageId: tokens.pageId || tokens.accountId,
+            profilePictureUrl: tokens.accountPictureUrl,
+            scopes: ['instagram_basic', 'instagram_content_publish'],
+          }
+        );
+        await db.auditLog.create({
+          data: {
+            userId,
+            action: 'social_oauth_connect',
+            resourceType: 'social_account',
+            resourceId: stored.id,
+            details: { platform, accountName: tokens.accountName, accountId: tokens.accountId },
+          },
+        });
+        return redirectToWeb(res, '/social', { connected: 'instagram' });
+      }
+
+      const stored = await socialPublishingService.storeTokens(
+        userId,
+        platform,
+        tokens.accountName || platform,
+        tokens.accountId || '',
+        {
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+          expiresIn: tokens.expiresIn,
+          pageId: tokens.pageId,
+          profilePictureUrl: tokens.accountPictureUrl,
+        }
+      );
+
+      await db.auditLog.create({
+        data: {
+          userId,
+          action: 'social_oauth_connect',
+          resourceType: 'social_account',
+          resourceId: stored.id,
+          details: { platform, accountName: tokens.accountName, accountId: tokens.accountId },
+        },
+      });
+
+      logger.info({ userId, platform, accountName: tokens.accountName }, 'Social OAuth connected');
+      return redirectToWeb(res, '/social', { connected: platform });
+    } catch (err: any) {
+      logger.error({ platform, userId, error: err.message }, 'OAuth callback failed');
+      return redirectToWeb(res, '/social', { error: 'exchange_failed', platform });
+    }
+  }
+);
+
+// ============================================================================
+// GET /api/social/accounts — list connected accounts for the CURRENT user only
+// ============================================================================
+router.get(
+  '/accounts',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const accounts = await socialPublishingService.getAccounts(req.user!.id);
+    res.json({
+      accounts,
+      configured: getOAuthConfigStatus(),
+    });
+  }
+);
+
+// ============================================================================
+// GET /api/social/published — publishing history for the current user's accounts
+// ============================================================================
+router.get(
+  '/published',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const published = await db.publishedContent.findMany({
+      where: { socialAccount: { userId: req.user!.id } },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      include: {
+        contentItem: { select: { id: true, title: true, format: true, status: true } },
+      },
+    });
+    res.json({ published });
+  }
+);
+
+// ============================================================================
+// POST /api/social/accounts/:id/test — test a connected account (owner-scoped)
+// ============================================================================
+router.post(
+  '/accounts/:id/test',
+  authenticate,
+  authorize('owner', 'admin', 'marketer'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const account = await db.socialAccount.findFirst({
+      where: { id: req.params.id, userId: req.user!.id },
+    });
+    if (!account) return res.status(404).json({ success: false, error: 'Social account not found' });
+
+    const result = await socialPublishingService.testConnection(account.id);
+
+    await db.socialAccount.update({
+      where: { id: account.id },
+      data: result.success
+        ? {
+            isVerified: true,
+            lastSyncAt: new Date(),
+            ...(result.accountInfo?.name ? { accountName: result.accountInfo.name } : {}),
+            ...(result.accountInfo?.category ? { pageCategory: result.accountInfo.category } : {}),
+            ...(result.accountInfo?.picture ? { profilePictureUrl: result.accountInfo.picture } : {}),
+          }
+        : { isVerified: false },
+    });
+
+    res.json(result);
+  }
+);
+
+// ============================================================================
+// POST /api/social/publish — publish approved content to the user's own account
+// ============================================================================
+router.post(
+  '/publish',
+  authenticate,
+  authorize('owner', 'admin', 'marketer'),
+  validateBody(SocialPublishSchema),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { content_item_id, platform, social_account_id, scheduled_for } = req.body;
+
+    // Strict per-user ownership: you can only publish through YOUR OWN connected account.
+    const account = await db.socialAccount.findFirst({
+      where: { id: social_account_id, userId: req.user!.id },
+    });
+    if (!account) {
+      return res.status(403).json({
+        success: false,
+        error: 'Social account not found for your user. Connect your own account first.',
+      });
+    }
+    if (account.platform !== platform) {
+      return res.status(400).json({
+        success: false,
+        error: `Account platform (${account.platform}) does not match requested platform (${platform})`,
+      });
+    }
+
+    const input = {
+      contentItemId: content_item_id,
+      contentVersionId: '',
+      platform: platform as SocialPlatform,
+      socialAccountId: social_account_id,
+      scheduledFor: scheduled_for ? new Date(scheduled_for) : undefined,
+    };
+
+    try {
+      const result = await socialPublishingService.publish(input);
+      res.status(result.success ? 200 : 422).json(result);
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err.message || 'Publish failed' });
+    }
+  }
+);
+
+// ============================================================================
+// DELETE /api/social/accounts/:id — disconnect the user's own account
+// ============================================================================
+router.delete(
+  '/accounts/:id',
+  authenticate,
+  authorize('owner', 'admin', 'marketer'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const existing = await db.socialAccount.findFirst({
+      where: { id: req.params.id, userId: req.user!.id },
+      select: { id: true, platform: true },
+    });
+    if (!existing) {
+      return res.status(404).json({ error: 'Social account not found' });
+    }
+
+    // Soft-disconnect: keeps publishing history intact (PublishedContent references the
+    // account) while removing it from the user's active accounts. Reconnecting the same
+    // account re-activates the row in storeTokens().
+    await db.socialAccount.update({
+      where: { id: existing.id },
+      data: {
+        isActive: false,
+        isVerified: false,
+        instagramAccountId: null,
+        instagramAccountUsername: null,
+      },
+    });
+
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'social_account_disconnect',
+        resourceType: 'social_account',
+        resourceId: existing.id,
+        details: { platform: existing.platform },
+      },
+    });
+
+    res.json({ message: 'Social account disconnected' });
+  }
+);
+
+export default router;

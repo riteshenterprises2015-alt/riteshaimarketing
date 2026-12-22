@@ -1,0 +1,114 @@
+version: "3.8"
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: riteshe-postgres
+    environment:
+      POSTGRES_USER: riteshe_user
+      POSTGRES_PASSWORD: riteshe_password
+      POSTGRES_DB: riteshe_marketing
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U riteshe_user -d riteshe_marketing"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: riteshe-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  minio:
+    image: bitnami/minio:2023
+    container_name: riteshe-minio
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_DEFAULT_BUCKETS: riteshe-marketing-media
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    container_name: riteshe-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      - NODE_ENV=production
+      - PORT=4000
+      - DATABASE_URL=postgresql://riteshe_user:riteshe_password@postgres:5432/riteshe_marketing
+      - REDIS_URL=redis://redis:6379
+      - FRONTEND_URL=http://localhost:3000
+      - API_URL=http://localhost:4000
+      - JWT_SECRET=${JWT_SECRET:-change-me-in-production-min-32-chars}
+      - JWT_ACCESS_TTL=15m
+      - JWT_REFRESH_TTL=7d
+      - REFRESH_TOKEN_SECRET=${REFRESH_TOKEN_SECRET:-change-me-in-production-min-32-chars}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:-change-me-in-production-32-bytes-hex}
+      - MOCK_AI=${MOCK_AI:-true}
+      - MOCK_IMAGE=${MOCK_IMAGE:-true}
+      - MOCK_VIDEO=${MOCK_VIDEO:-true}
+      - MOCK_VOICEOVER=${MOCK_VOICEOVER:-true}
+      - STORAGE_PROVIDER=minio
+      - S3_BUCKET=riteshe-marketing-media
+      - S3_REGION=us-east-1
+      - S3_ENDPOINT=http://minio:9000
+      - S3_ACCESS_KEY_ID=minioadmin
+      - S3_SECRET_ACCESS_KEY=minioadmin
+      - LOG_LEVEL=info
+      - CORS_ORIGIN=http://localhost:3000
+      - SESSION_COOKIE_SAME_SITE=lax
+      - SESSION_COOKIE_SECURE=false
+    ports:
+      - "4000:4000"
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    container_name: riteshe-web
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      - NODE_ENV=production
+      - NEXT_PUBLIC_API_URL=http://localhost:4000
+      - NEXT_TELEMETRY_DISABLED=1
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
