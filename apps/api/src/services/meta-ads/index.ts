@@ -13,6 +13,7 @@ import { logger } from '../../lib/logger';
 import { db } from '../../lib/db';
 import { encrypt, decrypt } from '../../lib/encryption';
 import { aiService } from '../ai';
+import { META_GRAPH_VERSION } from '../../lib/meta-graph';
 
 export type MetaAdsCampaignStatus =
   | 'draft'
@@ -107,7 +108,7 @@ class MetaAdsClient {
       throw new Error('Meta Ads access token not configured');
     }
 
-    const url = `https://graph.facebook.com/v18.0/${path}`;
+    const url = `https://graph.facebook.com/${META_GRAPH_VERSION}/${path}`;
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.accessToken}`,
       'Content-Type': 'application/json',

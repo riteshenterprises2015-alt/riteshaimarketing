@@ -34,6 +34,19 @@ function redirectToWeb(res: Response, pathname: string, params: Record<string, s
   return res.redirect(`${webBaseUrl()}${pathname}${qs ? `?${qs}` : ''}`);
 }
 
+/**
+ * Make an OAuth failure detail safe + short enough to show on /social.
+ * Never lets tokens or secrets leak into the URL/log message.
+ */
+function safeOAuthDetail(message: unknown): string | null {
+  if (typeof message !== 'string') return null;
+  const cleaned = message
+    .replace(/access_token=[^&\s]+/gi, 'access_token=[redacted]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned ? cleaned.slice(0, 280) : null;
+}
+
 interface OAuthStatePayload {
   typ: 'social_oauth';
   userId: string;
@@ -94,13 +107,25 @@ router.get(
   '/oauth/:platform/callback',
   async (req: Request, res: Response) => {
     const { platform } = req.params;
-    const { code, error, state } = req.query as { code?: string; error?: string; state?: string };
+    const { code, error, state, error_description: errorDescription } = req.query as {
+      code?: string;
+      error?: string;
+      state?: string;
+      error_description?: string;
+    };
 
     if (!isPlatform(platform)) {
       return redirectToWeb(res, '/social', { error: 'unsupported_platform' });
     }
     if (error) {
-      return redirectToWeb(res, '/social', { error: `oauth_${error}`, platform });
+      // Facebook reports denials / permission problems as error=access_denied with
+      // a human-readable error_description that tells the owner what to fix.
+      const detail = safeOAuthDetail(errorDescription);
+      return redirectToWeb(res, '/social', {
+        error: `oauth_${error}`,
+        platform,
+        ...(detail ? { detail } : {}),
+      });
     }
     if (!code) {
       return redirectToWeb(res, '/social', { error: 'no_code', platform });
@@ -250,7 +275,12 @@ router.get(
       return redirectToWeb(res, '/social', { connected: platform });
     } catch (err: any) {
       logger.error({ platform, userId, error: err.message }, 'OAuth callback failed');
-      return redirectToWeb(res, '/social', { error: 'exchange_failed', platform });
+      const detail = safeOAuthDetail(err?.message);
+      return redirectToWeb(res, '/social', {
+        error: 'exchange_failed',
+        platform,
+        ...(detail ? { detail } : {}),
+      });
     }
   }
 );

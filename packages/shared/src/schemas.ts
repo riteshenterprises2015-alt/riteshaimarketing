@@ -91,12 +91,12 @@ export const ContentVersionCreateSchema = z.object({
 // ============================================================================
 
 export const LoginSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().email(),
   password: z.string().min(8),
 });
 
 export const RegisterSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().email(),
   password: z.string().min(8),
   full_name: z.string().min(1).max(100),
   role: z.enum(['owner', 'admin', 'marketer', 'viewer']).optional(),

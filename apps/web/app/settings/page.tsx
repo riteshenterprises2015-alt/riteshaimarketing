@@ -16,6 +16,7 @@ import {
   Save,
   Trash2,
   Lock,
+  ShieldCheck,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 
@@ -66,6 +67,19 @@ interface MetaIntegration {
   updatedBy: string | null;
 }
 
+interface MetaSetupCheck {
+  id: string;
+  label: string;
+  ok: boolean;
+  message: string;
+}
+
+interface MetaVerifyResult {
+  ok: boolean;
+  appName: string | null;
+  checks: MetaSetupCheck[];
+}
+
 function MetaSetupCard({
   meta,
   onUpdated,
@@ -77,6 +91,8 @@ function MetaSetupCard({
   const [appSecret, setAppSecret] = useState('');
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<MetaVerifyResult | null>(null);
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
 
@@ -85,10 +101,26 @@ function MetaSetupCard({
     setAppSecret('');
   }, [meta.appId, meta.source, meta.updatedAt]);
 
+  const handleVerify = async () => {
+    setErr('');
+    setOk('');
+    setVerifyResult(null);
+    setVerifyBusy(true);
+    try {
+      const res = await api.post<MetaVerifyResult>('/api/settings/integrations/meta/verify');
+      setVerifyResult(res);
+    } catch (e: any) {
+      setErr(e.message || 'Could not verify Meta setup');
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr('');
     setOk('');
+    setVerifyResult(null);
     const id = appId.trim();
     const secret = appSecret.trim();
     if (!id) {
@@ -123,6 +155,7 @@ function MetaSetupCard({
       return;
     setErr('');
     setOk('');
+    setVerifyResult(null);
     setRemoving(true);
     try {
       const res = await api.delete<{ message: string; meta: MetaIntegration }>('/api/settings/integrations/meta');
@@ -200,6 +233,65 @@ function MetaSetupCard({
         </div>
       )}
 
+      {meta.configured && (
+        <div className="mt-4 rounded-lg border border-slate-200 bg-white p-4">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <p className="text-sm text-slate-700">
+              <span className="font-medium">Last step:</span> Meta app me App Domains, Redirect URIs aur Permissions
+              set karne ke baad yahan live check chalao.
+            </p>
+            <button
+              id="meta-verify-btn"
+              type="button"
+              onClick={handleVerify}
+              disabled={verifyBusy || busy || removing}
+              className="px-3 py-2 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {verifyBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+              {verifyBusy ? 'Checking with Meta...' : 'Check Meta setup'}
+            </button>
+          </div>
+          {verifyResult && (
+            <div
+              className={`mt-3 rounded-md border p-3 text-sm ${
+                verifyResult.ok ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'
+              }`}
+            >
+              <p
+                className={`font-medium flex items-start gap-1.5 ${
+                  verifyResult.ok ? 'text-green-800' : 'text-red-800'
+                }`}
+              >
+                {verifyResult.ok ? (
+                  <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                )}
+                <span>
+                  {verifyResult.ok
+                    ? 'Meta app is ready — Connect Facebook / Instagram on the Social page will now work.'
+                    : 'Meta app me kuch settings baaki hain — neeche wale points fix karo, phir dobara check karo.'}
+                </span>
+              </p>
+              <ul className="mt-2 space-y-1.5">
+                {verifyResult.checks.map((c) => (
+                  <li key={c.id} className="flex items-start gap-2">
+                    {c.ok ? (
+                      <CheckCircle2 className="w-4 h-4 text-green-600 mt-0.5 shrink-0" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
+                    )}
+                    <span className={c.ok ? 'text-green-800' : 'text-red-800'}>
+                      <span className="font-medium">{c.label}:</span> {c.message}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
       {!meta.envManaged && (
         <>
           <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm">
@@ -221,12 +313,14 @@ function MetaSetupCard({
               <li>
                 App → <span className="font-medium">App Settings → Basic</span> se{' '}
                 <span className="font-medium">App ID</span> aur <span className="font-medium">App Secret</span> copy
-                karo.
+                karo. Usi page par <span className="font-medium">App Domains</span> me{' '}
+                <code>riteshe-api.vercel.app</code> add karke <span className="font-medium">Save changes</span> dabao.
               </li>
               <li>
-                App me <span className="font-medium">Facebook Login for Business</span> (ya Facebook Login) product
-                add karo, aur <span className="font-medium">Valid OAuth Redirect URIs</span> me ye dono exact URLs
-                daalo:
+                App me <span className="font-medium">Facebook Login for Business</span> (ya Facebook Login) product add
+                karo → uski <span className="font-medium">Settings</span> me{' '}
+                <span className="font-medium">Client OAuth Login</span> + <span className="font-medium">Web OAuth Login</span>{' '}
+                ON rakho, aur <span className="font-medium">Valid OAuth Redirect URIs</span> me ye dono exact URLs daalo:
                 <div className="mt-1.5 space-y-1">
                   <code className="block break-all bg-white border border-slate-200 rounded px-2 py-1 text-xs text-slate-800 select-all">
                     {meta.redirectUris.facebook}
@@ -237,17 +331,23 @@ function MetaSetupCard({
                 </div>
               </li>
               <li>
-                Permissions (scopes): <code>pages_show_list</code>, <code>pages_read_engagement</code>,{' '}
-                <code>pages_manage_posts</code>, <code>instagram_basic</code>, <code>instagram_content_publish</code>,{' '}
-                <code>pages_read_user_content</code>, <code>pages_manage_engagement</code>.
+                <span className="font-medium">Permissions</span> (use case / App Review → Permissions and Features) me
+                ye 5 add/enable karo: <code>pages_show_list</code>, <code>pages_read_engagement</code>,{' '}
+                <code>pages_manage_posts</code>, <code>instagram_basic</code>, <code>instagram_content_publish</code>.
               </li>
               <li>
-                Facebook Page aur usse linked <span className="font-medium">Instagram Professional/Business</span>{' '}
-                account ready rakho. Credentials niche save karo, phir{' '}
+                <span className="font-medium">App mode:</span> Development mode me sirf app ke Admin / Developer /
+                Tester hi login kar sakte hain — apna Facebook account app ke roles me add rakho (ya app ko Live karo).
+                Facebook Page aur usse linked{' '}
+                <span className="font-medium">Instagram Professional/Business</span> account ready rakho.
+              </li>
+              <li>
+                Credentials niche save karo → <span className="font-medium">Check Meta setup</span> dabao → sab green
+                hone par{' '}
                 <Link href="/social" className="text-blue-600 font-medium hover:underline">
                   /social
                 </Link>{' '}
-                se Connect dabao.
+                se <span className="font-medium">Connect Facebook</span> dabao.
               </li>
             </ol>
           </div>

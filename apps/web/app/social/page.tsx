@@ -94,6 +94,7 @@ export default function SocialPage() {
     const params = new URLSearchParams(window.location.search);
     const connected = params.get('connected');
     const oauthError = params.get('error');
+    const errorDetail = params.get('detail');
     if (connected) {
       const label = PLATFORM_LABELS[connected as SocialPlatform]?.label || connected;
       const ig = params.get('instagram');
@@ -104,7 +105,20 @@ export default function SocialPage() {
       if (connected === 'facebook' && ig === 'true') setPublishPlatform('instagram');
     }
     if (oauthError) {
-      setError(`Social connection failed (${oauthError}). Check the platform app credentials / redirect URIs (Facebook & Instagram: Settings → Meta app setup) and try again.`);
+      if (oauthError === 'oauth_access_denied') {
+        setError(
+          'Facebook login was cancelled or the required permissions were not granted. Click Connect again and approve all requested permissions.' +
+            (errorDetail ? ` (${errorDetail})` : '')
+        );
+      } else if (errorDetail) {
+        setError(
+          `Social connection failed (${oauthError}): ${errorDetail}. For Facebook/Instagram open Settings → Meta App Setup → Check Meta setup, fix the red items, then try Connect again.`
+        );
+      } else {
+        setError(
+          `Social connection failed (${oauthError}). Check the platform app credentials / redirect URIs (Facebook & Instagram: Settings → Meta app setup) and try again.`
+        );
+      }
     }
     // Clear the query string so refresh doesn't repeat the notice.
     if (connected || oauthError) {

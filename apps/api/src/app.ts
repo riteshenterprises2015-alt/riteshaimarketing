@@ -167,6 +167,7 @@ app.get('/', (_req, res) => {
       'GET /api/social/oauth/:platform/callback',
       'GET /api/settings/integrations',
       'PUT /api/settings/integrations/meta',
+      'POST /api/settings/integrations/meta/verify',
       'DELETE /api/settings/integrations/meta',
       'POST /api/social/accounts/:id/test',
       'GET /api/social/published',

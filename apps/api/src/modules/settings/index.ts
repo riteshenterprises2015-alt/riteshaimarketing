@@ -7,6 +7,7 @@ import {
   META_PROVIDER,
   getMetaIntegrationSummary,
   isMetaEnvManaged,
+  verifyMetaSetup,
 } from '../../services/social-publishing';
 
 const router = Router();
@@ -107,6 +108,30 @@ router.put(
       message: 'Meta App credentials saved (encrypted). Facebook Page and Instagram Connect buttons are now active.',
       meta: await getMetaIntegrationSummary(),
     });
+  }
+);
+
+// ============================================================================
+// POST /api/settings/integrations/meta/verify — live check against Meta (owner)
+// Confirms the App ID/Secret are valid and that both redirect URIs are
+// whitelisted in the Meta app (returns a per-check checklist, never the secret).
+// ============================================================================
+router.post(
+  '/settings/integrations/meta/verify',
+  authenticate,
+  authorize('owner'),
+  async (_req: Request, res: Response) => {
+    try {
+      const result = await verifyMetaSetup();
+      res.json(result);
+    } catch (err: any) {
+      res.status(502).json({
+        ok: false,
+        appName: null,
+        checks: [],
+        error: err?.message || 'Could not verify Meta setup right now',
+      });
+    }
   }
 );
 

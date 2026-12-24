@@ -33,7 +33,7 @@ export default function LoginPage() {
     setNotice('');
     setLoading(true);
     try {
-      const data = await api.post('/api/auth/login', { email, password });
+      const data = await api.post('/api/auth/login', { email: email.trim(), password });
       setToken(data.accessToken);
       setUser(data.user);
       router.replace(nextPath || '/dashboard');

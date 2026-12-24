@@ -9,6 +9,7 @@
 import { env } from '../../config';
 import { logger } from '../../lib/logger';
 import { db } from '../../lib/db';
+import { META_GRAPH_VERSION } from '../../lib/meta-graph';
 
 export type WhatsAppDecision = 'approved' | 'rejected' | 'modification_requested' | 'pending' | 'expired';
 
@@ -172,7 +173,7 @@ class MetaWhatsAppProvider {
 
     try {
       const resp = await fetch(
-        `https://graph.facebook.com/v18.0/${this.phoneNumberId}/messages`,
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${this.phoneNumberId}/messages`,
         {
           method: 'POST',
           headers: {
@@ -293,7 +294,7 @@ export class WhatsAppService {
     try {
       if (this.providerName === 'meta-whatsapp-business') {
         const resp = await fetch(
-          `https://graph.facebook.com/v18.0/${env.META_WHATSAPP_PHONE_NUMBER_ID}/messages`,
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/${env.META_WHATSAPP_PHONE_NUMBER_ID}/messages`,
           {
             method: 'POST',
             headers: {

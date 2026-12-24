@@ -46,6 +46,18 @@ describe('Social Publishing OAuth URLs', () => {
     expect(url).toContain('instagram_content_publish');
   });
 
+  it('uses the current Graph API version and minimal Meta scopes', () => {
+    const url = getOAuthUrl('facebook');
+    expect(url).toContain('/v26.0/dialog/oauth');
+    expect(url).toContain('instagram_content_publish');
+    expect(url).not.toContain('pages_read_user_content');
+    expect(url).not.toContain('pages_manage_engagement');
+    const scope = decodeURIComponent(url.split('scope=')[1].split('&')[0]);
+    expect(scope).toBe(
+      'pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish'
+    );
+  });
+
   it('generates LinkedIn OAuth URL', () => {
     const url = getOAuthUrl('linkedin');
     expect(url).toContain('linkedin.com');

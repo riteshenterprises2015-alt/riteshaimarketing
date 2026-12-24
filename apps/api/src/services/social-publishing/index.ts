@@ -8,10 +8,13 @@ import { logger } from '../../lib/logger';
 import { db } from '../../lib/db';
 import { encrypt, decrypt } from '../../lib/encryption';
 import { getSignedFileUrl } from '../storage';
+import { META_GRAPH_VERSION } from '../../lib/meta-graph';
 import {
   type OAuthCredentials,
   type OAuthPlatform,
+  META_OAUTH_SCOPES,
   getEnvOAuthUrlParts,
+  metaErrorMessage,
   resolveOAuthCredentials,
 } from './oauth-config';
 
@@ -19,6 +22,7 @@ export type SocialPlatform = OAuthPlatform;
 
 // Re-exported so existing imports from the social-publishing service keep working.
 export {
+  META_OAUTH_SCOPES,
   META_PROVIDER,
   getEnvOAuthCredentials,
   getMetaIntegrationSummary,
@@ -26,8 +30,14 @@ export {
   getOAuthConfigStatus,
   isMetaEnvManaged,
   resolveOAuthCredentials,
+  verifyMetaSetup,
 } from './oauth-config';
-export type { MetaIntegrationSummary, OAuthCredentials } from './oauth-config';
+export type {
+  MetaIntegrationSummary,
+  MetaSetupCheck,
+  MetaSetupVerifyResult,
+  OAuthCredentials,
+} from './oauth-config';
 
 export interface SocialAccountInfo {
   id: string;
@@ -110,20 +120,13 @@ export function getOAuthUrl(
         stateParam;
 
     case 'facebook':
-      return `https://www.facebook.com/v18.0/dialog/oauth?` +
-        `client_id=${encodeURIComponent(clientId)}&` +
-        `redirect_uri=${encodeURIComponent(redirectUri)}&` +
-        `response_type=code&` +
-        `scope=${encodeURIComponent('pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish,pages_read_user_content,pages_manage_engagement')}&` +
-        stateParam;
-
     case 'instagram':
       // Instagram Business publishing goes through Facebook Login (same Meta app + linked Page).
-      return `https://www.facebook.com/v18.0/dialog/oauth?` +
+      return `https://www.facebook.com/${META_GRAPH_VERSION}/dialog/oauth?` +
         `client_id=${encodeURIComponent(clientId)}&` +
         `redirect_uri=${encodeURIComponent(redirectUri)}&` +
         `response_type=code&` +
-        `scope=${encodeURIComponent('pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish,pages_manage_posts')}&` +
+        `scope=${encodeURIComponent(META_OAUTH_SCOPES.join(','))}&` +
         stateParam;
 
     case 'linkedin':
@@ -208,41 +211,60 @@ async function exchangeYouTubeToken(code: string, creds: OAuthCredentials) {
 
 async function exchangeFacebookToken(code: string, creds: OAuthCredentials) {
   // Step 1: Exchange code for short-lived user access token
-  const resp = await fetch(`https://graph.facebook.com/v18.0/oauth/access_token?` +
+  const resp = await fetch(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token?` +
     `client_id=${encodeURIComponent(creds.clientId)}&` +
     `redirect_uri=${encodeURIComponent(creds.redirectUri)}&` +
     `client_secret=${encodeURIComponent(creds.clientSecret)}&` +
-    `code=${encodeURIComponent(code)}`);
-  if (!resp.ok) throw new Error(`Facebook token exchange failed: ${resp.status}`);
-  const data = (await resp.json()) as { access_token?: string; expires_in?: number; id?: string };
-  const userAccessToken = data.access_token || '';
-  const userId = data.id || '';
+    `code=${encodeURIComponent(code)}`
+  );
+  const data = (await resp.json().catch(() => null)) as {
+    access_token?: string;
+    expires_in?: number;
+    id?: string;
+    error?: { message?: string };
+  } | null;
+  if (!resp.ok) {
+    throw new Error(`Facebook token exchange failed: ${metaErrorMessage(data, `HTTP ${resp.status}`)}`);
+  }
+  const userAccessToken = data?.access_token || '';
+  const userId = data?.id || '';
 
   if (!userAccessToken) throw new Error('Facebook token exchange returned no access token');
 
   // Step 2: Get user's Facebook pages (with linked Instagram Business accounts)
   const pagesResp = await fetch(
-    `https://graph.facebook.com/v18.0/me/accounts?` +
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/me/accounts?` +
     `access_token=${encodeURIComponent(userAccessToken)}&` +
     `fields=id,name,category,picture{url},instagram_business_account{id,username,profile_picture_url},access_token&` +
     `limit=100`
   );
-  if (!pagesResp.ok) throw new Error(`Facebook pages fetch failed: ${pagesResp.status}`);
-  const pagesData = (await pagesResp.json()) as { data?: Array<{
-    id: string;
-    name: string;
-    category?: string;
-    picture?: { data?: { url?: string } };
-    instagram_business_account?: { id?: string; username?: string; profile_picture_url?: string };
-    access_token?: string;
-  }> };
+  const pagesJson = (await pagesResp.json().catch(() => null)) as {
+    data?: Array<{
+      id: string;
+      name: string;
+      category?: string;
+      picture?: { data?: { url?: string } };
+      instagram_business_account?: { id?: string; username?: string; profile_picture_url?: string };
+      access_token?: string;
+    }>;
+    error?: { message?: string };
+  } | null;
+  if (!pagesResp.ok) {
+    throw new Error(`Facebook pages fetch failed: ${metaErrorMessage(pagesJson, `HTTP ${pagesResp.status}`)}`);
+  }
 
-  const pages = pagesData.data || [];
+  const pages = pagesJson?.data || [];
+  if (pages.length === 0) {
+    throw new Error(
+      'No Facebook Page found for this account. Make sure your Facebook account manages a Page and you approved all requested permissions (pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish).'
+    );
+  }
   const primary = pages[0];
 
   return {
     accessToken: userAccessToken,
-    expiresIn: data.expires_in,
+    expiresIn: data?.expires_in,
     accountName: primary?.name || 'Facebook Page',
     accountId: primary?.id || userId,
     pageId: primary?.id,
@@ -265,30 +287,40 @@ async function exchangeInstagramToken(code: string, creds: OAuthCredentials) {
   // Instagram Business publishing uses Facebook Login: exchange the code for a
   // user token, then resolve the Page-linked Instagram Business account.
   const resp = await fetch(
-    `https://graph.facebook.com/v18.0/oauth/access_token?` +
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token?` +
     `client_id=${encodeURIComponent(creds.clientId)}&` +
     `redirect_uri=${encodeURIComponent(creds.redirectUri)}&` +
     `client_secret=${encodeURIComponent(creds.clientSecret)}&` +
     `code=${encodeURIComponent(code)}`
   );
-  if (!resp.ok) throw new Error(`Instagram token exchange failed: ${resp.status}`);
-  const data = (await resp.json()) as { access_token?: string };
-  const userAccessToken = data.access_token || '';
+  const data = (await resp.json().catch(() => null)) as {
+    access_token?: string;
+    error?: { message?: string };
+  } | null;
+  if (!resp.ok) {
+    throw new Error(`Instagram token exchange failed: ${metaErrorMessage(data, `HTTP ${resp.status}`)}`);
+  }
+  const userAccessToken = data?.access_token || '';
   if (!userAccessToken) throw new Error('Instagram token exchange returned no access token');
 
   const pagesResp = await fetch(
-    `https://graph.facebook.com/v18.0/me/accounts?` +
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/me/accounts?` +
     `access_token=${encodeURIComponent(userAccessToken)}&` +
     `fields=id,name,access_token,instagram_business_account{id,username,profile_picture_url}&limit=100`
   );
-  if (!pagesResp.ok) throw new Error(`Instagram pages fetch failed: ${pagesResp.status}`);
-  const pagesData = (await pagesResp.json()) as { data?: Array<{
-    id: string;
-    access_token?: string;
-    instagram_business_account?: { id?: string; username?: string; profile_picture_url?: string };
-  }> };
+  const pagesJson = (await pagesResp.json().catch(() => null)) as {
+    data?: Array<{
+      id: string;
+      access_token?: string;
+      instagram_business_account?: { id?: string; username?: string; profile_picture_url?: string };
+    }>;
+    error?: { message?: string };
+  } | null;
+  if (!pagesResp.ok) {
+    throw new Error(`Instagram pages fetch failed: ${metaErrorMessage(pagesJson, `HTTP ${pagesResp.status}`)}`);
+  }
 
-  for (const page of pagesData.data || []) {
+  for (const page of pagesJson?.data || []) {
     const ig = page.instagram_business_account;
     if (ig?.id) {
       return {
@@ -301,7 +333,9 @@ async function exchangeInstagramToken(code: string, creds: OAuthCredentials) {
       };
     }
   }
-  throw new Error('No Instagram Business account is linked to any Facebook Page');
+  throw new Error(
+    'No Instagram Business account is linked to any Facebook Page you manage. Make sure your Instagram account is Professional/Business and linked to the Facebook Page, and approve all requested permissions.'
+  );
 }
 
 async function exchangeLinkedInToken(code: string, creds: OAuthCredentials) {
@@ -379,7 +413,7 @@ async function publishToFacebook(
   pageId?: string | null
 ): Promise<PublishResult> {
   const targetId = pageId || 'me';
-  const endpoint = `https://graph.facebook.com/v18.0/${targetId}/feed`;
+  const endpoint = `https://graph.facebook.com/${META_GRAPH_VERSION}/${targetId}/feed`;
 
   const media = await db.generatedMedia.findFirst({
     where: { contentItemId: input.contentItemId, status: 'READY' },
@@ -438,7 +472,7 @@ async function publishToInstagram(
 
   // Step 1: Create media container
   const containerResp = await fetch(
-    `https://graph.facebook.com/v18.0/${igUserId || 'me'}/media`,
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId || 'me'}/media`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -463,7 +497,7 @@ async function publishToInstagram(
 
   // Step 2: Publish
   const publishResp = await fetch(
-    `https://graph.facebook.com/v18.0/${igUserId || 'me'}/media_publish`,
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId || 'me'}/media_publish`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -766,7 +800,7 @@ export class SocialPublishingService {
     instagramUsername?: string;
   }>> {
     const resp = await fetch(
-      `https://graph.facebook.com/v18.0/me/accounts?` +
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/me/accounts?` +
       `access_token=${encodeURIComponent(accessToken)}&` +
       `fields=id,name,category,picture{url},instagram_business_account{id,username}&` +
       `limit=100`
@@ -802,7 +836,7 @@ export class SocialPublishingService {
     accessToken: string;
   } | null> {
     const resp = await fetch(
-      `https://graph.facebook.com/v18.0/${instagramAccountId}?` +
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${instagramAccountId}?` +
       `access_token=${encodeURIComponent(pageAccessToken)}&` +
       `fields=id,username,profile_picture_url`
     );
@@ -832,7 +866,7 @@ export class SocialPublishingService {
         // Test by fetching page info
         const targetId = account.pageId || account.accountId;
         const resp = await fetch(
-          `https://graph.facebook.com/v18.0/${targetId}?` +
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/${targetId}?` +
           `access_token=${encodeURIComponent(accessToken)}&` +
           `fields=id,name,category,picture{url}`
         );
@@ -852,7 +886,7 @@ export class SocialPublishingService {
 
       if (account.platform === 'instagram') {
         const resp = await fetch(
-          `https://graph.facebook.com/v18.0/${account.accountId}?` +
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/${account.accountId}?` +
           `access_token=${encodeURIComponent(accessToken)}&` +
           `fields=id,username,profile_picture_url`
         );

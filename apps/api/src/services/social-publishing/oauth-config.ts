@@ -10,6 +10,7 @@ import { env } from '../../config';
 import { db } from '../../lib/db';
 import { decrypt } from '../../lib/encryption';
 import { logger } from '../../lib/logger';
+import { META_GRAPH_VERSION } from '../../lib/meta-graph';
 
 export type OAuthPlatform = 'youtube' | 'facebook' | 'instagram' | 'linkedin';
 
@@ -17,6 +18,26 @@ export const OAUTH_PLATFORMS: OAuthPlatform[] = ['youtube', 'facebook', 'instagr
 
 /** Provider key for the Meta app that powers both Facebook Page and Instagram. */
 export const META_PROVIDER = 'meta';
+
+/**
+ * Permissions requested from Meta (Facebook Login for Business) for Facebook Page
+ * publishing + the Page-linked Instagram Professional account.
+ * Kept to the minimal set so the login dialog does not fail with "Invalid Scopes".
+ */
+export const META_OAUTH_SCOPES = [
+  'pages_show_list',
+  'pages_read_engagement',
+  'pages_manage_posts',
+  'instagram_basic',
+  'instagram_content_publish',
+] as const;
+
+/** Extract Meta's own error message from a Graph API JSON error response (safe to show). */
+export function metaErrorMessage(data: unknown, fallback: string): string {
+  const err = (data as { error?: { message?: unknown } } | null)?.error;
+  const message = typeof err?.message === 'string' ? err.message.trim() : '';
+  return message || fallback;
+}
 
 export interface OAuthCredentials {
   clientId: string;
@@ -196,4 +217,149 @@ export async function getMetaIntegrationSummary(): Promise<MetaIntegrationSummar
     updatedAt: row?.updatedAt ? row.updatedAt.toISOString() : null,
     updatedBy: row?.updatedBy ?? null,
   };
+}
+
+export interface MetaSetupCheck {
+  id: 'credentials' | 'facebook_redirect' | 'instagram_redirect';
+  label: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface MetaSetupVerifyResult {
+  ok: boolean;
+  appName: string | null;
+  checks: MetaSetupCheck[];
+}
+
+/**
+ * Live diagnostic against Meta (used by the owner-only "Check Meta setup" button):
+ *  1. Verifies the App ID + App Secret by loading the app with an app access token.
+ *  2. Verifies each OAuth redirect URI with a dummy code exchange: Meta validates the
+ *     redirect URI / App Domain first and reports the real error when it is not
+ *     whitelisted, or rejects the dummy code when the URI is accepted.
+ * Never returns or logs the App Secret.
+ */
+export async function verifyMetaSetup(): Promise<MetaSetupVerifyResult> {
+  const creds = await resolveOAuthCredentials('facebook');
+  if (!creds) {
+    return {
+      ok: false,
+      appName: null,
+      checks: [
+        {
+          id: 'credentials',
+          label: 'App ID & App Secret',
+          ok: false,
+          message: 'Meta App ID & App Secret are not configured yet. Save them first.',
+        },
+      ],
+    };
+  }
+
+  const checks: MetaSetupCheck[] = [];
+  let appName: string | null = null;
+
+  try {
+    const appToken = `${creds.clientId}|${creds.clientSecret}`;
+    const url =
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(creds.clientId)}` +
+      `?fields=id,name&locale=en_US&access_token=${encodeURIComponent(appToken)}`;
+    const resp = await fetch(url);
+    const data = (await resp.json().catch(() => null)) as { id?: string; name?: string } | null;
+    if (resp.ok && data?.id) {
+      appName = typeof data.name === 'string' ? data.name : null;
+      checks.push({
+        id: 'credentials',
+        label: 'App ID & App Secret',
+        ok: true,
+        message: `Meta accepted the App ID & App Secret${appName ? ` (app: ${appName})` : ''}.`,
+      });
+    } else {
+      checks.push({
+        id: 'credentials',
+        label: 'App ID & App Secret',
+        ok: false,
+        message: `Meta rejected the App ID / App Secret: ${metaErrorMessage(data, `HTTP ${resp.status}`)}`,
+      });
+    }
+  } catch (err: any) {
+    checks.push({
+      id: 'credentials',
+      label: 'App ID & App Secret',
+      ok: false,
+      message: `Could not reach Meta to verify the credentials (${err?.message || 'network error'}).`,
+    });
+  }
+
+  const redirectUris = getMetaRedirectUris();
+  for (const platform of ['facebook', 'instagram'] as const) {
+    const uri = redirectUris[platform];
+    const label = platform === 'facebook' ? 'Facebook redirect URI' : 'Instagram redirect URI';
+    const checkId = `${platform}_redirect` as const;
+    try {
+      const params = new URLSearchParams({
+        client_id: creds.clientId,
+        redirect_uri: uri,
+        client_secret: creds.clientSecret,
+        code: 'riteshe-setup-check-invalid-code',
+        locale: 'en_US',
+      });
+      const resp = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token?${params.toString()}`
+      );
+      const data = await resp.json().catch(() => null);
+      if (resp.ok) {
+        checks.push({ id: checkId, label, ok: true, message: 'Redirect URI is accepted by Meta.' });
+        continue;
+      }
+      const message = metaErrorMessage(data, `HTTP ${resp.status}`);
+      const codeError =
+        /verification code|authorization code|invalid oauth access token|missing.*code|code.*(invalid|expired|format)/i.test(
+          message
+        );
+      const urlError =
+        /can'?t load url|cannot load url|domain|url blocked|not included|whitelist|redirect_uri/i.test(message);
+      if (codeError) {
+        checks.push({
+          id: checkId,
+          label,
+          ok: true,
+          message: 'Redirect URI is accepted by Meta (only the dummy test code was rejected, as expected).',
+        });
+      } else if (urlError) {
+        let host = '';
+        try {
+          host = new URL(uri).host;
+        } catch {
+          /* ignore */
+        }
+        checks.push({
+          id: checkId,
+          label,
+          ok: false,
+          message:
+            `Not whitelisted in your Meta app yet. Add App Domain${host ? ` "${host}"` : ''} in App Settings → Basic, ` +
+            'and add this exact URI in Facebook Login for Business → Settings → Valid OAuth Redirect URIs. ' +
+            `Meta says: ${message}`,
+        });
+      } else {
+        checks.push({
+          id: checkId,
+          label,
+          ok: false,
+          message: `Meta returned an unexpected response for this redirect URI: ${message}`,
+        });
+      }
+    } catch (err: any) {
+      checks.push({
+        id: checkId,
+        label,
+        ok: false,
+        message: `Could not reach Meta to verify this redirect URI (${err?.message || 'network error'}).`,
+      });
+    }
+  }
+
+  return { ok: checks.every((check) => check.ok), appName, checks };
 }
