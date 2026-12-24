@@ -30,6 +30,9 @@ export const META_OAUTH_SCOPES = [
   'pages_manage_posts',
   'instagram_basic',
   'instagram_content_publish',
+  // Required to see Pages owned by a Meta Business Portfolio. Without it
+  // /me/accounts returns an empty list for business-managed Pages.
+  'business_management',
 ] as const;
 
 /** Extract Meta's own error message from a Graph API JSON error response (safe to show). */

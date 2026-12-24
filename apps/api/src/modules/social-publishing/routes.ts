@@ -170,7 +170,7 @@ router.get(
             pageId: tokens.pageId || tokens.accountId,
             profilePictureUrl: tokens.accountPictureUrl,
             pageCategory: tokens.accountCategory,
-            scopes: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'instagram_basic', 'instagram_content_publish'],
+            scopes: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'instagram_basic', 'instagram_content_publish', 'business_management'],
           }
         );
 

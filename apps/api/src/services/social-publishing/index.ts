@@ -209,6 +209,82 @@ async function exchangeYouTubeToken(code: string, creds: OAuthCredentials) {
   };
 }
 
+interface MetaPageNode {
+  id: string;
+  name: string;
+  category?: string;
+  picture?: { data?: { url?: string } };
+  instagram_business_account?: { id?: string; username?: string; profile_picture_url?: string };
+  access_token?: string;
+}
+
+const META_PAGE_FIELDS =
+  'id,name,category,picture{url},instagram_business_account{id,username,profile_picture_url},access_token';
+const META_IG_PAGE_FIELDS =
+  'id,name,access_token,instagram_business_account{id,username,profile_picture_url}';
+
+/**
+ * Discover the Facebook Pages a user token can manage.
+ *
+ * Pages owned by a Meta Business Portfolio are hidden from /me/accounts
+ * unless the token has business_management; when the classic edge is empty,
+ * walk the user's businesses (owned + client Pages) as a fallback.
+ */
+async function fetchUserPages(
+  userAccessToken: string,
+  fields: string
+): Promise<{ pages: MetaPageNode[]; diagnostics: string }> {
+  const token = encodeURIComponent(userAccessToken);
+  const pages: MetaPageNode[] = [];
+  const seen = new Set<string>();
+  const add = (list: MetaPageNode[] | undefined) => {
+    for (const page of list || []) {
+      if (page?.id && !seen.has(page.id)) {
+        seen.add(page.id);
+        pages.push(page);
+      }
+    }
+  };
+
+  const directResp = await fetch(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/me/accounts?` +
+    `access_token=${token}&fields=${fields}&limit=100`
+  );
+  const directJson = (await directResp.json().catch(() => null)) as
+    | { data?: MetaPageNode[]; error?: { message?: string } }
+    | null;
+  if (!directResp.ok) {
+    throw new Error(`Facebook pages fetch failed: ${metaErrorMessage(directJson, `HTTP ${directResp.status}`)}`);
+  }
+  add(directJson?.data);
+  if (pages.length > 0) return { pages, diagnostics: `me/accounts=${pages.length}` };
+
+  // Fallback: Business Portfolio managed Pages (needs business_management).
+  const bizResp = await fetch(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/me/businesses?` +
+    `access_token=${token}&fields=id,name&limit=100`
+  );
+  const bizJson = (await bizResp.json().catch(() => null)) as
+    | { data?: Array<{ id: string }>; error?: { message?: string } }
+    | null;
+  if (!bizResp.ok) {
+    const reason = metaErrorMessage(bizJson, `HTTP ${bizResp.status}`).slice(0, 100);
+    return { pages, diagnostics: `me/accounts=0; me/businesses failed: ${reason}` };
+  }
+  const businesses = bizJson?.data || [];
+  for (const biz of businesses) {
+    for (const edge of ['owned_pages', 'client_pages']) {
+      const res = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(biz.id)}/${edge}?` +
+        `access_token=${token}&fields=${fields}&limit=100`
+      );
+      const json = (await res.json().catch(() => null)) as { data?: MetaPageNode[] } | null;
+      if (res.ok) add(json?.data);
+    }
+  }
+  return { pages, diagnostics: `me/accounts=0; businesses=${businesses.length}; business_pages=${pages.length}` };
+}
+
 async function exchangeFacebookToken(code: string, creds: OAuthCredentials) {
   // Step 1: Exchange code for short-lived user access token
   const resp = await fetch(
@@ -233,31 +309,11 @@ async function exchangeFacebookToken(code: string, creds: OAuthCredentials) {
   if (!userAccessToken) throw new Error('Facebook token exchange returned no access token');
 
   // Step 2: Get user's Facebook pages (with linked Instagram Business accounts)
-  const pagesResp = await fetch(
-    `https://graph.facebook.com/${META_GRAPH_VERSION}/me/accounts?` +
-    `access_token=${encodeURIComponent(userAccessToken)}&` +
-    `fields=id,name,category,picture{url},instagram_business_account{id,username,profile_picture_url},access_token&` +
-    `limit=100`
-  );
-  const pagesJson = (await pagesResp.json().catch(() => null)) as {
-    data?: Array<{
-      id: string;
-      name: string;
-      category?: string;
-      picture?: { data?: { url?: string } };
-      instagram_business_account?: { id?: string; username?: string; profile_picture_url?: string };
-      access_token?: string;
-    }>;
-    error?: { message?: string };
-  } | null;
-  if (!pagesResp.ok) {
-    throw new Error(`Facebook pages fetch failed: ${metaErrorMessage(pagesJson, `HTTP ${pagesResp.status}`)}`);
-  }
+  const { pages, diagnostics } = await fetchUserPages(userAccessToken, META_PAGE_FIELDS);
 
-  const pages = pagesJson?.data || [];
   if (pages.length === 0) {
     throw new Error(
-      'No Facebook Page found for this account. Make sure your Facebook account manages a Page and you approved all requested permissions (pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish).'
+      `No Facebook Page found for this account (${diagnostics}). Make sure your Facebook account manages a Page and you approved all requested permissions (pages_show_list, business_management, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish).`
     );
   }
   const primary = pages[0];
@@ -303,24 +359,9 @@ async function exchangeInstagramToken(code: string, creds: OAuthCredentials) {
   const userAccessToken = data?.access_token || '';
   if (!userAccessToken) throw new Error('Instagram token exchange returned no access token');
 
-  const pagesResp = await fetch(
-    `https://graph.facebook.com/${META_GRAPH_VERSION}/me/accounts?` +
-    `access_token=${encodeURIComponent(userAccessToken)}&` +
-    `fields=id,name,access_token,instagram_business_account{id,username,profile_picture_url}&limit=100`
-  );
-  const pagesJson = (await pagesResp.json().catch(() => null)) as {
-    data?: Array<{
-      id: string;
-      access_token?: string;
-      instagram_business_account?: { id?: string; username?: string; profile_picture_url?: string };
-    }>;
-    error?: { message?: string };
-  } | null;
-  if (!pagesResp.ok) {
-    throw new Error(`Instagram pages fetch failed: ${metaErrorMessage(pagesJson, `HTTP ${pagesResp.status}`)}`);
-  }
+  const { pages, diagnostics } = await fetchUserPages(userAccessToken, META_IG_PAGE_FIELDS);
 
-  for (const page of pagesJson?.data || []) {
+  for (const page of pages) {
     const ig = page.instagram_business_account;
     if (ig?.id) {
       return {
@@ -334,7 +375,7 @@ async function exchangeInstagramToken(code: string, creds: OAuthCredentials) {
     }
   }
   throw new Error(
-    'No Instagram Business account is linked to any Facebook Page you manage. Make sure your Instagram account is Professional/Business and linked to the Facebook Page, and approve all requested permissions.'
+    `No Instagram Business account is linked to any Facebook Page you manage (${diagnostics}). Make sure your Instagram account is Professional/Business and linked to the Facebook Page, and approve all requested permissions (business_management, pages_show_list, instagram_basic, instagram_content_publish).`
   );
 }
 
@@ -799,23 +840,12 @@ export class SocialPublishingService {
     instagramAccountId?: string;
     instagramUsername?: string;
   }>> {
-    const resp = await fetch(
-      `https://graph.facebook.com/${META_GRAPH_VERSION}/me/accounts?` +
-      `access_token=${encodeURIComponent(accessToken)}&` +
-      `fields=id,name,category,picture{url},instagram_business_account{id,username}&` +
-      `limit=100`
+    const { pages } = await fetchUserPages(
+      accessToken,
+      'id,name,category,picture{url},instagram_business_account{id,username},access_token'
     );
-    if (!resp.ok) throw new Error(`Facebook pages fetch failed: ${resp.status}`);
-    const data = (await resp.json()) as { data?: Array<{
-      id: string;
-      name: string;
-      category?: string;
-      picture?: { data?: { url?: string } };
-      instagram_business_account?: { id?: string; username?: string };
-      access_token?: string;
-    }> };
 
-    return (data.data || []).map(p => ({
+    return pages.map(p => ({
       id: p.id,
       name: p.name,
       category: p.category,
