@@ -17,6 +17,7 @@ import {
   Trash2,
   Lock,
   ShieldCheck,
+  KeyRound,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 
@@ -436,6 +437,139 @@ function MetaSetupCard({
   );
 }
 
+function ChangePasswordCard() {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [ok, setOk] = useState('');
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr('');
+    setOk('');
+    if (newPassword.length < 8) {
+      setErr('New password must be at least 8 characters long.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setErr('New passwords do not match.');
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setErr('New password must be different from your current password.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await api.post<{ message: string }>('/api/auth/change-password', {
+        current_password: currentPassword,
+        new_password: newPassword,
+      });
+      setOk(res.message || 'Password changed successfully.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (e: any) {
+      setErr(e.message || 'Could not change the password.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+      <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2 mb-2">
+        <KeyRound className="w-4 h-4 text-slate-600" /> Password &amp; Security
+      </h2>
+      <p className="text-sm text-slate-600 mb-4">
+        Apna password yahan se badal sakte hain. Agar aap logged out hain aur password bhool gaye
+        hain to{' '}
+        <Link href="/forgot-password" className="text-blue-600 font-medium hover:underline">
+          Forgot password
+        </Link>{' '}
+        page use karein (email reset link ya owner recovery code).
+      </p>
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label htmlFor="current-password" className="block text-sm font-medium text-slate-700 mb-1">
+              Current password
+            </label>
+            <input
+              id="current-password"
+              name="current-password"
+              type="password"
+              required
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+              placeholder="Current password"
+            />
+          </div>
+          <div>
+            <label htmlFor="new-password" className="block text-sm font-medium text-slate-700 mb-1">
+              New password
+            </label>
+            <input
+              id="new-password"
+              name="new-password"
+              type="password"
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+              placeholder="Min 8 characters"
+            />
+          </div>
+          <div>
+            <label htmlFor="confirm-new-password" className="block text-sm font-medium text-slate-700 mb-1">
+              Confirm new password
+            </label>
+            <input
+              id="confirm-new-password"
+              name="confirm-new-password"
+              type="password"
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+              placeholder="Re-enter new password"
+            />
+          </div>
+        </div>
+        {err && (
+          <div role="alert" className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+            <span>{err}</span>
+          </div>
+        )}
+        {ok && (
+          <div role="status" className="p-3 rounded-md bg-green-50 border border-green-200 text-green-800 text-sm flex items-start gap-2">
+            <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
+            <span>{ok}</span>
+          </div>
+        )}
+        <button
+          id="change-password-btn"
+          type="submit"
+          disabled={busy}
+          className="px-4 py-2 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
+        >
+          {busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
+          {busy ? 'Updating...' : 'Change password'}
+        </button>
+      </form>
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const [me, setMe] = useState<Me | null>(null);
   const [wa, setWa] = useState<WhatsAppStatus | null>(null);
@@ -572,6 +706,9 @@ export default function SettingsPage() {
                 Social accounts you connect and publish from belong only to your user. Leads visibility depends on your role: owners/admins see all leads, marketers see leads assigned to them.
               </p>
             </div>
+
+            {/* Password & Security */}
+            <ChangePasswordCard />
 
             {/* Owner WhatsApp approval */}
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">

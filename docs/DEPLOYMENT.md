@@ -193,6 +193,10 @@ Check `git status` / `git ls-files` before pushing and confirm `.env` is NOT lis
 | `MOCK_WHATSAPP` | `true` until Twilio/Meta credentials are added (B8) |
 | `MOCK_AI` | `true` until `NEMOTRON_API_KEY` is added (B8) |
 | `MOCK_IMAGE` / `MOCK_VIDEO` / `MOCK_VOICEOVER` | `true` |
+| `PASSWORD_RESET_RECOVERY_CODE` | optional but recommended: random ≥ 8 chars (e.g. `RTSH-XXXX-XXXX-XXXX-XXXX`) — lets the OWNER reset a forgotten password from `/forgot-password` without email; rotate by changing the env var |
+| `PASSWORD_RESET_TTL_MINUTES` | `30` (validity of emailed reset links) |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | optional: SMTP email delivery for password reset links (e.g. Gmail app password, Zoho, Brevo) |
+| `RESEND_API_KEY` / `EMAIL_FROM` | optional alternative to SMTP: Resend API key + verified sender, e.g. `Ritesh Enterprises <no-reply@yourdomain>` — email delivery is reported as not configured until either SMTP or Resend is complete |
 
    Generate secrets (PowerShell or Node):
 
@@ -242,10 +246,11 @@ API_URL      = https://riteshe-api.vercel.app
 
 Then **Deployments → ⋯ → Redeploy** the API. If you later attach custom domains, update these three values, `NEXT_PUBLIC_API_URL`, and redeploy both projects.
 
-#### B7. First owner account + content library
+#### B7. First owner account, sign-in + password reset
 
-1. Open the web URL → **Register**. On a fresh database the **first registered user becomes OWNER**; every later public registration becomes MARKETER.
-2. Never run the development seed on production. To import the shared FMCG/Medical library (9 topics, 42 DRAFT items) attributed to your existing owner account — without creating users, passwords, or leads:
+1. Open the web app (use the **web** URL, e.g. `https://riteshe-web.vercel.app/login` — opening `/login` on the API host redirects to the web app too) → **Register**. On a fresh database the **first registered user becomes OWNER**; every later public registration becomes MARKETER. If registration says "Email already registered", the account exists — use **Sign in** or **Forgot password?** instead of registering again.
+2. **Forgot password:** the login page links to `/forgot-password`. Email reset links are sent when SMTP or Resend is configured; the link opens `/reset-password?token=...` and is valid for `PASSWORD_RESET_TTL_MINUTES` (default 30) and single-use. If email is not configured, the OWNER can reset with `PASSWORD_RESET_RECOVERY_CODE` from the same page (owner role only). The page reports honestly when neither option is configured. Signed-in users can also change their password in **Settings → Password & Security**.
+3. Never run the development seed on production. To import the shared FMCG/Medical library (9 topics, 42 DRAFT items) attributed to your existing owner account — without creating users, passwords, or leads:
 
    ```powershell
    $env:DATABASE_URL="<same Supabase pooler URL>"
@@ -282,6 +287,10 @@ All of these are configured as **environment variables on the `riteshe-api` Verc
 | Browser CORS / network error | `CORS_ORIGIN` must exactly match the web origin (scheme + host, no trailing slash), and the API must be redeployed after changing it. |
 | Web calls `localhost:4000` or fails on Vercel | `NEXT_PUBLIC_API_URL` was missing at build time — set it and redeploy the web project. |
 | 401 and redirect to `/login` after some time | Access tokens last `JWT_ACCESS_TTL` (default 15m); log in again or raise the TTL. |
+| Login says "Not found" / "DEPLOYMENT_NOT_FOUND" | You opened an old deployment URL or an API-host page. Use `https://riteshe-web.vercel.app/login`; legacy Vercel projects redirect there and API-host web paths (`/login`, `/forgot-password`, …) 302-redirect to the web app. |
+| Register says "Email already registered" | Expected — the account already exists. Use **Sign in** or **Forgot password?** (the error alert links to both with the email prefilled). |
+| Forgot password does not email a link | Email delivery is not configured yet (the page shows this honestly). Add complete SMTP vars (`SMTP_HOST/SMTP_USER/SMTP_PASS/SMTP_FROM`) or `RESEND_API_KEY` + `EMAIL_FROM` to `riteshe-api`, redeploy, then retry; or use the owner recovery code. |
+| Recovery code reset says not enabled | Set `PASSWORD_RESET_RECOVERY_CODE` (≥ 8 chars) on the `riteshe-api` Vercel project and redeploy the API. |
 | Build fails at `prisma generate` | Ensure the project's install runs workspace `postinstall` (do not disable lifecycle scripts). |
 | `Found invalid or discontinued Node.js Version: "20.x"` | Vercel now requires Node `26.x`; set **Project Settings → General → Node.js Version** (or `PATCH /v9/projects/{id}` with `{"nodeVersion":"26.x"}`) and redeploy. |
 | Pages take 2–5 s per request | Function region and database region differ. Put the Vercel projects and Supabase database in the same region (`sin1` for `ap-southeast-1`) and redeploy. |
@@ -321,6 +330,17 @@ All variables from `.env.example` must be set. Never commit `.env`.
 | `API_URL` | API URL | Yes |
 | `SESSION_COOKIE_SECURE` | `true` in production | Yes |
 | `SESSION_COOKIE_SAME_SITE` | `lax` or `strict` | No |
+
+### Password Reset & Email (optional, honest unconfigured state)
+
+| Variable | Description |
+|----------|-------------|
+| `PASSWORD_RESET_TTL_MINUTES` | Reset-link validity in minutes (default `30`) |
+| `PASSWORD_RESET_RECOVERY_CODE` | Owner lockout recovery code (≥ 8 chars, env-only secret); enables the recovery-code form on `/forgot-password` for the OWNER role |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | SMTP delivery for password reset links (nodemailer; port 465 uses TLS, 587 uses STARTTLS) |
+| `RESEND_API_KEY` / `EMAIL_FROM` | Resend HTTP API alternative to SMTP; emails are sent only when both are set (or `SMTP_FROM` is set) |
+
+Password reset tokens are 256-bit random values; only their SHA-256 hash is stored on `User.passwordResetTokenHash` (with `passwordResetExpiresAt`), single-use, and cleared on any successful reset or password change. `/api/auth/password-reset/status` is public and only exposes whether email/recovery is configured.
 
 ### AI Services (set `MOCK_AI=false` for real)
 

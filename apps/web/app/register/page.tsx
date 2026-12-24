@@ -22,11 +22,13 @@ export default function RegisterPage() {
   const [role, setRole] = useState('marketer');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setErrorStatus(null);
 
     if (fullName.trim().length < 2) {
       setError('Please enter your full name.');
@@ -65,6 +67,7 @@ export default function RegisterPage() {
       }
     } catch (err: any) {
       setError(err.message || 'Registration failed. Please try again.');
+      setErrorStatus(Number(err?.status || 0) || null);
     } finally {
       setLoading(false);
     }
@@ -86,7 +89,25 @@ export default function RegisterPage() {
         {error && (
           <div role="alert" className="mb-5 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2">
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-            <span>{error}</span>
+            <div>
+              <span>{error}</span>
+              {(errorStatus === 409 || /already registered/i.test(error)) && (
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <Link
+                    href={`/login?email=${encodeURIComponent(email.trim().toLowerCase())}`}
+                    className="font-medium text-blue-700 hover:underline"
+                  >
+                    Sign in with this email
+                  </Link>
+                  <Link
+                    href={`/forgot-password?email=${encodeURIComponent(email.trim().toLowerCase())}`}
+                    className="font-medium text-blue-700 hover:underline"
+                  >
+                    Forgot password?
+                  </Link>
+                </div>
+              )}
+            </div>
           </div>
         )}
 

@@ -105,7 +105,22 @@ export const RegisterSchema = z.object({
 
 export const ChangePasswordSchema = z.object({
   current_password: z.string().min(1),
-  new_password: z.string().min(8),
+  new_password: z.string().min(8).max(200),
+});
+
+export const ForgotPasswordSchema = z.object({
+  email: z.string().trim().email(),
+});
+
+export const ResetPasswordSchema = z.object({
+  token: z.string().trim().min(16).max(256),
+  password: z.string().min(8).max(200),
+});
+
+export const RecoverPasswordSchema = z.object({
+  email: z.string().trim().email(),
+  recovery_code: z.string().trim().min(4).max(100),
+  new_password: z.string().min(8).max(200),
 });
 
 // ============================================================================

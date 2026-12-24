@@ -1,7 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
+import rateLimit from 'express-rate-limit';
 import { db } from '../../lib/db';
+import { env } from '../../config';
+import { logger } from '../../lib/logger';
 import {
   generateAccessToken,
   generateRefreshToken,
@@ -9,11 +12,54 @@ import {
   verifyAccessToken,
 } from '../../middleware/auth';
 import { validateBody } from '../../middleware/validation';
-import { LoginSchema, RegisterSchema } from '../../shared';
+import {
+  ChangePasswordSchema,
+  ForgotPasswordSchema,
+  LoginSchema,
+  RecoverPasswordSchema,
+  RegisterSchema,
+  ResetPasswordSchema,
+} from '../../shared';
+import { getEmailDeliveryStatus, sendEmail } from '../../services/email';
+import {
+  buildPasswordResetEmail,
+  generatePasswordResetToken,
+  hashPasswordResetToken,
+  isRecoveryCodeConfigured,
+  passwordResetExpiresAt,
+  verifyRecoveryCode,
+} from '../../services/password-reset';
 
 const router = Router();
 
 type DbRole = 'OWNER' | 'ADMIN' | 'MARKETER' | 'VIEWER';
+
+const RESET_ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
+
+// Password reset endpoints are public — keep them strictly rate limited.
+const forgotPasswordLimiter = rateLimit({
+  windowMs: RESET_ATTEMPT_WINDOW_MS,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many password reset requests. Please try again in 15 minutes.' },
+});
+
+const resetPasswordLimiter = rateLimit({
+  windowMs: RESET_ATTEMPT_WINDOW_MS,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many password reset attempts. Please try again in 15 minutes.' },
+});
+
+function hashPassword(password: string): Promise<string> {
+  return bcrypt.hash(password, Number(process.env.BCRYPT_SALT_ROUNDS) || 12);
+}
+
+function normalizeEmail(value: unknown): string {
+  return String(value || '').trim().toLowerCase();
+}
 
 function setRefreshCookie(res: any, refreshToken: string) {
   res.cookie('refresh_token', refreshToken, {
@@ -110,10 +156,7 @@ router.post('/register', validateBody(RegisterSchema), async (req, res) => {
     userRole = safeRequestedRole;
   }
 
-  const passwordHash = await bcrypt.hash(
-    body.password,
-    Number(process.env.BCRYPT_SALT_ROUNDS) || 12
-  );
+  const passwordHash = await hashPassword(body.password);
 
   const user = await db.user.create({
     data: {
@@ -221,5 +264,262 @@ router.post('/logout', (_req, res) => {
   res.clearCookie('refresh_token', { path: '/api/auth/refresh' });
   res.json({ message: 'Logged out' });
 });
+
+/**
+ * GET /api/auth/password-reset/status
+ * Public, non-sensitive: lets the forgot-password page show honest options
+ * (email link vs owner recovery code) instead of failing silently.
+ */
+router.get('/password-reset/status', (_req, res) => {
+  const delivery = getEmailDeliveryStatus();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    emailConfigured: delivery.configured,
+    emailProvider: delivery.provider,
+    recoveryCodeEnabled: isRecoveryCodeConfigured(env.PASSWORD_RESET_RECOVERY_CODE),
+    resetTtlMinutes: env.PASSWORD_RESET_TTL_MINUTES,
+  });
+});
+
+/**
+ * POST /api/auth/forgot-password
+ * Sends a one-time reset link when email delivery is configured. Always returns
+ * the same generic message so the endpoint cannot be used to discover accounts.
+ */
+router.post(
+  '/forgot-password',
+  forgotPasswordLimiter,
+  validateBody(ForgotPasswordSchema),
+  async (req, res) => {
+    const email = normalizeEmail(req.body.email);
+    const delivery = getEmailDeliveryStatus();
+
+    if (!delivery.configured) {
+      return res.json({
+        delivery: 'unavailable',
+        emailConfigured: false,
+        message:
+          'Email delivery is not configured on the server yet, so a reset link cannot be emailed. Use the recovery code option instead.',
+      });
+    }
+
+    const generic = {
+      delivery: 'email',
+      emailConfigured: true,
+      message: 'If an account exists for that email, a password reset link has been sent.',
+    };
+
+    try {
+      const user = await db.user.findUnique({ where: { email } });
+      if (!user || !user.isActive || user.deletedAt) {
+        return res.json(generic);
+      }
+
+      const token = generatePasswordResetToken();
+      const ttlMinutes = env.PASSWORD_RESET_TTL_MINUTES;
+      const expiresAt = passwordResetExpiresAt(ttlMinutes);
+      await db.user.update({
+        where: { id: user.id },
+        data: {
+          passwordResetTokenHash: hashPasswordResetToken(token),
+          passwordResetExpiresAt: expiresAt,
+        },
+      });
+
+      const frontend = env.FRONTEND_URL.replace(/\/$/, '');
+      const resetUrl = `${frontend}/reset-password?token=${encodeURIComponent(token)}`;
+      const mail = buildPasswordResetEmail({ fullName: user.fullName, resetUrl, ttlMinutes });
+      try {
+        await sendEmail({ to: user.email, ...mail });
+      } catch (sendErr: any) {
+        logger.error({ err: sendErr?.message }, 'Password reset email delivery failed');
+        // The link never left the server — do not leave a usable token behind.
+        await db.user
+          .update({
+            where: { id: user.id },
+            data: { passwordResetTokenHash: null, passwordResetExpiresAt: null },
+          })
+          .catch(() => undefined);
+        return res.status(502).json({
+          error:
+            'Could not send the reset email right now. Please try again later, or use the recovery code option.',
+          emailConfigured: true,
+        });
+      }
+
+      return res.json(generic);
+    } catch (err: any) {
+      logger.error({ err: err?.message }, 'Forgot password request failed');
+      return res.status(500).json({
+        error: 'Could not process the password reset request. Please try again later.',
+      });
+    }
+  }
+);
+
+/**
+ * POST /api/auth/reset-password
+ * Consumes a one-time reset token from the emailed link.
+ */
+router.post(
+  '/reset-password',
+  resetPasswordLimiter,
+  validateBody(ResetPasswordSchema),
+  async (req, res) => {
+    const { token, password } = req.body as z.infer<typeof ResetPasswordSchema>;
+    const tokenHash = hashPasswordResetToken(token);
+    const now = new Date();
+
+    try {
+      const user = await db.user.findUnique({ where: { passwordResetTokenHash: tokenHash } });
+      if (
+        !user ||
+        !user.isActive ||
+        user.deletedAt ||
+        !user.passwordResetExpiresAt ||
+        user.passwordResetExpiresAt.getTime() <= now.getTime()
+      ) {
+        return res.status(400).json({
+          error: 'This reset link is invalid or has expired. Please request a new one.',
+        });
+      }
+
+      const passwordHash = await hashPassword(password);
+      // Conditional update makes the token single-use even under concurrent requests.
+      const updated = await db.user.updateMany({
+        where: {
+          id: user.id,
+          passwordResetTokenHash: tokenHash,
+          passwordResetExpiresAt: { gt: now },
+          isActive: true,
+          deletedAt: null,
+        },
+        data: {
+          passwordHash,
+          passwordResetTokenHash: null,
+          passwordResetExpiresAt: null,
+        },
+      });
+      if (updated.count === 0) {
+        return res.status(400).json({
+          error: 'This reset link is invalid or has expired. Please request a new one.',
+        });
+      }
+
+      return res.json({
+        message: 'Password updated successfully. You can sign in with your new password.',
+      });
+    } catch (err: any) {
+      logger.error({ err: err?.message }, 'Password reset failed');
+      return res.status(500).json({ error: 'Could not reset the password. Please try again.' });
+    }
+  }
+);
+
+/**
+ * POST /api/auth/reset-password/recovery
+ * Owner-only lockout recovery using the server-side recovery code
+ * (PASSWORD_RESET_RECOVERY_CODE). Works when email delivery is not configured.
+ */
+router.post(
+  '/reset-password/recovery',
+  resetPasswordLimiter,
+  validateBody(RecoverPasswordSchema),
+  async (req, res) => {
+    const { email: rawEmail, recovery_code, new_password } = req.body as z.infer<
+      typeof RecoverPasswordSchema
+    >;
+    const expectedCode = env.PASSWORD_RESET_RECOVERY_CODE || '';
+    if (!isRecoveryCodeConfigured(expectedCode)) {
+      return res.status(503).json({
+        error: 'Recovery code reset is not enabled on this server yet.',
+      });
+    }
+
+    if (!verifyRecoveryCode(recovery_code, expectedCode)) {
+      return res.status(401).json({ error: 'Invalid email or recovery code.' });
+    }
+
+    try {
+      const email = normalizeEmail(rawEmail);
+      const user = await db.user.findUnique({ where: { email } });
+      if (
+        !user ||
+        !user.isActive ||
+        user.deletedAt ||
+        String(user.role).toUpperCase() !== 'OWNER'
+      ) {
+        return res.status(401).json({ error: 'Invalid email or recovery code.' });
+      }
+
+      const passwordHash = await hashPassword(new_password);
+      await db.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash,
+          passwordResetTokenHash: null,
+          passwordResetExpiresAt: null,
+        },
+      });
+
+      return res.json({
+        message: 'Password updated successfully. You can sign in with your new password.',
+      });
+    } catch (err: any) {
+      logger.error({ err: err?.message }, 'Recovery password reset failed');
+      return res.status(500).json({ error: 'Could not reset the password. Please try again.' });
+    }
+  }
+);
+
+/**
+ * POST /api/auth/change-password
+ * Signed-in users can change their password from Settings.
+ */
+router.post(
+  '/change-password',
+  validateBody(ChangePasswordSchema),
+  async (req, res) => {
+    const authHeader = req.headers.authorization;
+    const decoded = verifyAccessToken(
+      authHeader && authHeader.startsWith('Bearer ') ? authHeader.substring(7) : null
+    );
+    if (!decoded) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+
+    const { current_password, new_password } = req.body as z.infer<typeof ChangePasswordSchema>;
+    try {
+      const user = await db.user.findUnique({ where: { id: decoded.id } });
+      if (!user || !user.isActive || user.deletedAt) {
+        return res.status(401).json({ error: 'Account not found or inactive' });
+      }
+
+      const valid = await bcrypt.compare(current_password, user.passwordHash);
+      if (!valid) {
+        return res.status(400).json({ error: 'Current password is incorrect.' });
+      }
+      if (await bcrypt.compare(new_password, user.passwordHash)) {
+        return res.status(400).json({
+          error: 'New password must be different from your current password.',
+        });
+      }
+
+      const passwordHash = await hashPassword(new_password);
+      await db.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash,
+          passwordResetTokenHash: null,
+          passwordResetExpiresAt: null,
+        },
+      });
+      return res.json({ message: 'Password changed successfully.' });
+    } catch (err: any) {
+      logger.error({ err: err?.message }, 'Change password failed');
+      return res.status(500).json({ error: 'Could not change the password. Please try again.' });
+    }
+  }
+);
 
 export default router;

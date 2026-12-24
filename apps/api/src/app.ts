@@ -146,6 +146,11 @@ app.get('/', (_req, res) => {
       'POST /api/auth/register',
       'POST /api/auth/refresh',
       'POST /api/auth/logout',
+      'GET /api/auth/password-reset/status',
+      'POST /api/auth/forgot-password',
+      'POST /api/auth/reset-password',
+      'POST /api/auth/reset-password/recovery',
+      'POST /api/auth/change-password',
       'GET /api/content/topics',
       'POST /api/content/topics',
       'GET /api/content/items',
@@ -215,6 +220,33 @@ app.get('/', (_req, res) => {
     ],
   });
 });
+
+// Friendly safety net: if a web page path is opened on the API host
+// (e.g. https://riteshe-api.vercel.app/login), send the browser to the web app
+// instead of showing a confusing JSON 404. Preserves path + query string.
+const WEB_PAGE_PATHS = [
+  '/login',
+  '/register',
+  '/forgot-password',
+  '/reset-password',
+  '/dashboard',
+  '/settings',
+  '/social',
+  '/content',
+  '/media',
+  '/approvals',
+  '/leads',
+  '/analytics',
+  '/ads',
+];
+const frontendBase = env.FRONTEND_URL.replace(/\/$/, '');
+for (const pagePath of WEB_PAGE_PATHS) {
+  app.get(pagePath, (req, res) => {
+    const queryIndex = req.originalUrl.indexOf('?');
+    const query = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
+    res.redirect(302, `${frontendBase}${pagePath}${query}`);
+  });
+}
 
 // 404 handler
 app.use((_req, res) => {

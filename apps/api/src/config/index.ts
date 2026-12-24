@@ -144,6 +144,14 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_FROM: z.preprocess((val) => (val === '' ? undefined : val), z.string().email().optional()),
+  // Optional Resend HTTP API delivery (alternative to SMTP). EMAIL_FROM may be
+  // "Ritesh Enterprises <no-reply@domain>" or a plain address.
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().optional(),
+  // Password reset: reset links expire after this many minutes. The recovery
+  // code lets the OWNER reset their password without email delivery configured.
+  PASSWORD_RESET_TTL_MINUTES: numEnv(30),
+  PASSWORD_RESET_RECOVERY_CODE: z.string().optional(),
 
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   BCRYPT_SALT_ROUNDS: numEnv(12),

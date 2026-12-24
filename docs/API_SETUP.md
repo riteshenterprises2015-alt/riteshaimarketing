@@ -215,17 +215,21 @@ Provider: Twilio WhatsApp API OR Meta WhatsApp Business API.
 
 ---
 
-## 11. Email (Weekly Reports — Optional)
+## 11. Email (Password Reset + Weekly Reports)
 
 | Env Var | Description |
 |---------|-------------|
 | `SMTP_HOST` | SMTP host |
-| `SMTP_PORT` | SMTP port |
+| `SMTP_PORT` | SMTP port (587 STARTTLS / 465 TLS) |
 | `SMTP_USER` | SMTP username |
 | `SMTP_PASS` | SMTP password |
 | `SMTP_FROM` | From address |
+| `RESEND_API_KEY` | Optional Resend API key (alternative to SMTP) |
+| `EMAIL_FROM` | Sender for Resend, e.g. `Ritesh Enterprises <no-reply@domain>` |
+| `PASSWORD_RESET_TTL_MINUTES` | Reset link validity (default 30) |
+| `PASSWORD_RESET_RECOVERY_CODE` | Owner lockout recovery code (env-only, ≥ 8 chars) |
 
-If not configured, weekly reports are delivered via WhatsApp instead.
+`GET /api/auth/password-reset/status` reports honestly whether email/recovery is configured. Without SMTP/Resend, `POST /api/auth/forgot-password` returns `delivery: "unavailable"` and the web page points the owner to the recovery-code form. With email configured, it emails a single-use `/reset-password?token=...` link (token hash stored on the user row, 30-minute expiry). If email is not configured, weekly reports are delivered via WhatsApp instead.
 
 ---
 

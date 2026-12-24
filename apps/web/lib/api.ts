@@ -53,17 +53,39 @@ export async function apiRequest(
   return response;
 }
 
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 export async function apiJson<T = any>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const response = await apiRequest(path, options);
+  let response: Response;
+  try {
+    response = await apiRequest(path, options);
+  } catch (err: any) {
+    if (err?.name === 'AbortError') throw err;
+    throw new ApiError(
+      'Could not reach the server. Please check your internet connection and try again.',
+      0
+    );
+  }
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}));
     const details = Array.isArray(errorBody.details)
       ? `: ${errorBody.details.map((d: any) => `${(d.path || []).join('.')} ${d.message}`).join('; ')}`
       : '';
-    throw new Error((errorBody.error || `Request failed with status ${response.status}`) + details);
+    const fallback =
+      response.status === 404
+        ? 'Service not found (404). If you opened the API link, please use the web app link instead.'
+        : `Request failed with status ${response.status}`;
+    throw new ApiError((errorBody.error || fallback) + details, response.status);
   }
   return response.json();
 }

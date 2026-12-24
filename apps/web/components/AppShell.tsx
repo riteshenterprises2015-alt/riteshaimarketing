@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { isAuthenticated } from '@/lib/auth';
 
-const PUBLIC_PATHS = ['/', '/login', '/register'];
+const PUBLIC_PATHS = ['/', '/login', '/register', '/forgot-password', '/reset-password'];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
