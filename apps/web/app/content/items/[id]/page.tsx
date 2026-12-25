@@ -169,11 +169,15 @@ export default function ContentDetailPage() {
     setScheduleInput(item.scheduledFor ? toLocalDatetimeInput(item.scheduledFor) : '');
   }, [item?.id, item?.targetUrl, item?.scheduledFor]);
 
-  // Show a one-time notice handed over by the Compose page.
+  // Show a one-time notice handed over by the Compose page and open the
+  // Approvals tab when arriving right after an approval request was sent.
   useEffect(() => {
     if (!query) return;
     const qNotice = query.get('notice');
     if (qNotice) setNotice(qNotice);
+    if (query.get('approval') === 'requested' || query.get('tab') === 'approvals') {
+      setTab('approvals');
+    }
   }, [query]);
 
   const sendForApproval = async () => {
