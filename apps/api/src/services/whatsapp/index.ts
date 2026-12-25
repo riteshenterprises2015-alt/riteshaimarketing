@@ -6,22 +6,113 @@
  * Approval decisions are versioned and expire — expired approvals cannot be reused.
  */
 
+import { randomUUID } from 'crypto';
 import { env } from '../../config';
 import { logger } from '../../lib/logger';
 import { db } from '../../lib/db';
 import { META_GRAPH_VERSION } from '../../lib/meta-graph';
+import { computeApprovalAuthorizationExpiry } from '../content-approval/expiry';
 
 export type WhatsAppDecision = 'approved' | 'rejected' | 'modification_requested' | 'pending' | 'expired';
 
 export interface WhatsAppPreview {
   contentItemId: string;
   contentVersionId: string;
+  title?: string;
   caption: string;
   hashtags: string[];
   targetPlatforms: string[];
+  targetUrl?: string;
   mediaUrl?: string;
   mediaType?: 'image' | 'video';
   whatsappTo: string;
+  /** Scheduled publish time (shown to the owner so they approve the right slot). */
+  scheduledFor?: Date | null;
+  /** Short approval reference (first 8 chars of the Approval id) so replies can target one request. */
+  approvalCode?: string;
+}
+
+export type InboundCommandKind = 'approve' | 'reject' | 'modify' | 'unknown';
+
+export interface InboundCommand {
+  kind: InboundCommandKind;
+  code?: string;
+  notes?: string;
+}
+
+/**
+ * Parse WhatsApp reply commands. Accepts:
+ *   APPROVE | APPROVE <code> | APPROVED
+ *   REJECT | REJECT <code> | REJECTED
+ *   MODIFY [<code>] <notes> | MODIFICATION [<code>] <notes>
+ */
+export function parseInboundDecisionCommand(body: string): InboundCommand {
+  const text = String(body || '').trim();
+  const match = text.match(/^(APPROVE|APPROVED|REJECT|REJECTED|MODIFY|MODIFICATION)\b[\s:,-]*(.*)$/i);
+  if (!match) return { kind: 'unknown' };
+  const word = match[1].toUpperCase();
+  const rest = (match[2] || '').trim();
+  const tokens = rest ? rest.split(/\s+/) : [];
+  const codePattern = /^[a-f0-9]{6,36}$/i;
+
+  if (word.startsWith('APPROVE')) {
+    const code = tokens[0] && codePattern.test(tokens[0]) ? tokens[0].toLowerCase() : undefined;
+    return { kind: 'approve', ...(code ? { code } : {}) };
+  }
+  if (word.startsWith('REJECT')) {
+    const code = tokens[0] && codePattern.test(tokens[0]) ? tokens[0].toLowerCase() : undefined;
+    const notes = (code ? tokens.slice(1) : tokens).join(' ').trim();
+    return { kind: 'reject', ...(code ? { code } : {}), ...(notes ? { notes } : {}) };
+  }
+  // MODIFY / MODIFICATION
+  let code: string | undefined;
+  let noteTokens = tokens;
+  if (tokens[0] && codePattern.test(tokens[0])) {
+    code = tokens[0].toLowerCase();
+    noteTokens = tokens.slice(1);
+  }
+  const notes = noteTokens.join(' ').trim();
+  return { kind: 'modify', ...(code ? { code } : {}), ...(notes ? { notes } : {}) };
+}
+
+/** Message text sent to the owner on WhatsApp (Twilio + Meta Cloud API + mock logs). */
+export function buildApprovalMessageBody(p: WhatsAppPreview, includeMediaLink = true): string {
+  const lines: string[] = [];
+  lines.push('📋 *Content Approval Request*');
+  if (p.title) lines.push(`*Title:* ${p.title}`);
+  lines.push('');
+  lines.push(`*Message:* ${p.caption}`);
+  if (p.targetUrl) lines.push(`*URL:* ${p.targetUrl}`);
+  if (p.hashtags && p.hashtags.length) {
+    lines.push(`*Hashtags:* ${p.hashtags.join(' ')}`);
+  }
+  if (p.scheduledFor) {
+    lines.push(
+      `*Scheduled for:* ${new Intl.DateTimeFormat('en-IN', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'Asia/Kolkata',
+      }).format(new Date(p.scheduledFor))} IST`
+    );
+  }
+  lines.push(`*Platforms:* ${(p.targetPlatforms || []).join(', ') || '—'}`);
+  if (p.mediaType) {
+    lines.push(`*Media:* ${p.mediaType === 'video' ? 'Video' : 'Image'} attached`);
+  }
+  if (p.mediaUrl && includeMediaLink) {
+    lines.push(`*Media preview:* ${p.mediaUrl}`);
+  }
+  lines.push('');
+  lines.push('🔘 *Reply on WhatsApp:*');
+  lines.push(`• *APPROVE${p.approvalCode ? ` ${p.approvalCode}` : ''}* — post publish karein`);
+  lines.push(`• *REJECT${p.approvalCode ? ` ${p.approvalCode}` : ''}* — post nahi karna hai`);
+  lines.push(`• *MODIFY${p.approvalCode ? ` ${p.approvalCode}` : ''} <notes>* — correction chahiye`);
+  lines.push('');
+  lines.push('⚠️ *Nothing is posted until the owner approves.*');
+  lines.push('_Approval expires in 48 hours._');
+  if (p.approvalCode) lines.push(`Ref: ${p.approvalCode}`);
+  lines.push(`Content ID: ${p.contentItemId}`);
+  return lines.join('\n');
 }
 
 export interface WhatsAppSendResult {
@@ -96,7 +187,8 @@ class TwilioWhatsAppProvider {
     }
 
     const auth = Buffer.from(`${this.accountSid}:${this.authToken}`).toString('base64');
-    const body = this.buildMessageBody(preview);
+    const body = buildApprovalMessageBody(preview);
+    const mediaUrl = preview.mediaUrl && /^https?:\/\//i.test(preview.mediaUrl) ? preview.mediaUrl : undefined;
 
     try {
       const resp = await fetch(
@@ -111,7 +203,7 @@ class TwilioWhatsAppProvider {
             From: toTwilioAddress(this.from!),
             To: toTwilioAddress(preview.whatsappTo),
             Body: body,
-            ...(preview.mediaUrl ? { MediaUrl: preview.mediaUrl } : {}),
+            ...(mediaUrl ? { MediaUrl: mediaUrl } : {}),
           }),
         }
       );
@@ -126,28 +218,6 @@ class TwilioWhatsAppProvider {
     } catch (err: any) {
       return { messageSid: null, success: false, error: err.message };
     }
-  }
-
-  private buildMessageBody(p: WhatsAppPreview): string {
-    const lines: string[] = [];
-    lines.push('📋 *Content Approval Request*');
-    lines.push('');
-    lines.push(`*Content:* ${p.caption}`);
-    if (p.hashtags && p.hashtags.length) {
-      lines.push(`*Hashtags:* ${p.hashtags.join(' ')}`);
-    }
-    lines.push(`*Platforms:* ${p.targetPlatforms.join(', ')}`);
-    lines.push('');
-    lines.push('🔘 *Action:*');
-    lines.push('• *APPROVE* — post live karna hai (publish)');
-    lines.push('• *REJECT* — post nahi dalna hai (reject)');
-    lines.push('• *MODIFY <notes>* — post mein correction karni hai');
-    lines.push('');
-    lines.push('⚠️ *Check:* Content sahi hai ya galat? Verify karein phir approve karein.');
-    lines.push('');
-    lines.push(`_Approval expires in 48 hours._`);
-    lines.push(`Content ID: ${p.contentItemId}`);
-    return lines.join('\n');
   }
 }
 
@@ -169,59 +239,62 @@ class MetaWhatsAppProvider {
       return { messageSid: null, success: false, error: 'Meta WhatsApp not configured' };
     }
 
-    const body = this.buildMessageBody(preview);
+    const body = buildApprovalMessageBody(preview);
+    const url = `https://graph.facebook.com/${META_GRAPH_VERSION}/${this.phoneNumberId}/messages`;
+    const to = toMetaAddress(preview.whatsappTo);
+    const headers = {
+      Authorization: `Bearer ${this.token}`,
+      'Content-Type': 'application/json',
+    };
 
     try {
-      const resp = await fetch(
-        `https://graph.facebook.com/${META_GRAPH_VERSION}/${this.phoneNumberId}/messages`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${this.token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            to: toMetaAddress(preview.whatsappTo),
-            type: 'text',
-            text: { body },
-            ...(preview.mediaUrl ? { type: 'image', image: { link: preview.mediaUrl } } : {}),
-          }),
-        }
-      );
+      // 1) Text message with full preview + reply instructions.
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to,
+          type: 'text',
+          text: { body, preview_url: !!preview.targetUrl },
+        }),
+      });
 
       if (!resp.ok) {
         const text = await resp.text().catch(() => '');
         return { messageSid: null, success: false, error: `Meta WhatsApp error: ${resp.status} ${text}` };
       }
 
-      const data = (await resp.json()) as { messaging_product?: string; contacts?: Array<{ wa_id?: string }>; errors?: any };
-      return { messageSid: data.contacts?.[0]?.wa_id || null, success: true };
+      const data = (await resp.json()) as { messages?: Array<{ id?: string }>; contacts?: Array<{ wa_id?: string }>; errors?: any };
+      const messageSid = data.messages?.[0]?.id || null;
+
+      // 2) Optional native image/video message (kept separate because WhatsApp media messages don't take a body).
+      if (preview.mediaUrl && /^https?:\/\//i.test(preview.mediaUrl)) {
+        const mediaType = preview.mediaType === 'video' ? 'video' : 'image';
+        try {
+          if (!this.token) throw new Error('token missing');
+          const mediaResp = await fetch(url, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              messaging_product: 'whatsapp',
+              to,
+              type: mediaType,
+              [mediaType]: { link: preview.mediaUrl },
+            }),
+          });
+          if (!mediaResp.ok) {
+            logger.warn({ status: mediaResp.status, mediaType }, 'Meta WhatsApp media preview failed (text approval still sent)');
+          }
+        } catch (mediaErr: any) {
+          logger.warn({ error: mediaErr?.message, mediaType }, 'Meta WhatsApp media preview failed (text approval still sent)');
+        }
+      }
+
+      return { messageSid, success: true };
     } catch (err: any) {
       return { messageSid: null, success: false, error: err.message };
     }
-  }
-
-  private buildMessageBody(p: WhatsAppPreview): string {
-    const lines: string[] = [];
-    lines.push('📋 *Content Approval Request*');
-    lines.push('');
-    lines.push(`*Content:* ${p.caption}`);
-    if (p.hashtags && p.hashtags.length) {
-      lines.push(`*Hashtags:* ${p.hashtags.join(' ')}`);
-    }
-    lines.push(`*Platforms:* ${p.targetPlatforms.join(', ')}`);
-    lines.push('');
-    lines.push('🔘 *Action:*');
-    lines.push('• *APPROVE* — post live karna hai (publish)');
-    lines.push('• *REJECT* — post nahi dalna hai (reject)');
-    lines.push('• *MODIFY <notes>* — post mein correction karni hai');
-    lines.push('');
-    lines.push('⚠️ *Check:* Content sahi hai ya galat? Verify karein phir approve karein.');
-    lines.push('');
-    lines.push(`_Approval expires in 48 hours._`);
-    lines.push(`Content ID: ${p.contentItemId}`);
-    return lines.join('\n');
   }
 }
 
@@ -237,8 +310,16 @@ class MockWhatsAppProvider {
   async sendPreview(preview: WhatsAppPreview): Promise<WhatsAppSendResult> {
     const messageSid = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     logger.info(
-      { mock: true, to: preview.whatsappTo, contentItemId: preview.contentItemId, messageSid },
-      '[MOCK WhatsApp] Approval preview simulated (NOT delivered)'
+      {
+        mock: true,
+        to: preview.whatsappTo,
+        contentItemId: preview.contentItemId,
+        messageSid,
+        targetUrl: preview.targetUrl,
+        mediaType: preview.mediaType,
+        mediaUrl: preview.mediaUrl,
+      },
+      `[MOCK WhatsApp] Approval preview simulated (NOT delivered): ${buildApprovalMessageBody(preview).slice(0, 500)}`
     );
     return { messageSid, success: true, mock: true };
   }
@@ -353,21 +434,31 @@ export class WhatsAppService {
     expiresAt: Date;
   }> {
     const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000); // 48 hours
+    const approvalId = randomUUID();
+    const approvalCode = approvalId.replace(/-/g, '').slice(0, 8);
+    const previewWithCode: WhatsAppPreview = { ...preview, approvalCode };
 
-    // Create approval record (PENDING)
+    // Create approval record (PENDING) with a snapshot of exactly what is shown
+    // to the owner, so later edits can't change what was approved.
     const approval = await db.approval.create({
       data: {
+        id: approvalId,
         contentItemId: preview.contentItemId,
         contentVersionId: preview.contentVersionId,
         whatsappMessageSid: '', // filled after send
         whatsappTo: normalizePhoneNumber(preview.whatsappTo) || preview.whatsappTo,
         decision: 'PENDING',
         expiresAt,
+        previewCaption: preview.caption,
+        previewMediaUrl: preview.mediaUrl ?? null,
+        previewMediaType: preview.mediaType ?? null,
+        previewTargetUrl: preview.targetUrl ?? null,
+        previewPlatforms: preview.targetPlatforms ?? [],
       },
     });
 
-    // Send WhatsApp message
-    const sendResult = await this.provider.sendPreview(preview);
+    // Send WhatsApp message (preview includes approval code + media link).
+    const sendResult = await this.provider.sendPreview(previewWithCode);
 
     // Update approval with message SID if sent
     if (sendResult.success && sendResult.messageSid) {
@@ -387,6 +478,12 @@ export class WhatsAppService {
             contentVersionId: preview.contentVersionId,
             provider: this.providerName,
             messageSid: sendResult.messageSid,
+            mock: sendResult.mock === true,
+            approvalCode,
+            targetUrl: preview.targetUrl,
+            mediaUrl: preview.mediaUrl,
+            mediaType: preview.mediaType,
+            scheduledFor: preview.scheduledFor,
           },
         },
       });
@@ -418,117 +515,189 @@ export class WhatsAppService {
     modificationNotes: string | null;
   }> {
     const body = inbound.body.trim();
-    const upper = body.toUpperCase();
+    const cmd = parseInboundDecisionCommand(body);
 
-    let decision: WhatsAppDecision = 'pending';
-    let modificationNotes: string | null = null;
-
-    if (upper === 'APPROVE' || upper.startsWith('APPROVE')) {
-      decision = 'approved';
-    } else if (upper === 'REJECT' || upper.startsWith('REJECT')) {
-      decision = 'rejected';
-    } else if (upper.startsWith('MODIFY')) {
-      decision = 'modification_requested';
-      modificationNotes = body.substring(7).trim() || 'Modification requested';
+    if (cmd.kind === 'unknown') {
+      return { decision: 'pending', approvalId: null, contentItemId: null, modificationNotes: null };
     }
 
-    // Find the most recent PENDING approval for this WhatsApp number.
+    const decision: WhatsAppDecision =
+      cmd.kind === 'approve'
+        ? 'approved'
+        : cmd.kind === 'reject'
+          ? 'rejected'
+          : 'modification_requested';
+    const notes =
+      cmd.kind === 'modify'
+        ? cmd.notes?.trim() || 'Modification requested'
+        : cmd.kind === 'reject'
+          ? cmd.notes?.trim() || null
+          : null;
+
+    // Find PENDING approvals addressed to this WhatsApp number.
     // Twilio sends "whatsapp:+91...", Meta sends "91...", records store "+91...".
     const normalizedFrom = normalizePhoneNumber(inbound.from);
     const toCandidates = Array.from(
-      new Set([normalizedFrom, inbound.from, inbound.from.replace(/^whatsapp:/i, '')].filter(Boolean))
+      new Set(
+        [
+          normalizedFrom,
+          inbound.from,
+          inbound.from.replace(/^whatsapp:/i, ''),
+          normalizedFrom ? normalizedFrom.replace(/^\+/, '') : '',
+        ].filter(Boolean)
+      )
     );
 
-    const pendingApproval = await db.approval.findFirst({
+    const candidates = await db.approval.findMany({
       where: {
         whatsappTo: { in: toCandidates },
         decision: 'PENDING',
-        expiresAt: { gt: new Date() },
       },
       orderBy: { createdAt: 'desc' },
-      include: { contentItem: true, contentVersion: true },
+      take: 25,
+      include: {
+        contentItem: {
+          include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
+        },
+      },
     });
 
-    let approvalId: string | null = null;
-    let contentItemId: string | null = null;
+    // Optional approval code (APPROVE 1a2b3c4d) targets one exact request.
+    const code = cmd.code?.toLowerCase();
+    const matching = code
+      ? candidates.filter((a) => a.id.toLowerCase().replace(/-/g, '').startsWith(code))
+      : candidates;
 
-    if (pendingApproval) {
-      // Check expiry
-      if (new Date() > pendingApproval.expiresAt) {
-        await db.approval.update({
-          where: { id: pendingApproval.id },
-          data: { decision: 'EXPIRED' },
-        });
-        await db.contentItem.update({
-          where: { id: pendingApproval.contentItemId },
-          data: { status: 'FAILED' },
-        });
-        return { decision: 'expired', approvalId: pendingApproval.id, contentItemId: pendingApproval.contentItemId, modificationNotes: null };
+    const now = new Date();
+    const pendingApproval = matching.find((a) => a.expiresAt > now);
+
+    if (!pendingApproval) {
+      if (matching.length > 0) {
+        await this.expireStaleApprovals();
+        return {
+          decision: 'expired',
+          approvalId: matching[0].id,
+          contentItemId: matching[0].contentItemId,
+          modificationNotes: null,
+        };
       }
+      // No matching pending request from this number (or unknown reference).
+      return { decision: 'pending', approvalId: null, contentItemId: null, modificationNotes: null };
+    }
 
-      // Record decision
+    // Refuse to apply an approval whose version is no longer the latest one.
+    const latestVersion = pendingApproval.contentItem.versions[0];
+    if (!latestVersion || latestVersion.id !== pendingApproval.contentVersionId) {
       await db.approval.update({
         where: { id: pendingApproval.id },
-        data: {
-          decision: decision as any,
-          decidedAt: new Date(),
-          modificationNotes,
-        },
+        data: { decision: 'EXPIRED' },
       });
-
-      // Update content item status
-      const statusMap: Record<string, string> = {
-        approved: 'APPROVED',
-        rejected: 'REJECTED',
-        modification_requested: 'MODIFICATION_REQUESTED',
-      };
-
-      const updateData: any = {
-        status: statusMap[decision] as any,
-        approvedAt: decision === 'approved' ? new Date() : undefined,
-        approvedBy: undefined, // WhatsApp decision, not dashboard user
-      };
-
-      if (decision === 'approved') {
-        updateData.approvedVersionId = pendingApproval.contentVersionId;
-        updateData.approvalExpiresAt = pendingApproval.expiresAt;
-      } else if (decision === 'rejected') {
-        updateData.rejectionReason = modificationNotes;
-      }
-
-      await db.contentItem.update({
-        where: { id: pendingApproval.contentItemId },
-        data: updateData,
-      });
-
-      // Audit log
       await db.auditLog.create({
         data: {
-          action: `whatsapp_${decision}`,
+          action: 'whatsapp_approval_expired_stale_version',
           resourceType: 'approval',
           resourceId: pendingApproval.id,
           details: {
             contentItemId: pendingApproval.contentItemId,
-            contentVersionId: pendingApproval.contentVersionId,
-            decision,
-            modificationNotes,
+            approvalVersionId: pendingApproval.contentVersionId,
+            latestVersionId: latestVersion?.id || null,
             from: inbound.from,
           },
         },
       });
-
-      approvalId = pendingApproval.id;
-      contentItemId = pendingApproval.contentItemId;
-
-      logger.info({
-        approvalId,
-        contentItemId,
-        decision,
-        from: inbound.from,
-      }, 'WhatsApp approval decision processed');
+      return { decision: 'pending', approvalId: null, contentItemId: null, modificationNotes: null };
     }
 
-    return { decision, approvalId, contentItemId, modificationNotes };
+    const decidedAt = new Date();
+    const authExpiry = computeApprovalAuthorizationExpiry(
+      decidedAt,
+      pendingApproval.contentItem.scheduledFor
+    );
+
+    const approvalDecision =
+      decision === 'approved'
+        ? 'APPROVED'
+        : decision === 'rejected'
+          ? 'REJECTED'
+          : 'MODIFICATION_REQUESTED';
+
+    await db.approval.update({
+      where: { id: pendingApproval.id },
+      data: {
+        decision: approvalDecision,
+        decidedAt,
+        modificationNotes: notes,
+        ...(decision === 'approved' ? { expiresAt: authExpiry } : {}),
+      },
+    });
+
+    const itemUpdate: any =
+      decision === 'approved'
+        ? {
+            status: 'APPROVED',
+            approvedVersionId: pendingApproval.contentVersionId,
+            approvedAt: decidedAt,
+            approvedBy: null, // WhatsApp decision, not a dashboard user
+            approvalExpiresAt: authExpiry,
+            rejectionReason: null,
+          }
+        : decision === 'rejected'
+          ? {
+              status: 'REJECTED',
+              approvedVersionId: null,
+              approvedAt: null,
+              approvedBy: null,
+              approvalExpiresAt: null,
+              rejectionReason: notes || 'Rejected via WhatsApp',
+            }
+          : {
+              status: 'MODIFICATION_REQUESTED',
+              approvedVersionId: null,
+              approvedAt: null,
+              approvedBy: null,
+              approvalExpiresAt: null,
+              rejectionReason: null,
+            };
+
+    await db.contentItem.update({
+      where: { id: pendingApproval.contentItemId },
+      data: itemUpdate,
+    });
+
+    await db.auditLog.create({
+      data: {
+        action: `whatsapp_${decision}`,
+        resourceType: 'approval',
+        resourceId: pendingApproval.id,
+        details: {
+          contentItemId: pendingApproval.contentItemId,
+          contentVersionId: pendingApproval.contentVersionId,
+          decision,
+          modificationNotes: notes,
+          from: inbound.from,
+          targetUrl: pendingApproval.previewTargetUrl,
+          mediaUrl: pendingApproval.previewMediaUrl,
+          approvalExpiresAt: decision === 'approved' ? authExpiry : undefined,
+        },
+      },
+    });
+
+    logger.info(
+      {
+        approvalId: pendingApproval.id,
+        contentItemId: pendingApproval.contentItemId,
+        decision,
+        from: inbound.from,
+      },
+      'WhatsApp approval decision processed'
+    );
+
+    return {
+      decision,
+      approvalId: pendingApproval.id,
+      contentItemId: pendingApproval.contentItemId,
+      modificationNotes: decision === 'modification_requested' ? notes : null,
+    };
   }
 
   /**
@@ -608,8 +777,12 @@ export class WhatsAppService {
         where: { id: approval.id },
         data: { decision: 'EXPIRED' },
       });
-      await db.contentItem.update({
-        where: { id: approval.contentItemId },
+      await db.contentItem.updateMany({
+        where: {
+          id: approval.contentItemId,
+          status: 'PENDING_APPROVAL',
+          approvedVersionId: null,
+        },
         data: { status: 'FAILED' },
       });
     }

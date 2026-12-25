@@ -9,7 +9,7 @@
 
 import { env } from '../../config';
 import { logger } from '../../lib/logger';
-import { uploadFile, mediaKey, StorageUploadResult } from '../../services/storage';
+import { uploadFile, mediaKey, getSignedFileUrl, StorageUploadResult } from '../../services/storage';
 
 // ============================================================================
 // Types
@@ -413,6 +413,35 @@ export class MediaGenerationService {
       };
     }
   }
+}
+
+/**
+ * Resolve a publicly fetchable URL for a GeneratedMedia row.
+ * - Uploaded files live in Postgres and are served by /api/media/public/:id.
+ * - Generated files use the provider/S3 URL that was stored in fileUrl.
+ */
+export async function getMediaPublicUrl(media: {
+  id: string;
+  fileUrl?: string | null;
+  filePath?: string | null;
+  isUploaded?: boolean | null;
+  provider?: string | null;
+}): Promise<string> {
+  const apiBase = (env.API_URL || '').replace(/\/$/, '');
+  if (media.isUploaded || media.provider === 'upload' || media.filePath?.startsWith('db:')) {
+    return `${apiBase}/api/media/public/${media.id}`;
+  }
+  const raw = (media.fileUrl || '').trim();
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw.startsWith('/')) return `${apiBase}${raw}`;
+  if (media.filePath && env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY) {
+    try {
+      return await getSignedFileUrl(media.filePath);
+    } catch {
+      // fall through to raw URL
+    }
+  }
+  return raw;
 }
 
 export const mediaService = new MediaGenerationService();

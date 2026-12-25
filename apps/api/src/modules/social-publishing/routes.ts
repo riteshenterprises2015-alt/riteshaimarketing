@@ -379,19 +379,27 @@ router.post(
       });
     }
 
-    const input = {
-      contentItemId: content_item_id,
-      contentVersionId: '',
-      platform: platform as SocialPlatform,
-      socialAccountId: social_account_id,
-      scheduledFor: scheduled_for ? new Date(scheduled_for) : undefined,
-    };
+    // Scheduled auto-posting is handled by the content schedule + cron so that
+    // every scheduled post goes through WhatsApp approval first. This endpoint
+    // publishes immediately (only when a valid owner approval exists).
+    if (scheduled_for && new Date(scheduled_for).getTime() > Date.now() + 60_000) {
+      return res.status(400).json({
+        success: false,
+        error:
+          'Future scheduling is not done from this endpoint. Open the content item, set "Scheduled for" and send it for WhatsApp approval — the cron publishes it at the due time only after the owner approves.',
+      });
+    }
 
     try {
-      const result = await socialPublishingService.publish(input);
+      const result = await socialPublishingService.publish({
+        contentItemId: content_item_id,
+        platform: platform as SocialPlatform,
+        socialAccountId: social_account_id,
+      });
       res.status(result.success ? 200 : 422).json(result);
     } catch (err: any) {
-      res.status(400).json({ success: false, error: err.message || 'Publish failed' });
+      const status = typeof err?.statusCode === 'number' ? err.statusCode : 400;
+      res.status(status).json({ success: false, error: err.message || 'Publish failed' });
     }
   }
 );

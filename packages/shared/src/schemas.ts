@@ -49,6 +49,13 @@ export const CONTENT_FORMAT_VALUES = [
   'whatsapp_message',
 ] as const;
 
+const HttpUrlSchema = z
+  .string()
+  .trim()
+  .max(2000)
+  .url('Must be a valid URL')
+  .refine((value) => /^https?:\/\//i.test(value), 'Only http(s) URLs are allowed');
+
 export const ContentItemCreateSchema = z.object({
   topic_id: z.string().uuid().optional().nullable(),
   title: z.string().min(1).max(300),
@@ -57,6 +64,16 @@ export const ContentItemCreateSchema = z.object({
   business_segment: z.enum(CONTENT_SEGMENT_VALUES).optional(),
   scheduled_for: z.string().datetime().optional().nullable(),
   priority: z.number().int().min(0).max(10).optional(),
+  // Optional first version fields so a post can be composed (message + URL) in one call.
+  caption: z.string().trim().max(5000).optional(),
+  hook: z.string().trim().max(500).optional(),
+  script: z.string().max(10000).optional(),
+  cta: z.string().trim().max(500).optional(),
+  hashtags: z.array(z.string().trim().min(1).max(80)).max(40).optional(),
+  target_url: HttpUrlSchema.optional().nullable(),
+  // Optional externally hosted image/video URL (useful for videos above the upload size limit).
+  media_url: HttpUrlSchema.optional().nullable(),
+  media_type: z.enum(['image', 'video']).optional(),
 });
 
 export const ContentItemUpdateSchema = z.object({
@@ -68,7 +85,21 @@ export const ContentItemUpdateSchema = z.object({
   ]).optional(),
   scheduled_for: z.string().datetime().optional().nullable(),
   priority: z.number().int().min(0).max(10).optional(),
+  business_segment: z.enum(CONTENT_SEGMENT_VALUES).optional(),
+  target_url: HttpUrlSchema.optional().nullable(),
+  // Attach externally hosted media (e.g. a large video uploaded to a CDN/Drive direct link).
+  media_url: HttpUrlSchema.optional().nullable(),
+  media_type: z.enum(['image', 'video']).optional(),
 });
+
+export const ContentScheduleSchema = z.object({
+  content_item_id: z.string().uuid(),
+  scheduled_for: z.string().datetime().nullable().optional(),
+  send_for_approval: z.boolean().optional(),
+  whatsapp_to: z.string().trim().min(1).max(40).optional(),
+});
+
+export const ContentItemScheduleSchema = ContentScheduleSchema.omit({ content_item_id: true });
 
 export const ContentVersionCreateSchema = z.object({
   content_item_id: z.string().uuid().optional(),
@@ -84,6 +115,7 @@ export const ContentVersionCreateSchema = z.object({
   linkedin_post: z.string().optional(),
   cta: z.string().optional(),
   platform_metadata: z.record(z.string(), z.any()).optional(),
+  target_url: HttpUrlSchema.optional().nullable(),
 });
 
 // ============================================================================
@@ -129,6 +161,7 @@ export const RecoverPasswordSchema = z.object({
 
 export const ApprovalDecisionSchema = z.object({
   content_item_id: z.string().uuid(),
+  approval_id: z.string().uuid().optional(),
   decision: z.enum(['approved', 'rejected', 'modification_requested']),
   modification_notes: z.string().optional(),
 });
@@ -309,7 +342,7 @@ export const AIApplyToContentSchema = z.object({
 
 export const WhatsAppSendForApprovalSchema = z.object({
   content_item_id: z.string().uuid(),
-  whatsapp_to: z.string().min(1),
+  whatsapp_to: z.string().trim().min(1).max(40).optional(),
 });
 
 // ============================================================================

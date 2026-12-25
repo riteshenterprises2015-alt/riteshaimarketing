@@ -100,6 +100,17 @@ const envSchema = z.object({
   META_WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
   OWNER_WHATSAPP_NUMBER: z.string().optional(),
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
+  // Shared secret for non-Twilio/Meta webhook callers (e.g. manual testing).
+  // Real Twilio/Meta webhooks are verified using TWILIO_AUTH_TOKEN / app secret.
+  WHATSAPP_WEBHOOK_SECRET: z.string().optional(),
+
+  // Daily scheduled-publish cron (/api/cron/scheduled-posts). Vercel Cron sends
+  // it as "Authorization: Bearer <CRON_SECRET>" when CRON_SECRET is set here.
+  CRON_SECRET: z.string().optional(),
+  // How early a scheduled post's WhatsApp approval request is sent (when not sent at creation).
+  SCHEDULED_APPROVAL_LEAD_HOURS: numEnv(24),
+  // Upload limit per media file in MB (Vercel Functions cap request bodies around 4.5 MB).
+  UPLOAD_MAX_MB: numEnv(4),
 
   YOUTUBE_CLIENT_ID: z.string().optional(),
   YOUTUBE_CLIENT_SECRET: z.string().optional(),

@@ -161,6 +161,7 @@ model ContentItem {
   businessSegment      String?
   status               ContentStatus  @default(DRAFT)
   priority             Int            @default(0)
+  targetUrl            String?
   scheduledFor         DateTime?
   publishedAt          DateTime?
   createdBy            String?        @db.Uuid
@@ -221,6 +222,12 @@ model Approval {
   decidedBy         String?         @db.Uuid
   decidedAt         DateTime?
   modificationNotes String?
+  // Snapshot of exactly what the owner was asked to approve (content can change later).
+  previewCaption    String?
+  previewMediaUrl   String?
+  previewMediaType  String?
+  previewTargetUrl  String?
+  previewPlatforms  Json?
   expiresAt         DateTime
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
@@ -246,12 +253,26 @@ model GeneratedMedia {
   height         Int?
   status         MediaStatus @default(QUEUED)
   errorMessage   String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  isUploaded     Boolean     @default(false)
+  originalName   String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
   readyAt        DateTime?
 
   contentItem    ContentItem?   @relation(fields: [contentItemId], references: [id])
   contentVersion ContentVersion? @relation(fields: [contentVersionId], references: [id])
+  blob           MediaBlob?
+}
+
+// Uploaded image/video bytes kept in Postgres so uploads work on Vercel without
+// extra object-storage credentials. Served publicly (random UUID) for Meta to fetch.
+model MediaBlob {
+  id        String   @id() @default(uuid()) @db.Uuid
+  mediaId   String   @unique @db.Uuid
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  media     GeneratedMedia @relation(fields: [mediaId], references: [id], onDelete: Cascade)
 }
 
 model SocialAccount {
@@ -317,16 +338,21 @@ model PublishedContent {
   externalPostId    String?
   externalUrl       String?
   status            String
+  scheduledFor      DateTime?
+  approvalId        String?   @db.Uuid
+  attempts          Int       @default(0)
   publishedAt       DateTime?
   errorMessage      String?
-  retryCount        Int      @default(0)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  retryCount        Int       @default(0)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   contentItem       ContentItem @relation(fields: [contentItemId], references: [id])
   contentVersion    ContentVersion @relation(fields: [contentVersionId], references: [id])
   socialAccount     SocialAccount @relation(fields: [socialAccountId], references: [id])
   metrics           PlatformMetric[]
+
+  @@index([status, scheduledFor])
 }
 
 model PlatformMetric {

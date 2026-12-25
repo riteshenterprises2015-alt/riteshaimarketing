@@ -1,17 +1,27 @@
 import { Router, Request, Response } from 'express';
-import { z } from 'zod';
+import { createHmac, timingSafeEqual } from 'crypto';
 import { db } from '../../lib/db';
 import { authenticate, authorize, AuthenticatedRequest } from '../../middleware/auth';
 import { validateBody } from '../../middleware/validation';
 import { WhatsAppSendForApprovalSchema, WhatsAppWebhookSchema } from '../../shared';
 import { env } from '../../config';
-import { whatsAppService, WhatsAppInbound, WhatsAppPreview } from '../../services/whatsapp';
+import { logger } from '../../lib/logger';
+import { whatsAppService, WhatsAppInbound } from '../../services/whatsapp';
+import { ApprovalFlowError, requestContentApproval } from '../../services/content-approval';
 
 const router = Router();
 
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
 /**
  * POST /api/whatsapp/send-for-approval
- * Send a content version to the owner's WhatsApp for approval.
+ * Send the latest content version (message + URL + media snapshot) to the
+ * owner's WhatsApp for approval.
  */
 router.post(
   '/send-for-approval',
@@ -21,84 +31,48 @@ router.post(
   async (req: AuthenticatedRequest, res: Response) => {
     const { content_item_id, whatsapp_to } = req.body;
 
-    // Get the content item with its latest version
-    const item = await db.contentItem.findUnique({
-      where: { id: content_item_id },
-      include: {
-        versions: { orderBy: { versionNumber: 'desc' }, take: 1 },
-        approvals: { orderBy: { createdAt: 'desc' }, take: 1 },
-      },
-    });
-
-    if (!item) return res.status(404).json({ error: 'Content item not found' });
-
-    const latestVersion = item.versions[0];
-    if (!latestVersion) {
-      return res.status(400).json({ error: 'No version available for this content item' });
-    }
-
-    // Check if there's already a pending approval
-    const existingPending = await db.approval.findFirst({
-      where: {
+    try {
+      const result = await requestContentApproval({
         contentItemId: content_item_id,
-        decision: 'PENDING',
-        expiresAt: { gt: new Date() },
-      },
-    });
-    if (existingPending) {
-      return res.status(409).json({
-        error: 'A pending approval already exists for this content item',
-        approvalId: existingPending.id,
+        whatsappTo: whatsapp_to,
+        actorUserId: req.user!.id,
       });
+
+      const sent = result.sendResult.success;
+      res.status(sent ? 200 : 502).json({
+        approvalId: result.approvalId,
+        expiresAt: result.expiresAt,
+        sent,
+        mock: result.mock,
+        provider: result.provider,
+        contentVersionId: result.contentVersionId,
+        error: result.sendResult.error,
+        message: sent
+          ? result.mock
+            ? 'Approval request created in MOCK WhatsApp mode. The message was simulated (not delivered to a real phone); review it in the Approvals page.'
+            : 'Approval request sent to WhatsApp. Nothing will be posted until the owner replies APPROVE.'
+          : `Failed to send WhatsApp approval request: ${result.sendResult.error || 'unknown error'}`,
+      });
+    } catch (err: any) {
+      if (err instanceof ApprovalFlowError) {
+        return res.status(err.statusCode).json({ error: err.message, ...(err.extra || {}) });
+      }
+      logger.error({ err: err?.message, contentItemId: content_item_id }, 'send-for-approval failed');
+      return res.status(500).json({ error: err?.message || 'Failed to send approval request' });
     }
-
-    const preview: WhatsAppPreview = {
-      contentItemId: item.id,
-      contentVersionId: latestVersion.id,
-      caption: latestVersion.caption || item.title,
-      hashtags: (latestVersion.hashtags as string[]) || [],
-      targetPlatforms: (item.targetPlatforms as string[]) || [],
-      mediaUrl: undefined,
-      mediaType: undefined,
-      whatsappTo: whatsapp_to,
-    };
-
-    // Try to attach latest media (image/video) if available
-    const media = await db.generatedMedia.findFirst({
-      where: { contentItemId: content_item_id, status: 'READY' },
-      orderBy: { createdAt: 'desc' },
-    });
-    if (media) {
-      preview.mediaUrl = media.fileUrl;
-      preview.mediaType = (media.mediaType === 'VIDEO' ? 'video' : 'image') as any;
-    }
-
-    const result = await whatsAppService.sendForApproval(preview);
-
-    res.status(result.sendResult.success ? 200 : 502).json({
-      approvalId: result.approvalId,
-      expiresAt: result.expiresAt,
-      sent: result.sendResult.success,
-      mock: result.sendResult.mock === true,
-      provider: whatsAppService.getProviderName(),
-      error: result.sendResult.error,
-      message: result.sendResult.success
-        ? result.sendResult.mock
-          ? 'Approval request simulated in MOCK WhatsApp mode (not delivered to a real phone).'
-          : 'Approval request sent to WhatsApp'
-        : 'Failed to send WhatsApp approval request',
-    });
   }
 );
 
 /**
  * GET /api/whatsapp/approvals
- * List pending and recent approvals.
+ * List recent approvals (including the snapshot shown to the owner).
  */
 router.get(
   '/approvals',
   authenticate,
   async (_req: Request, res: Response) => {
+    await whatsAppService.expireStaleApprovals();
+
     const approvals = await db.approval.findMany({
       orderBy: { createdAt: 'desc' },
       take: 50,
@@ -108,16 +82,13 @@ router.get(
       },
     });
 
-    // Expire stale approvals
-    await whatsAppService.expireStaleApprovals();
-
     res.json({ approvals });
   }
 );
 
 /**
  * GET /api/whatsapp/approvals/pending
- * Get only pending approvals.
+ * Pending, unexpired approval requests.
  */
 router.get(
   '/approvals/pending',
@@ -139,7 +110,7 @@ router.get(
 
 /**
  * GET /api/whatsapp/status
- * WhatsApp service configuration status.
+ * WhatsApp service configuration status (honest about MOCK mode).
  */
 router.get(
   '/status',
@@ -241,10 +212,93 @@ export function extractWebhookMessage(payload: any): ParsedWebhookMessage | { ki
 }
 
 /**
+ * Verify webhook authenticity.
+ * - When WHATSAPP_WEBHOOK_SECRET is set, generic/simulated callers must pass it
+ *   via `x-webhook-secret` header or `?secret=` query (required in production
+ *   mock mode so random internet callers cannot approve content).
+ * - Twilio requests are verified with X-Twilio-Signature when TWILIO_AUTH_TOKEN
+ *   is configured and the header is present.
+ * - Meta requests are verified with X-Hub-Signature-256 when an app secret is
+ *   configured and the header is present.
+ */
+export function verifyWebhookRequest(req: Request): { ok: boolean; reason?: string } {
+  const provider = whatsAppService.getProviderName();
+  const twilioSig = req.headers['x-twilio-signature'];
+  const metaSig = req.headers['x-hub-signature-256'];
+  const metaSecret = env.FACEBOOK_APP_SECRET || env.META_APP_SECRET;
+
+  // Twilio signature verification (when a token is configured and header present).
+  if (typeof twilioSig === 'string') {
+    if (!env.TWILIO_AUTH_TOKEN) {
+      if (provider === 'twilio') return { ok: false, reason: 'Twilio auth token not configured' };
+    } else {
+      const base = (env.API_URL || '').replace(/\/$/, '');
+      const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+      const url = base
+        ? `${base}/api/whatsapp/webhook`
+        : `${proto}://${host}${req.originalUrl}`;
+      const params = (req.body || {}) as Record<string, any>;
+      const data =
+        url +
+        Object.keys(params)
+          .sort()
+          .map((key) => `${key}${typeof params[key] === 'string' ? params[key] : JSON.stringify(params[key])}`)
+          .join('');
+      const expected = createHmac('sha1', env.TWILIO_AUTH_TOKEN).update(Buffer.from(data, 'utf8')).digest('base64');
+      if (!safeEqual(twilioSig, expected)) return { ok: false, reason: 'Invalid Twilio signature' };
+      return { ok: true };
+    }
+  }
+
+  // Meta Cloud API signature verification over the exact raw request body.
+  if (typeof metaSig === 'string') {
+    const raw = (req as any).rawBody as Buffer | undefined;
+    if (!metaSecret) {
+      if (provider === 'meta-whatsapp-business') {
+        return { ok: false, reason: 'Meta app secret not configured' };
+      }
+    } else if (!raw) {
+      return { ok: false, reason: 'Raw body unavailable for Meta signature verification' };
+    } else {
+      const expected = 'sha256=' + createHmac('sha256', metaSecret).update(raw).digest('hex');
+      if (!safeEqual(metaSig, expected)) return { ok: false, reason: 'Invalid Meta signature' };
+      return { ok: true };
+    }
+  }
+
+  // Never accept unauthenticated callbacks for a real non-mock provider.
+  if (provider === 'twilio') {
+    return { ok: false, reason: 'Missing X-Twilio-Signature' };
+  }
+  if (provider === 'meta-whatsapp-business') {
+    return { ok: false, reason: 'Missing X-Hub-Signature-256' };
+  }
+
+  // Mock / generic webhooks: require the shared secret when configured, and
+  // fail closed in production when no secret exists so random callers cannot
+  // approve content.
+  const secret = env.WHATSAPP_WEBHOOK_SECRET;
+  if (secret) {
+    const headerSecret = String(req.headers['x-webhook-secret'] || '');
+    const querySecret = typeof req.query.secret === 'string' ? req.query.secret : '';
+    const provided = headerSecret || querySecret;
+    if (!provided || !safeEqual(provided, secret)) {
+      return { ok: false, reason: 'Invalid or missing webhook secret' };
+    }
+    return { ok: true };
+  }
+
+  if (env.NODE_ENV === 'production') {
+    return { ok: false, reason: 'Webhook secret is not configured' };
+  }
+
+  return { ok: true };
+}
+
+/**
  * GET /api/whatsapp/webhook
  * Meta WhatsApp Cloud API webhook verification handshake.
- * Callback URL: https://<api-domain>/api/whatsapp/webhook
- * Verify token: WHATSAPP_WEBHOOK_VERIFY_TOKEN
  */
 router.get('/webhook', (req: Request, res: Response) => {
   const mode = req.query['hub.mode'];
@@ -263,9 +317,15 @@ router.get('/webhook', (req: Request, res: Response) => {
 /**
  * POST /api/whatsapp/webhook
  * Incoming WhatsApp webhook from Twilio (form-encoded) or Meta (JSON).
- * Processes APPROVE / REJECT / MODIFY decisions.
+ * Processes APPROVE / REJECT / MODIFY replies. Idempotent per message SID.
  */
 router.post('/webhook', async (req: Request, res: Response) => {
+  const auth = verifyWebhookRequest(req);
+  if (!auth.ok) {
+    logger.warn({ reason: auth.reason, ip: req.ip }, 'Rejected WhatsApp webhook');
+    return res.status(401).json({ error: auth.reason || 'Unauthorized webhook' });
+  }
+
   const extracted = extractWebhookMessage(req.body);
   if (!extracted) {
     return res.status(400).json({ error: 'Invalid webhook payload' });
@@ -286,42 +346,49 @@ router.post('/webhook', async (req: Request, res: Response) => {
     timestamp: parsed.data.timestamp,
   };
 
-  // Store webhook event (idempotency by message_sid)
-    const existing = await db.webhookEvent.findFirst({
-      where: {
-        source: 'whatsapp',
-        eventType: 'inbound_message',
-      },
-      orderBy: { receivedAt: 'desc' },
-      take: 1,
-    });
+  // Idempotency: skip a message SID we already processed.
+  const alreadyProcessed = await db.webhookEvent.findFirst({
+    where: {
+      source: 'whatsapp',
+      eventType: 'inbound_message',
+      processed: true,
+      payload: { path: ['messageSid'], equals: inbound.messageSid },
+    },
+  });
+  if (alreadyProcessed) {
+    logger.info({ messageSid: inbound.messageSid }, 'Duplicate WhatsApp webhook ignored');
+    return res.status(200).send('OK');
+  }
 
-    if (!existing || (existing.payload as any)?.message_sid !== inbound.messageSid) {
-      await db.webhookEvent.create({
-        data: {
-          source: 'whatsapp',
-          eventType: 'inbound_message',
-          payload: inbound as any,
-          processed: false,
-        },
-      });
-    } else {
-      await db.webhookEvent.update({
-        where: { id: existing.id },
-        data: { processed: true },
-      });
-    }
+  const event = await db.webhookEvent.create({
+    data: {
+      source: 'whatsapp',
+      eventType: 'inbound_message',
+      payload: inbound as any,
+      processed: false,
+    },
+  });
 
+  try {
     const result = await whatsAppService.processInboundDecision(inbound);
+    logger.info(
+      {
+        messageSid: inbound.messageSid,
+        decision: result.decision,
+        contentItemId: result.contentItemId,
+        approvalId: result.approvalId,
+      },
+      'WhatsApp webhook processed'
+    );
+  } catch (err: any) {
+    logger.error({ messageSid: inbound.messageSid, error: err?.message }, 'WhatsApp webhook processing failed');
+    throw err;
+  }
 
-    // Mark processed
-    await db.webhookEvent.updateMany({
-      where: { source: 'whatsapp', eventType: 'inbound_message', payload: { path: ['message_sid'], equals: inbound.messageSid } },
-      data: { processed: true },
-    });
+  await db.webhookEvent.update({ where: { id: event.id }, data: { processed: true } });
 
-    // Twilio expects TwiML response; Meta expects 200. Return 200 with simple body.
-    res.status(200).send('OK');
+  // Twilio expects TwiML response; Meta expects 200. Return 200 with simple body.
+  res.status(200).send('OK');
 });
 
 export default router;

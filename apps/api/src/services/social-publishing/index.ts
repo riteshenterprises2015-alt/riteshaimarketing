@@ -7,8 +7,14 @@
 import { logger } from '../../lib/logger';
 import { db } from '../../lib/db';
 import { encrypt, decrypt } from '../../lib/encryption';
-import { getSignedFileUrl } from '../storage';
 import { META_GRAPH_VERSION } from '../../lib/meta-graph';
+import {
+  ApprovalFlowError,
+  resolveLatestMedia,
+  socialPlatformsOf,
+  validateApprovalForPublish,
+  type ResolvedMedia,
+} from '../content-approval';
 import {
   type OAuthCredentials,
   type OAuthPlatform,
@@ -61,6 +67,8 @@ export interface PublishInput {
   platform: SocialPlatform;
   scheduledFor?: Date;
   socialAccountId: string;
+  /** Internal: when retrying a FAILED PublishedContent row, update that row instead of creating a new one. */
+  retryOfId?: string;
 }
 
 export interface PublishResult {
@@ -406,20 +414,43 @@ async function exchangeLinkedInToken(code: string, creds: OAuthCredentials) {
 // Platform-specific publishing
 // ============================================================================
 
+interface PublisherContext {
+  pageId?: string | null;
+  /** Public http(s) URL of the approved image/video snapshot (null when the post is text-only). */
+  media: ResolvedMedia | null;
+  targetUrl?: string | null;
+}
+
+/** Append the approved target URL to the post text when it is not already there. */
+function withTargetUrl(text: string | null | undefined, targetUrl?: string | null): string {
+  const base = String(text || '').trim();
+  const url = String(targetUrl || '').trim();
+  if (!url) return base;
+  if (base.includes(url)) return base;
+  return base ? `${base}\n\n${url}` : url;
+}
+
+type PublisherFn = (
+  accessToken: string,
+  input: PublishInput,
+  version: any,
+  ctx: PublisherContext
+) => Promise<PublishResult>;
+
 async function publishToYouTube(
   accessToken: string,
   input: PublishInput,
-  version: any
+  version: any,
+  ctx: PublisherContext
 ): Promise<PublishResult> {
   const requestBody: any = {
     snippet: {
       title: version.youtubeTitle || version.caption || 'Untitled',
-      description: version.youtubeDescription || version.caption || '',
+      description: withTargetUrl(version.youtubeDescription || version.caption || '', ctx.targetUrl),
       tags: version.hashtags || [],
     },
     status: {
-      privacyStatus: input.scheduledFor ? 'private' : 'public',
-      publishAt: input.scheduledFor?.toISOString(),
+      privacyStatus: 'public',
       selfDeclaredMadeForKids: false,
     },
   };
@@ -451,27 +482,28 @@ async function publishToFacebook(
   accessToken: string,
   input: PublishInput,
   version: any,
-  pageId?: string | null
+  ctx: PublisherContext
 ): Promise<PublishResult> {
-  const targetId = pageId || 'me';
-  const endpoint = `https://graph.facebook.com/${META_GRAPH_VERSION}/${targetId}/feed`;
+  const targetId = ctx.pageId || 'me';
+  const graph = `https://graph.facebook.com/${META_GRAPH_VERSION}/${targetId}`;
+  const message = withTargetUrl(version.facebookCaption || version.caption || '', ctx.targetUrl);
+  const media = ctx.media;
 
-  const media = await db.generatedMedia.findFirst({
-    where: { contentItemId: input.contentItemId, status: 'READY' },
-    orderBy: { createdAt: 'desc' },
-  });
+  let endpoint: string;
+  let body: Record<string, any>;
+  let preferPostId = false;
 
-  const body: any = {
-    message: version.facebookCaption || version.caption || '',
-    access_token: accessToken,
-  };
-
-  if (media && media.mediaType === 'IMAGE') {
-    body.published = input.scheduledFor ? false : true;
-    if (input.scheduledFor) {
-      body.schedulePublishTime = Math.floor(input.scheduledFor.getTime() / 1000);
-    }
-    body.url = await getSignedFileUrl(media.filePath!);
+  if (media && media.type === 'image') {
+    // Publish a photo using the public URL the owner approved.
+    endpoint = `${graph}/photos`;
+    body = { url: media.url, caption: message, published: true, access_token: accessToken };
+    preferPostId = true;
+  } else if (media && media.type === 'video') {
+    endpoint = `${graph}/videos`;
+    body = { file_url: media.url, description: message, access_token: accessToken };
+  } else {
+    endpoint = `${graph}/feed`;
+    body = { message, access_token: accessToken };
   }
 
   const resp = await fetch(endpoint, {
@@ -485,12 +517,12 @@ async function publishToFacebook(
     return { success: false, error: `Facebook publish failed: ${resp.status} ${text}` };
   }
 
-  const data = (await resp.json()) as { id?: string };
+  const data = (await resp.json()) as { id?: string; post_id?: string };
+  const postId = preferPostId ? data.post_id || data.id : data.id;
   return {
     success: true,
-    externalPostId: data.id,
-    externalUrl: data.id ? `https://facebook.com/${data.id}` : undefined,
-    scheduledFor: input.scheduledFor,
+    externalPostId: postId,
+    externalUrl: postId ? `https://facebook.com/${postId}` : undefined,
   };
 }
 
@@ -498,30 +530,30 @@ async function publishToInstagram(
   accessToken: string,
   input: PublishInput,
   version: any,
-  igUserId?: string | null
+  ctx: PublisherContext
 ): Promise<PublishResult> {
-  const media = await db.generatedMedia.findFirst({
-    where: { contentItemId: input.contentItemId, status: 'READY' },
-    orderBy: { createdAt: 'desc' },
-  });
-
+  const media = ctx.media;
   if (!media) {
-    return { success: false, error: 'Instagram requires an image or video' };
+    return {
+      success: false,
+      error: 'Instagram requires an approved image or video. Upload media and get a fresh owner approval.',
+    };
   }
 
-  const mediaUrl = await getSignedFileUrl(media.filePath!);
+  const igUserId = ctx.pageId || 'me';
+  const caption = withTargetUrl(version.instagramCaption || version.caption || '', ctx.targetUrl);
+  const containerBody: Record<string, any> =
+    media.type === 'video'
+      ? { media_type: 'REELS', video_url: media.url, caption, access_token: accessToken }
+      : { image_url: media.url, caption, access_token: accessToken };
 
-  // Step 1: Create media container
+  // Step 1: Create media container using the approved public media URL.
   const containerResp = await fetch(
-    `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId || 'me'}/media`,
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        image_url: mediaUrl,
-        caption: version.instagramCaption || version.caption || '',
-        access_token: accessToken,
-      }),
+      body: JSON.stringify(containerBody),
     }
   );
 
@@ -538,7 +570,7 @@ async function publishToInstagram(
 
   // Step 2: Publish
   const publishResp = await fetch(
-    `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId || 'me'}/media_publish`,
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media_publish`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -565,7 +597,8 @@ async function publishToInstagram(
 async function publishToLinkedIn(
   accessToken: string,
   input: PublishInput,
-  version: any
+  version: any,
+  ctx: PublisherContext
 ): Promise<PublishResult> {
   // Get user profile for author URN
   const profileResp = await fetch('https://api.linkedin.com/v2/userinfo', {
@@ -577,18 +610,16 @@ async function publishToLinkedIn(
   const profile = (await profileResp.json()) as { sub?: string };
   const authorUrn = `urn:li:person:${profile.sub || ''}`;
 
-  const media = await db.generatedMedia.findFirst({
-    where: { contentItemId: input.contentItemId, status: 'READY' },
-    orderBy: { createdAt: 'desc' },
-  });
-
+  const media = ctx.media;
   const shareBody: any = {
     author: authorUrn,
     lifecycleState: 'PUBLISHED',
     specificContent: {
       'com.linkedin.ugc.ShareContent': {
-        shareCommentary: { text: version.linkedinPost || version.caption || '' },
-        shareMediaCategory: media ? 'IMAGE' : 'NONE',
+        shareCommentary: {
+          text: withTargetUrl(version.linkedinPost || version.caption || '', ctx.targetUrl),
+        },
+        shareMediaCategory: media ? (media.type === 'video' ? 'VIDEO' : 'IMAGE') : 'NONE',
       },
     },
     visibility: {
@@ -600,7 +631,7 @@ async function publishToLinkedIn(
     shareBody.specificContent['com.linkedin.ugc.ShareContent'].shareMedia = [
       {
         status: 'READY',
-        originalUrl: await getSignedFileUrl(media.filePath!),
+        originalUrl: media.url,
         title: 'Ritesh Enterprises',
       },
     ];
@@ -633,8 +664,35 @@ async function publishToLinkedIn(
 // Publishing Service
 // ============================================================================
 
+/**
+ * Mark a content item PUBLISHED only when every targeted social platform has
+ * at least one successful PublishedContent row for this exact version.
+ * Until then the item stays APPROVED so remaining platforms can be published.
+ */
+export async function markContentPublishedIfComplete(
+  contentItemId: string,
+  contentVersionId: string,
+  targetPlatforms: any
+): Promise<boolean> {
+  const targetSocial = socialPlatformsOf(targetPlatforms);
+  if (targetSocial.length === 0) return false;
+
+  const successes = await db.publishedContent.findMany({
+    where: { contentItemId, contentVersionId, status: 'PUBLISHED' },
+    select: { platform: true },
+  });
+  const done = new Set(successes.map((s) => String(s.platform).toLowerCase()));
+  if (!targetSocial.every((p) => done.has(p))) return false;
+
+  await db.contentItem.update({
+    where: { id: contentItemId },
+    data: { status: 'PUBLISHED', publishedAt: new Date() },
+  });
+  return true;
+}
+
 export class SocialPublishingService {
-  private publishers: Record<SocialPlatform, (token: string, input: PublishInput, version: any, pageId?: string | null) => Promise<PublishResult>> = {
+  private publishers: Record<SocialPlatform, PublisherFn> = {
     youtube: publishToYouTube,
     facebook: publishToFacebook,
     instagram: publishToInstagram,
@@ -642,76 +700,128 @@ export class SocialPublishingService {
   };
 
   /**
-   * Publish approved content to a social platform.
-   * Only APPROVED content may be published.
+   * Publish owner-approved content to a connected social account (immediate).
+   *
+   * Hard safety gate: content must be APPROVED, the version being published
+   * must be the approvedVersionId, a real unexpired APPROVED Approval row must
+   * exist, and the message/URL/media/platforms must match the snapshot the
+   * owner actually saw. Anything else is rejected — nothing is posted.
    */
   async publish(input: PublishInput): Promise<PublishResult> {
-    // Verify content item is approved
     const item = await db.contentItem.findUnique({
       where: { id: input.contentItemId },
       include: {
-        versions: {
-          orderBy: { versionNumber: 'desc' },
-          take: 1,
-        },
+        versions: { orderBy: { versionNumber: 'desc' } },
       },
     });
-    if (!item) throw new Error('Content item not found');
-    if (item.status !== 'APPROVED') {
-      throw new Error(`Content not approved. Status: ${item.status}`);
-    }
+    if (!item) throw new ApprovalFlowError(404, 'Content item not found');
 
-    const version = input.contentVersionId
-      ? item.versions.find((v) => v.id === input.contentVersionId)
-      : item.versions[0];
-    if (!version) throw new Error('No version found');
+    // Resolve the version: explicit version (if any), otherwise the approved one.
+    let version;
+    if (input.contentVersionId) {
+      version = item.versions.find((v) => v.id === input.contentVersionId);
+      if (!version) throw new ApprovalFlowError(404, 'Content version not found');
+    } else {
+      version =
+        item.versions.find((v) => v.id === item.approvedVersionId) || item.versions[0];
+    }
+    if (!version) throw new ApprovalFlowError(400, 'No version found');
+
+    const validation = await validateApprovalForPublish({
+      item,
+      version,
+      platform: input.platform,
+    });
+    if (!validation.valid) {
+      throw new ApprovalFlowError(
+        409,
+        `Publishing blocked: ${validation.reason || 'owner approval is missing or invalid'}`
+      );
+    }
 
     // Get social account with decrypted token
     const account = await db.socialAccount.findUnique({
       where: { id: input.socialAccountId },
     });
-    if (!account) throw new Error('Social account not found');
-    if (!account.isActive) throw new Error('Social account not active');
-
-    const accessToken = decrypt(account.accessTokenEncrypted);
-    const pageId = account.pageId;
+    if (!account) throw new ApprovalFlowError(404, 'Social account not found');
+    if (!account.isActive) throw new ApprovalFlowError(400, 'Social account not active');
+    if (account.platform !== input.platform) {
+      throw new ApprovalFlowError(
+        400,
+        `Account platform (${account.platform}) does not match requested platform (${input.platform})`
+      );
+    }
 
     const publisher = this.publishers[input.platform];
-    if (!publisher) throw new Error(`No publisher for ${input.platform}`);
+    if (!publisher) throw new ApprovalFlowError(400, `No publisher for ${input.platform}`);
 
-    const result = await publisher(accessToken, input, version, pageId);
+    const accessToken = decrypt(account.accessTokenEncrypted);
+    const ctx: PublisherContext = {
+      pageId: account.pageId,
+      media: validation.media,
+      targetUrl: item.targetUrl || null,
+    };
 
-    // Record published content
-    const published = await db.publishedContent.create({
-      data: {
-        contentItemId: input.contentItemId,
-        contentVersionId: input.contentVersionId || version.id,
-        platform: input.platform,
-        socialAccountId: input.socialAccountId,
-        externalPostId: result.externalPostId,
-        externalUrl: result.externalUrl,
-        status: result.success
-          ? (input.scheduledFor ? 'SCHEDULED' : 'PUBLISHED')
-          : 'FAILED',
-        publishedAt: result.success && !input.scheduledFor ? new Date() : undefined,
-        errorMessage: result.error,
-      },
-    });
+    let result: PublishResult;
+    try {
+      result = await publisher(accessToken, input, version, ctx);
+    } catch (err: any) {
+      result = { success: false, error: err?.message || 'Publish request failed' };
+    }
 
-    // Update content item
-    if (result.success) {
-      await db.contentItem.update({
-        where: { id: input.contentItemId },
+    const approvalId = validation.approvalId;
+    let published;
+    if (input.retryOfId) {
+      const existing = await db.publishedContent.findUnique({ where: { id: input.retryOfId } });
+      if (!existing) throw new ApprovalFlowError(404, 'Publish record to retry not found');
+      published = await db.publishedContent.update({
+        where: { id: existing.id },
         data: {
-          status: 'PUBLISHED',
-          publishedAt: input.scheduledFor ? undefined : new Date(),
+          contentVersionId: version.id,
+          approvalId: approvalId ?? existing.approvalId ?? null,
+          status: result.success ? 'PUBLISHED' : 'FAILED',
+          externalPostId: result.externalPostId ?? null,
+          externalUrl: result.externalUrl ?? null,
+          publishedAt: result.success ? new Date() : null,
+          errorMessage: result.error ?? null,
+          scheduledFor: input.scheduledFor ?? existing.scheduledFor ?? null,
+          attempts: (existing.attempts || 0) + 1,
+          retryCount: (existing.retryCount || 0) + 1,
         },
       });
     } else {
-      await db.contentItem.update({
-        where: { id: input.contentItemId },
-        data: { status: 'FAILED' },
+      const priorAttempts = await db.publishedContent.count({
+        where: {
+          contentItemId: item.id,
+          contentVersionId: version.id,
+          platform: input.platform,
+          socialAccountId: account.id,
+          ...(approvalId ? { approvalId } : {}),
+          status: 'FAILED',
+        },
       });
+      published = await db.publishedContent.create({
+        data: {
+          contentItemId: item.id,
+          contentVersionId: version.id,
+          platform: input.platform,
+          socialAccountId: account.id,
+          externalPostId: result.externalPostId ?? null,
+          externalUrl: result.externalUrl ?? null,
+          status: result.success ? 'PUBLISHED' : 'FAILED',
+          publishedAt: result.success ? new Date() : null,
+          errorMessage: result.error ?? null,
+          approvalId: approvalId ?? null,
+          scheduledFor: input.scheduledFor ?? null,
+          attempts: priorAttempts + 1,
+        },
+      });
+    }
+
+    // Only mark the content PUBLISHED once all targeted platforms succeeded.
+    // On failure the approval stays intact (no false PUBLISHED/FAILED status).
+    if (result.success) {
+      await markContentPublishedIfComplete(item.id, version.id, item.targetPlatforms);
     }
 
     // Audit log
@@ -724,7 +834,7 @@ export class SocialPublishingService {
           platform: input.platform,
           success: result.success,
           externalPostId: result.externalPostId,
-          scheduledFor: input.scheduledFor,
+          approvalId,
           error: result.error,
         },
       },
@@ -733,14 +843,12 @@ export class SocialPublishingService {
     logger.info({
       platform: input.platform,
       contentItemId: input.contentItemId,
+      approvalId,
       success: result.success,
       externalPostId: result.externalPostId,
     }, 'Social publish completed');
 
-    return {
-      ...result,
-      scheduledFor: input.scheduledFor,
-    };
+    return { ...result };
   }
 
   /**

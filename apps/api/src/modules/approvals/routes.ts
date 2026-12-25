@@ -3,13 +3,21 @@ import { db } from '../../lib/db';
 import { authenticate, authorize, AuthenticatedRequest } from '../../middleware/auth';
 import { validateBody } from '../../middleware/validation';
 import { ApprovalDecisionSchema } from '../../shared';
+import { whatsAppService } from '../../services/whatsapp';
+import { computeApprovalAuthorizationExpiry } from '../../services/content-approval';
 
 const router = Router();
 
+/**
+ * GET /api/approvals/pending
+ * Pending, unexpired approval requests with the snapshot shown to the owner.
+ */
 router.get(
   '/pending',
   authenticate,
   async (_req: Request, res: Response) => {
+    await whatsAppService.expireStaleApprovals();
+
     const approvals = await db.approval.findMany({
       where: { decision: 'PENDING', expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
@@ -22,6 +30,12 @@ router.get(
   }
 );
 
+/**
+ * POST /api/approvals/decide
+ * Owner/admin decision from the dashboard. Only a real, pending, unexpired
+ * approval request for the current content version can be decided; approving
+ * binds the item to that exact approval + version.
+ */
 router.post(
   '/decide',
   authenticate,
@@ -31,83 +45,145 @@ router.post(
     const user = (req as AuthenticatedRequest).user!;
     // Accept both snake_case (API schema) and camelCase for compatibility.
     const contentItemId: string = req.body.content_item_id || req.body.contentItemId;
-    const decision: string = req.body.decision;
-    const modificationNotes: string | undefined =
-      req.body.modification_notes ?? req.body.modificationNotes;
+    const approvalId: string | undefined = req.body.approval_id || req.body.approvalId;
+    const decision: 'approved' | 'rejected' | 'modification_requested' = req.body.decision;
+    const modificationNotes: string | undefined = (
+      req.body.modification_notes ?? req.body.modificationNotes
+    )?.toString().trim() || undefined;
 
-    const item = await db.contentItem.findUnique({ where: { id: contentItemId } });
+    const item = await db.contentItem.findUnique({
+      where: { id: contentItemId },
+      include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
+    });
     if (!item) return res.status(404).json({ error: 'Content item not found' });
 
-    const latestVersion = await db.contentVersion.findFirst({
-      where: { contentItemId },
-      orderBy: { versionNumber: 'desc' },
-    });
+    const latestVersion = item.versions[0];
     if (!latestVersion) return res.status(400).json({ error: 'No version to approve' });
 
-    const statusMap: Record<string, 'APPROVED' | 'REJECTED' | 'MODIFICATION_REQUESTED'> = {
-      approved: 'APPROVED',
-      rejected: 'REJECTED',
-      modification_requested: 'MODIFICATION_REQUESTED',
-    };
-    const decisionUpper = String(decision).toUpperCase() as
-      | 'APPROVED'
-      | 'REJECTED'
-      | 'MODIFICATION_REQUESTED';
-    const newStatus = statusMap[decision];
-
-    const expiresAt =
-      decision === 'approved'
-        ? new Date(Date.now() + 48 * 60 * 60 * 1000) // 48 hours
-        : item.approvalExpiresAt || new Date();
-
-    // Update the most recent pending approval if there is one, otherwise create a record.
-    const existingPending = await db.approval.findFirst({
-      where: { contentItemId, decision: 'PENDING' },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    const approvalData = {
-      contentVersionId: latestVersion.id,
-      whatsappTo: existingPending?.whatsappTo || process.env.OWNER_WHATSAPP_NUMBER || '',
-      decision: decisionUpper,
-      decidedBy: user.id,
-      decidedAt: new Date(),
-      modificationNotes,
-      expiresAt,
-    };
-
-    const approval = existingPending
-      ? await db.approval.update({ where: { id: existingPending.id }, data: approvalData })
-      : await db.approval.create({
-          data: {
-            contentItemId,
-            ...approvalData,
-          },
+    const pending = approvalId
+      ? await db.approval.findUnique({ where: { id: approvalId } })
+      : await db.approval.findFirst({
+          where: { contentItemId, decision: 'PENDING' },
+          orderBy: { createdAt: 'desc' },
         });
 
-    await db.contentItem.update({
-      where: { id: contentItemId },
+    if (!pending) {
+      return res.status(409).json({
+        error:
+          'No pending WhatsApp approval request found for this content. Send a fresh request and wait for the owner to review it.',
+      });
+    }
+    if (pending.contentItemId !== contentItemId) {
+      return res.status(400).json({ error: 'Approval request does not belong to this content item' });
+    }
+    if (pending.decision !== 'PENDING') {
+      return res.status(409).json({
+        error: `Approval request is already ${String(pending.decision).toLowerCase()}.`,
+      });
+    }
+
+    const now = new Date();
+    if (pending.expiresAt.getTime() <= now.getTime()) {
+      await db.approval.update({
+        where: { id: pending.id },
+        data: { decision: 'EXPIRED' },
+      });
+      await db.contentItem.updateMany({
+        where: { id: contentItemId, status: 'PENDING_APPROVAL', approvedVersionId: null },
+        data: { status: 'FAILED' },
+      });
+      return res.status(409).json({
+        error: 'This approval request has expired. Send a fresh WhatsApp approval request.',
+      });
+    }
+
+    if (pending.contentVersionId !== latestVersion.id) {
+      await db.approval.update({
+        where: { id: pending.id },
+        data: { decision: 'EXPIRED' },
+      });
+      return res.status(409).json({
+        error:
+          'This approval request is for an older version of the content. Send a fresh request for the latest version.',
+      });
+    }
+
+    const decisionUpper =
+      decision === 'approved'
+        ? ('APPROVED' as const)
+        : decision === 'rejected'
+          ? ('REJECTED' as const)
+          : ('MODIFICATION_REQUESTED' as const);
+    const newStatus = decisionUpper;
+    const authExpiry =
+      decision === 'approved' ? computeApprovalAuthorizationExpiry(now, item.scheduledFor) : null;
+
+    const approval = await db.approval.update({
+      where: { id: pending.id },
       data: {
-        status: newStatus,
-        approvedBy: decision === 'approved' ? user.id : undefined,
-        approvedAt: decision === 'approved' ? new Date() : undefined,
-        approvalExpiresAt: expiresAt,
-        approvedVersionId: decision === 'approved' ? latestVersion.id : undefined,
-        rejectionReason: decision === 'rejected' ? modificationNotes : undefined,
+        decision: decisionUpper,
+        decidedBy: user.id,
+        decidedAt: now,
+        modificationNotes,
+        ...(authExpiry ? { expiresAt: authExpiry } : {}),
       },
     });
+
+    const itemUpdate =
+      decision === 'approved'
+        ? {
+            status: 'APPROVED' as const,
+            approvedVersionId: pending.contentVersionId,
+            approvedAt: now,
+            approvedBy: user.id,
+            approvalExpiresAt: authExpiry,
+            rejectionReason: null,
+          }
+        : decision === 'rejected'
+          ? {
+              status: 'REJECTED' as const,
+              approvedVersionId: null,
+              approvedAt: null,
+              approvedBy: null,
+              approvalExpiresAt: null,
+              rejectionReason: modificationNotes || 'Rejected by owner',
+            }
+          : {
+              status: 'MODIFICATION_REQUESTED' as const,
+              approvedVersionId: null,
+              approvedAt: null,
+              approvedBy: null,
+              approvalExpiresAt: null,
+              rejectionReason: null,
+            };
+
+    await db.contentItem.update({ where: { id: contentItemId }, data: itemUpdate });
 
     await db.auditLog.create({
       data: {
         userId: user.id,
         action: `approval_${decision}`,
-        resourceType: 'content_item',
-        resourceId: contentItemId,
-        details: { approvalId: approval.id, decision, modificationNotes },
+        resourceType: 'approval',
+        resourceId: approval.id,
+        details: {
+          contentItemId,
+          contentVersionId: pending.contentVersionId,
+          decision,
+          modificationNotes,
+          previewTargetUrl: pending.previewTargetUrl,
+          previewMediaUrl: pending.previewMediaUrl,
+          previewPlatforms: pending.previewPlatforms,
+          approvalExpiresAt: authExpiry,
+        },
       },
     });
 
-    res.json({ approval, status: newStatus });
+    res.json({
+      approval,
+      status: newStatus,
+      approvalExpiresAt: authExpiry,
+      approvalCode: approval.id.replace(/-/g, '').slice(0, 8),
+    });
   }
 );
 

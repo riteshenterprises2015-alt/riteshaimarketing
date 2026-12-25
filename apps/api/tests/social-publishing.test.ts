@@ -54,7 +54,7 @@ describe('Social Publishing OAuth URLs', () => {
     expect(url).not.toContain('pages_manage_engagement');
     const scope = decodeURIComponent(url.split('scope=')[1].split('&')[0]);
     expect(scope).toBe(
-      'pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish'
+      'pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish,business_management'
     );
   });
 

@@ -7,10 +7,67 @@ import {
   ContentTopicSchema,
   ContentItemCreateSchema,
   ContentItemUpdateSchema,
+  ContentItemScheduleSchema,
+  ContentScheduleSchema,
   ContentVersionCreateSchema,
 } from '../../shared';
+import {
+  ApprovalFlowError,
+  invalidateContentApproval,
+  normalizePlatforms,
+  requestContentApproval,
+  validateApprovalForPublish,
+} from '../../services/content-approval';
 
 const router = Router();
+
+const ITEM_INCLUDE = {
+  topic: true,
+  creator: { select: { id: true, fullName: true, email: true, role: true } },
+  versions: { orderBy: { versionNumber: 'asc' as const } },
+  approvals: { orderBy: { createdAt: 'desc' as const } },
+  media: { orderBy: { createdAt: 'desc' as const } },
+};
+
+const PATCHABLE_STATUSES = new Set(['draft', 'archived']);
+
+function inferMediaType(url: string, explicit?: 'image' | 'video'): 'image' | 'video' {
+  if (explicit) return explicit;
+  return /\.(mp4|mov|webm|m4v)(\?|#|$)/i.test(url) ? 'video' : 'image';
+}
+
+async function attachExternalMedia(
+  contentItemId: string,
+  contentVersionId: string | null | undefined,
+  mediaUrl: string,
+  mediaType: 'image' | 'video',
+  userId: string
+) {
+  const media = await db.generatedMedia.create({
+    data: {
+      contentItemId,
+      contentVersionId: contentVersionId || null,
+      mediaType: mediaType === 'video' ? 'VIDEO' : 'IMAGE',
+      provider: 'external',
+      fileUrl: mediaUrl,
+      filePath: null,
+      mimeType: mediaType === 'video' ? 'video/mp4' : 'image/jpeg',
+      status: 'READY',
+      isUploaded: false,
+      readyAt: new Date(),
+    },
+  });
+  await db.auditLog.create({
+    data: {
+      userId,
+      action: 'media_attach_url',
+      resourceType: 'generated_media',
+      resourceId: media.id,
+      details: { contentItemId, mediaType, mediaUrl },
+    },
+  });
+  return media;
+}
 
 // ---------- Content Topics ----------
 router.get(
@@ -89,6 +146,12 @@ router.get(
   }
 );
 
+/**
+ * POST /api/content/items
+ * Compose a post in one call: message text (first version), target URL,
+ * optional external media URL, platforms and optional schedule. To attach an
+ * uploaded image/video, call POST /api/media/upload with the returned item id.
+ */
 router.post(
   '/items',
   authenticate,
@@ -105,12 +168,58 @@ router.post(
         businessSegment: body.business_segment,
         scheduledFor: body.scheduled_for ? new Date(body.scheduled_for) : null,
         priority: body.priority ?? 0,
+        targetUrl: body.target_url || null,
         status: 'DRAFT',
         createdBy: req.user!.id,
       },
-      include: { topic: true },
     });
-    res.status(201).json({ item });
+
+    const hasText = Boolean(
+      (body.caption && body.caption.trim()) ||
+        (body.hook && body.hook.trim()) ||
+        (body.script && body.script.trim())
+    );
+    let versionId: string | undefined;
+    if (hasText) {
+      const version = await db.contentVersion.create({
+        data: {
+          contentItemId: item.id,
+          versionNumber: 1,
+          caption: body.caption?.trim() || undefined,
+          hook: body.hook?.trim() || undefined,
+          script: body.script || undefined,
+          cta: body.cta?.trim() || undefined,
+          hashtags: body.hashtags ?? [],
+          createdBy: req.user!.id,
+        },
+      });
+      versionId = version.id;
+    }
+
+    if (body.media_url) {
+      const mediaType = inferMediaType(body.media_url, body.media_type);
+      await attachExternalMedia(item.id, versionId, body.media_url, mediaType, req.user!.id);
+    }
+
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'content_create',
+        resourceType: 'content_item',
+        resourceId: item.id,
+        details: {
+          title: item.title,
+          targetPlatforms: body.target_platforms,
+          targetUrl: body.target_url || null,
+          hasVersion: !!versionId,
+          scheduledFor: body.scheduled_for || null,
+          mediaUrl: body.media_url || null,
+        },
+      },
+    });
+
+    const full = await db.contentItem.findUnique({ where: { id: item.id }, include: ITEM_INCLUDE });
+    res.status(201).json({ item: full || item });
   }
 );
 
@@ -126,7 +235,7 @@ router.get(
         creator: { select: { id: true, fullName: true, email: true, role: true } },
         versions: { orderBy: { versionNumber: 'asc' } },
         approvals: { orderBy: { createdAt: 'desc' } },
-        media: true,
+        media: { orderBy: { createdAt: 'desc' } },
       },
     });
     if (!item) return res.status(404).json({ error: 'Content item not found' });
@@ -142,20 +251,94 @@ router.patch(
   validateBody(ContentItemUpdateSchema),
   async (req: AuthenticatedRequest, res) => {
     const body = req.body as z.infer<typeof ContentItemUpdateSchema>;
+    const existing = await db.contentItem.findUnique({
+      where: { id: req.params.id },
+      include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
+    });
+    if (!existing) return res.status(404).json({ error: 'Content item not found' });
+
+    if (body.status !== undefined && !PATCHABLE_STATUSES.has(String(body.status).toLowerCase())) {
+      return res.status(400).json({
+        error:
+          'Status can only be changed through the approval flow (WhatsApp/dashboard approval), schedule/publish or archive. Send the content for approval instead.',
+      });
+    }
+
     const data: any = {};
-    if (body.title !== undefined) data.title = body.title;
-    if (body.format !== undefined) data.format = body.format;
-    if (body.target_platforms !== undefined) data.targetPlatforms = body.target_platforms;
-    if (body.status !== undefined) data.status = String(body.status).toUpperCase();
+    let approvalAffecting = false;
+
+    if (body.title !== undefined && body.title !== existing.title) {
+      data.title = body.title;
+      approvalAffecting = true;
+    }
+    if (body.format !== undefined && body.format !== existing.format) {
+      data.format = body.format;
+      approvalAffecting = true;
+    }
+    if (body.target_platforms !== undefined) {
+      const next = normalizePlatforms(body.target_platforms);
+      const prev = normalizePlatforms(existing.targetPlatforms);
+      if (next.join(',') !== prev.join(',')) {
+        data.targetPlatforms = body.target_platforms;
+        approvalAffecting = true;
+      }
+    }
+    if (body.business_segment !== undefined) {
+      data.businessSegment = body.business_segment;
+    }
     if (body.scheduled_for !== undefined) {
-      data.scheduledFor = body.scheduled_for ? new Date(body.scheduled_for) : null;
+      const next = body.scheduled_for ? new Date(body.scheduled_for) : null;
+      const prev = existing.scheduledFor ? new Date(existing.scheduledFor) : null;
+      if ((next?.getTime() ?? null) !== (prev?.getTime() ?? null)) {
+        data.scheduledFor = next;
+        approvalAffecting = true;
+      }
     }
     if (body.priority !== undefined) data.priority = body.priority;
+    if (body.target_url !== undefined) {
+      const next = body.target_url || null;
+      if ((existing.targetUrl || null) !== next) {
+        data.targetUrl = next;
+        approvalAffecting = true;
+      }
+    }
+    if (body.status !== undefined && String(body.status).toLowerCase() === 'archived') {
+      data.status = 'ARCHIVED';
+    }
 
-    const item = await db.contentItem.update({
-      where: { id: req.params.id },
-      data,
-    });
+    if (Object.keys(data).length > 0) {
+      await db.contentItem.update({ where: { id: existing.id }, data });
+    }
+
+    let mediaAttached = false;
+    if (body.media_url !== undefined) {
+      if (body.media_url) {
+        const mediaType = inferMediaType(body.media_url, body.media_type);
+        await attachExternalMedia(
+          existing.id,
+          existing.versions[0]?.id,
+          body.media_url,
+          mediaType,
+          req.user!.id
+        );
+        mediaAttached = true;
+      }
+      approvalAffecting = true;
+    }
+
+    if (approvalAffecting || String(body.status || '').toLowerCase() === 'draft') {
+      await invalidateContentApproval(
+        existing.id,
+        String(body.status || '').toLowerCase() === 'draft'
+          ? 'status reset to draft'
+          : mediaAttached
+            ? 'media attached by URL'
+            : 'content/url/schedule/platform changed',
+        req.user!.id
+      );
+    }
+
+    const item = await db.contentItem.findUnique({ where: { id: existing.id }, include: ITEM_INCLUDE });
     res.json({ item });
   }
 );
@@ -201,13 +384,192 @@ router.post(
       },
     });
 
-    // A new version goes to pending_approval through the WhatsApp approval flow
+    if (body.target_url !== undefined) {
+      await db.contentItem.update({
+        where: { id: contentItemId },
+        data: { targetUrl: body.target_url || null },
+      });
+    }
+
+    // Any edit/new version invalidates earlier approval; a fresh WhatsApp
+    // approval must be requested before this can be published.
+    await invalidateContentApproval(contentItemId, 'new content version added', req.user!.id);
     await db.contentItem.update({
       where: { id: contentItemId },
-      data: { status: 'PENDING_APPROVAL' },
+      data: { status: 'DRAFT' },
     });
 
-    res.status(201).json({ version });
+    res.status(201).json({
+      version,
+      message: 'New version saved. Send it for WhatsApp approval before publishing.',
+    });
+  }
+);
+
+// ---------- Schedule + request approval ----------
+async function scheduleContent(
+  req: AuthenticatedRequest,
+  res: any,
+  contentItemId: string,
+  body: {
+    scheduled_for?: string | null;
+    send_for_approval?: boolean;
+    whatsapp_to?: string;
+  }
+) {
+  const existing = await db.contentItem.findUnique({
+    where: { id: contentItemId },
+    include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
+  });
+  if (!existing) return res.status(404).json({ error: 'Content item not found' });
+
+  const hasScheduleField = Object.prototype.hasOwnProperty.call(body, 'scheduled_for');
+  const nextScheduled = hasScheduleField
+    ? body.scheduled_for
+      ? new Date(body.scheduled_for)
+      : null
+    : existing.scheduledFor;
+  const scheduleChanged =
+    hasScheduleField &&
+    (nextScheduled?.getTime() ?? null) !== (existing.scheduledFor?.getTime() ?? null);
+
+  if (scheduleChanged) {
+    await db.contentItem.update({
+      where: { id: contentItemId },
+      data: { scheduledFor: nextScheduled },
+    });
+    await invalidateContentApproval(
+      contentItemId,
+      nextScheduled ? 'schedule changed' : 'schedule cleared',
+      req.user!.id
+    );
+  }
+
+  let item = await db.contentItem.findUnique({
+    where: { id: contentItemId },
+    include: {
+      versions: { orderBy: { versionNumber: 'desc' }, take: 1 },
+      approvals: { where: { decision: 'PENDING' }, orderBy: { createdAt: 'desc' } },
+    },
+  });
+  if (!item) return res.status(404).json({ error: 'Content item not found' });
+  const latestVersion = item.versions[0];
+
+  // Is there already a valid approval for the exact current content?
+  let alreadyApproved = false;
+  if (item.status === 'APPROVED' && latestVersion) {
+    const check = await validateApprovalForPublish({ item, version: latestVersion });
+    alreadyApproved = check.valid;
+  }
+  const now = new Date();
+  const pending = item.approvals.find(
+    (a) => latestVersion && a.contentVersionId === latestVersion.id && a.expiresAt > now
+  );
+
+  const shouldRequest =
+    body.send_for_approval === true ||
+    (body.send_for_approval === undefined && !!item.scheduledFor);
+
+  let approvalResult: Awaited<ReturnType<typeof requestContentApproval>> | null = null;
+  let approvalError: string | null = null;
+
+  if (shouldRequest && !alreadyApproved && !pending) {
+    if (!latestVersion) {
+      if (body.send_for_approval === true) {
+        return res.status(400).json({
+          error: 'Add the post message first, then send it for WhatsApp approval.',
+        });
+      }
+    } else {
+      try {
+        approvalResult = await requestContentApproval({
+          contentItemId,
+          whatsappTo: body.whatsapp_to,
+          actorUserId: req.user!.id,
+        });
+      } catch (err: any) {
+        if (err instanceof ApprovalFlowError) {
+          if (err.statusCode === 409) {
+            // Existing pending request — return it instead of failing the save.
+            approvalError = err.message;
+          } else {
+            return res.status(err.statusCode).json({ error: err.message, ...(err.extra || {}) });
+          }
+        } else {
+          return res.status(500).json({ error: err?.message || 'Failed to request approval' });
+        }
+      }
+    }
+  }
+
+  item = await db.contentItem.findUnique({ where: { id: contentItemId }, include: ITEM_INCLUDE });
+  const latestPending = (item?.approvals || []).find(
+    (a) =>
+      a.decision === 'PENDING' &&
+      new Date(a.expiresAt) > new Date() &&
+      (!latestVersion || a.contentVersionId === latestVersion.id)
+  );
+
+  const approvalRequested = !!approvalResult;
+  const sent = approvalResult?.sendResult.success === true;
+  let message: string;
+  if (approvalRequested) {
+    message = sent
+      ? approvalResult!.mock
+        ? 'Approval request created in MOCK WhatsApp mode (simulated, not delivered to a real phone). Approve it on the Approvals page.'
+        : 'WhatsApp approval request sent to the owner. The post publishes only after approval.'
+      : `Failed to send WhatsApp approval request: ${approvalResult!.sendResult.error || 'unknown error'}`;
+  } else if (alreadyApproved) {
+    message = 'Schedule saved. Existing owner approval is still valid for this exact content.';
+  } else if (latestPending) {
+    message = 'Schedule saved. A WhatsApp approval request is already pending for this content.';
+  } else if (scheduleChanged) {
+    message = 'Schedule saved. Previous approval was cleared. Send it for WhatsApp approval before publishing.';
+  } else if (!item?.scheduledFor) {
+    message = 'Schedule cleared.';
+  } else {
+    message = 'Schedule saved.';
+  }
+
+  res.json({
+    item,
+    approvalRequested,
+    approval: approvalResult
+      ? {
+          approvalId: approvalResult.approvalId,
+          expiresAt: approvalResult.expiresAt,
+          sent,
+          mock: approvalResult.mock,
+          provider: approvalResult.provider,
+          error: approvalResult.sendResult.error,
+        }
+      : null,
+    pendingApprovalId: latestPending?.id || null,
+    alreadyApproved,
+    scheduleChanged,
+    approvalError,
+    message,
+  });
+}
+
+router.post(
+  '/items/:id/schedule',
+  authenticate,
+  authorize('owner', 'admin', 'marketer'),
+  validateParams(z.object({ id: z.string().uuid() })),
+  validateBody(ContentItemScheduleSchema),
+  async (req: AuthenticatedRequest, res) => {
+    return scheduleContent(req, res, req.params.id, req.body);
+  }
+);
+
+router.post(
+  '/schedule',
+  authenticate,
+  authorize('owner', 'admin', 'marketer'),
+  validateBody(ContentScheduleSchema),
+  async (req: AuthenticatedRequest, res) => {
+    return scheduleContent(req, res, req.body.content_item_id, req.body);
   }
 );
 

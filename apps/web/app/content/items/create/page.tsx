@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, AlertCircle } from 'lucide-react';
-import { api } from '@/lib/api';
+import { ArrowLeft, AlertCircle, CheckCircle2, Send, Image as ImageIcon, Film } from 'lucide-react';
+import { api, apiUpload } from '@/lib/api';
 import { useQueryParams } from '@/lib/useQueryParams';
 import { CONTENT_FORMATS, PLATFORMS, SEGMENTS } from '@/lib/content-options';
 
@@ -13,6 +13,37 @@ interface TopicOption {
   title: string;
   businessSegment?: string;
   isActive: boolean;
+}
+
+const SOCIAL_PLATFORMS = PLATFORMS.filter((p) =>
+  ['instagram', 'facebook', 'youtube', 'linkedin'].includes(p.value)
+);
+
+const MAX_UPLOAD_MB = 4;
+
+function parseHashtags(raw: string): string[] {
+  return Array.from(
+    new Set(
+      raw
+        .split(/[\s,]+/)
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .map((t) => (t.startsWith('#') ? t : `#${t}`))
+    )
+  ).slice(0, 40);
+}
+
+function validateHttpUrl(value: string, label: string): string | null {
+  if (!value.trim()) return null;
+  try {
+    const u = new URL(value.trim());
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+      return `${label} must start with http:// or https://`;
+    }
+  } catch {
+    return `${label} is not a valid URL`;
+  }
+  return null;
 }
 
 export default function CreateContentPage() {
@@ -26,10 +57,16 @@ export default function CreateContentPage() {
   const [format, setFormat] = useState('image_post');
   const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(['facebook', 'instagram']);
   const [businessSegment, setBusinessSegment] = useState('fmcg');
+  const [message, setMessage] = useState('');
+  const [targetUrl, setTargetUrl] = useState('');
+  const [hashtags, setHashtags] = useState('');
+  const [mediaUrl, setMediaUrl] = useState('');
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [scheduledFor, setScheduledFor] = useState('');
   const [priority, setPriority] = useState(3);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<'draft' | 'approval' | null>(null);
   const [error, setError] = useState('');
+  const [createdItemId, setCreatedItemId] = useState('');
 
   useEffect(() => {
     let mounted = true;
@@ -57,8 +94,26 @@ export default function CreateContentPage() {
     );
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const onFileChange = (file: File | null) => {
+    if (!file) {
+      setMediaFile(null);
+      return;
+    }
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      setError(`File is too large. Maximum upload size is ${MAX_UPLOAD_MB} MB (Vercel limit). For larger videos paste a direct video URL below.`);
+      setMediaFile(null);
+      return;
+    }
+    if (!/^(image|video)\//.test(file.type)) {
+      setError('Only image (JPG/PNG/WebP/GIF) or video (MP4/MOV/WebM) files can be uploaded.');
+      setMediaFile(null);
+      return;
+    }
+    setError('');
+    setMediaFile(file);
+  };
+
+  const handleSubmit = async (action: 'draft' | 'approval') => {
     setError('');
     if (!title.trim()) {
       setError('Title is required.');
@@ -68,24 +123,93 @@ export default function CreateContentPage() {
       setError('Select at least one target platform.');
       return;
     }
-    setLoading(true);
-    try {
-      const payload: any = {
-        title: title.trim(),
-        format,
-        target_platforms: selectedPlatforms,
-        business_segment: businessSegment || undefined,
-        priority: Number(priority),
-      };
-      if (topicId) payload.topic_id = topicId;
-      if (scheduledFor) payload.scheduled_for = new Date(scheduledFor).toISOString();
+    if (action === 'approval' && !message.trim()) {
+      setError('Write the post message first — the owner approves the exact message shown on WhatsApp.');
+      return;
+    }
+    const urlErr = validateHttpUrl(targetUrl, 'Target URL');
+    if (urlErr) {
+      setError(urlErr);
+      return;
+    }
+    const mediaUrlErr = validateHttpUrl(mediaUrl, 'Media URL');
+    if (mediaUrlErr) {
+      setError(mediaUrlErr);
+      return;
+    }
+    if (mediaFile && mediaUrl.trim()) {
+      setError('Choose either an upload file OR a media URL, not both.');
+      return;
+    }
+    if (scheduledFor) {
+      const when = new Date(scheduledFor);
+      if (Number.isNaN(when.getTime())) {
+        setError('Scheduled time is invalid.');
+        return;
+      }
+      if (when.getTime() <= Date.now()) {
+        setError('Scheduled time must be in the future.');
+        return;
+      }
+    }
 
-      const res = await api.post<{ item: { id: string } }>('/api/content/items', payload);
-      router.push(`/content/items/${res.item.id}`);
+    setLoading(action);
+    let itemId = createdItemId;
+    try {
+      if (!itemId) {
+        const payload: any = {
+          title: title.trim(),
+          format,
+          target_platforms: selectedPlatforms,
+          business_segment: businessSegment || undefined,
+          priority: Number(priority),
+        };
+        if (topicId) payload.topic_id = topicId;
+        if (message.trim()) payload.caption = message.trim();
+        if (targetUrl.trim()) payload.target_url = targetUrl.trim();
+        const tags = parseHashtags(hashtags);
+        if (tags.length > 0) payload.hashtags = tags;
+        if (scheduledFor) payload.scheduled_for = new Date(scheduledFor).toISOString();
+        if (mediaUrl.trim() && !mediaFile) payload.media_url = mediaUrl.trim();
+
+        const res = await api.post<{ item: { id: string } }>('/api/content/items', payload);
+        itemId = res.item.id;
+        setCreatedItemId(itemId);
+      }
+
+      if (mediaFile) {
+        const fd = new FormData();
+        fd.append('content_item_id', itemId);
+        fd.append('file', mediaFile);
+        await apiUpload('/api/media/upload', fd);
+      }
+
+      if (action === 'approval') {
+        const sched = await api.post<any>(`/api/content/items/${itemId}/schedule`, {
+          send_for_approval: true,
+        });
+        const requested = !!sched.approvalRequested;
+        const mock = !!sched.approval?.mock;
+        const notice = encodeURIComponent(
+          requested
+            ? mock
+              ? 'Approval request created in MOCK WhatsApp mode (simulated, not delivered to a real phone). Approve it on the Approvals page.'
+              : 'WhatsApp approval request sent to the owner. Post only after approval.'
+            : sched.message || 'Saved. Send the content for WhatsApp approval before it can be published.'
+        );
+        router.push(`/content/items/${itemId}?approval=${requested ? 'requested' : 'pending'}&mock=${mock ? '1' : '0'}&notice=${notice}`);
+        return;
+      }
+
+      router.push(`/content/items/${itemId}`);
     } catch (err: any) {
-      setError(err.message || 'Failed to create content item');
+      setError(
+        createdItemId
+          ? `Saved, but a later step failed: ${err.message || 'unknown error'}. Open the content item to retry.`
+          : err.message || 'Failed to create content item'
+      );
     } finally {
-      setLoading(false);
+      setLoading(null);
     }
   };
 
@@ -97,9 +221,11 @@ export default function CreateContentPage() {
         </Link>
 
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 sm:p-8">
-          <h1 className="text-xl font-bold text-slate-900 mb-1">Create Content Item</h1>
+          <h1 className="text-xl font-bold text-slate-900 mb-1">Compose Post</h1>
           <p className="text-sm text-slate-500 mb-6">
-            Create a draft, then add its text using the AI Generator (or a manual version) and send it for WhatsApp approval.
+            Write the message, add a target URL and an image/video, then send it to the owner&apos;s WhatsApp for
+            approval. Nothing is posted to Facebook / Instagram / YouTube / LinkedIn until the owner approves the
+            exact message, URL and media.
           </p>
 
           {error && (
@@ -107,21 +233,120 @@ export default function CreateContentPage() {
               <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /> <span>{error}</span>
             </div>
           )}
+          {createdItemId && (
+            <div className="mb-5 p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-sm flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
+              <span>
+                Draft saved.{' '}
+                <Link href={`/content/items/${createdItemId}`} className="font-medium underline">
+                  Open the content item
+                </Link>{' '}
+                to upload media or send for approval.
+              </span>
+            </div>
+          )}
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="space-y-5">
             <div>
               <label htmlFor="content-title" className="block text-sm font-medium text-slate-700 mb-2">
-                Title *
+                Internal Title / Heading *
               </label>
               <input
                 id="content-title"
                 type="text"
                 required
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                placeholder="e.g. MargERP FMCG billing — Near-expiry alert image post"
+                placeholder="e.g. MargERP FMCG billing — Near-expiry alert post"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
               />
+              <p className="text-xs text-slate-500 mt-1">Shown in the content library and WhatsApp approval request.</p>
+            </div>
+
+            <div>
+              <label htmlFor="content-message" className="block text-sm font-medium text-slate-700 mb-2">
+                Post Message / Caption
+              </label>
+              <textarea
+                id="content-message"
+                rows={5}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                placeholder="Write the exact text that will be posted and shown to the owner on WhatsApp for approval..."
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+              />
+              <p className="text-xs text-slate-500 mt-1">
+                Required before sending for approval. What you write here is exactly what the owner approves.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="content-target-url" className="block text-sm font-medium text-slate-700 mb-2">
+                  Target URL / Link (optional)
+                </label>
+                <input
+                  id="content-target-url"
+                  type="url"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                  placeholder="https://riteshenterprises.in/..."
+                  value={targetUrl}
+                  onChange={(e) => setTargetUrl(e.target.value)}
+                />
+                <p className="text-xs text-slate-500 mt-1">Appended to the post text when approved.</p>
+              </div>
+              <div>
+                <label htmlFor="content-hashtags" className="block text-sm font-medium text-slate-700 mb-2">
+                  Hashtags (optional)
+                </label>
+                <input
+                  id="content-hashtags"
+                  type="text"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                  placeholder="#MargERP #FMCG #Billing"
+                  value={hashtags}
+                  onChange={(e) => setHashtags(e.target.value)}
+                />
+                <p className="text-xs text-slate-500 mt-1">Space or comma separated; # is added automatically.</p>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 p-4 bg-slate-50/50">
+              <p className="text-sm font-medium text-slate-700 mb-3">Image / Video (optional)</p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="content-media-file" className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-1">
+                    <ImageIcon className="w-3.5 h-3.5" /> Upload from device (max {MAX_UPLOAD_MB} MB)
+                  </label>
+                  <input
+                    id="content-media-file"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm"
+                    className="w-full text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                    onChange={(e) => onFileChange(e.target.files?.[0] || null)}
+                  />
+                  {mediaFile && (
+                    <p className="text-xs text-green-700 mt-1 flex items-center gap-1">
+                      <Film className="w-3.5 h-3.5" /> {mediaFile.name} ({Math.round(mediaFile.size / 1024)} KB)
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label htmlFor="content-media-url" className="block text-xs font-medium text-slate-600 mb-1">
+                    Or paste a direct image / video URL
+                  </label>
+                  <input
+                    id="content-media-url"
+                    type="url"
+                    disabled={!!mediaFile}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 text-sm disabled:bg-slate-100"
+                    placeholder="https://.../video.mp4"
+                    value={mediaUrl}
+                    onChange={(e) => setMediaUrl(e.target.value)}
+                  />
+                  <p className="text-xs text-slate-500 mt-1">Use a direct URL for large videos (above {MAX_UPLOAD_MB} MB).</p>
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -186,8 +411,8 @@ export default function CreateContentPage() {
 
             <div>
               <span className="block text-sm font-medium text-slate-700 mb-2">Target Platforms *</span>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                {PLATFORMS.map((p) => {
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                {SOCIAL_PLATFORMS.map((p) => {
                   const active = selectedPlatforms.includes(p.value);
                   return (
                     <button
@@ -210,7 +435,7 @@ export default function CreateContentPage() {
                 })}
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Where this content is intended to be published. Select at least one platform.
+                Publish targets. The same approval snapshot covers these platforms — changing them later requires a fresh approval.
               </p>
             </div>
 
@@ -226,6 +451,10 @@ export default function CreateContentPage() {
                   value={scheduledFor}
                   onChange={(e) => setScheduledFor(e.target.value)}
                 />
+                <p className="text-xs text-slate-500 mt-1">
+                  If set, the WhatsApp approval request is sent automatically before the scheduled time, and the post
+                  is published at due time only after the owner approves.
+                </p>
               </div>
               <div>
                 <label htmlFor="content-priority" className="block text-sm font-medium text-slate-700 mb-2">
@@ -245,19 +474,34 @@ export default function CreateContentPage() {
               </div>
             </div>
 
-            <div className="flex justify-end gap-3 pt-2">
+            <div className="flex flex-wrap justify-end gap-3 pt-2">
               <Link href="/content/items" className="px-5 py-2 border border-slate-300 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-50">
                 Cancel
               </Link>
               <button
-                type="submit"
-                disabled={loading}
-                className="px-6 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-md disabled:opacity-50 transition"
+                type="button"
+                onClick={() => handleSubmit('draft')}
+                disabled={loading !== null}
+                className="px-5 py-2 border border-slate-300 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition"
               >
-                {loading ? 'Creating...' : 'Create Content Item'}
+                {loading === 'draft' ? 'Saving...' : 'Save as Draft'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSubmit('approval')}
+                disabled={loading !== null}
+                className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md disabled:opacity-50 transition inline-flex items-center gap-2"
+              >
+                {loading === 'approval' ? (
+                  'Sending...'
+                ) : (
+                  <>
+                    <Send className="w-4 h-4" /> Save &amp; Send for WhatsApp Approval
+                  </>
+                )}
               </button>
             </div>
-          </form>
+          </div>
         </div>
       </div>
     </div>

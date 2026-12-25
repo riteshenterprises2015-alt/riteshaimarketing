@@ -1,0 +1,457 @@
+/**
+ * Content approval flow helpers shared by content, media, approvals, WhatsApp
+ * and cron routes.
+ *
+ * Safety rule: an owner approval is valid only for the exact content version,
+ * target URL, media URL and platforms that were shown to the owner. Any change
+ * to those invalidates the approval and requires a fresh request.
+ */
+import { db } from '../../lib/db';
+import { env } from '../../config';
+import { logger } from '../../lib/logger';
+import { getMediaPublicUrl } from '../media';
+import { whatsAppService, WhatsAppPreview } from '../whatsapp';
+import {
+  APPROVAL_TTL_MS,
+  PUBLISH_GRACE_MS,
+  computeApprovalAuthorizationExpiry,
+} from './expiry';
+
+export { APPROVAL_TTL_MS, PUBLISH_GRACE_MS, computeApprovalAuthorizationExpiry };
+
+export class ApprovalFlowError extends Error {
+  statusCode: number;
+  extra?: Record<string, any>;
+
+  constructor(statusCode: number, message: string, extra?: Record<string, any>) {
+    super(message);
+    this.name = 'ApprovalFlowError';
+    this.statusCode = statusCode;
+    this.extra = extra;
+  }
+}
+
+export interface ResolvedMedia {
+  mediaId: string;
+  url: string;
+  type: 'image' | 'video';
+  contentVersionId?: string | null;
+}
+
+export const SOCIAL_PLATFORMS = ['facebook', 'instagram', 'youtube', 'linkedin'] as const;
+export type SocialPlatformName = (typeof SOCIAL_PLATFORMS)[number];
+
+/** Normalize a JSON/list value of platforms to a unique lowercase string array. */
+export function normalizePlatforms(value: any): string[] {
+  if (!Array.isArray(value)) return [];
+  return Array.from(
+    new Set(
+      value
+        .map((v) => String(v || '').trim().toLowerCase())
+        .filter(Boolean)
+    )
+  ).sort();
+}
+
+/** Social platforms only (ads platforms are not published through OAuth accounts). */
+export function socialPlatformsOf(value: any): SocialPlatformName[] {
+  const set = new Set<string>(SOCIAL_PLATFORMS);
+  return normalizePlatforms(value).filter((p): p is SocialPlatformName => set.has(p));
+}
+
+function sameStringSet(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((v, i) => v === b[i]);
+}
+
+/** The exact message text shown to the owner on WhatsApp for a version. */
+export function computeCurrentCaption(
+  item: { title?: string | null },
+  version: { caption?: string | null; hook?: string | null; script?: string | null }
+): string {
+  return version.caption || version.hook || version.script || item.title || '';
+}
+
+/**
+ * Resolve the latest READY image/video attached to a content item to a public
+ * http(s) URL that WhatsApp/Meta can fetch. Uploaded files are served from
+ * /api/media/public/:id (bytes stored in Postgres), never local file paths.
+ */
+export async function resolveLatestMedia(
+  contentItemId: string,
+  contentVersionId?: string | null
+): Promise<ResolvedMedia | null> {
+  const candidates = await db.generatedMedia.findMany({
+    where: {
+      contentItemId,
+      status: 'READY',
+      mediaType: { in: ['IMAGE', 'VIDEO'] },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 10,
+  });
+  if (candidates.length === 0) return null;
+  const preferred = contentVersionId
+    ? candidates.find((m) => m.contentVersionId === contentVersionId)
+    : undefined;
+  const media = preferred || candidates[0];
+
+  let url = '';
+  try {
+    url = (await getMediaPublicUrl(media)).trim();
+  } catch (err: any) {
+    logger.warn({ mediaId: media.id, error: err?.message }, 'Could not resolve public media URL');
+    return null;
+  }
+  if (!/^https?:\/\//i.test(url)) return null;
+
+  return {
+    mediaId: media.id,
+    url,
+    type: media.mediaType === 'VIDEO' ? 'video' : 'image',
+    contentVersionId: media.contentVersionId,
+  };
+}
+
+export interface ApprovalSnapshotData {
+  previewCaption: string | null;
+  previewMediaUrl: string | null;
+  previewMediaType: string | null;
+  previewTargetUrl: string | null;
+  previewPlatforms: string[];
+}
+
+/**
+ * Snapshot exactly what the owner is being asked to approve. Stored on the
+ * Approval row so later edits cannot silently change what gets published.
+ */
+export async function buildApprovalSnapshot(
+  item: { id: string; title?: string | null; targetUrl?: string | null; targetPlatforms?: any },
+  version: {
+    id: string;
+    caption?: string | null;
+    hook?: string | null;
+    script?: string | null;
+    hashtags?: any;
+  }
+): Promise<ApprovalSnapshotData> {
+  const media = await resolveLatestMedia(item.id, version.id);
+  return {
+    previewCaption: computeCurrentCaption(item, version),
+    previewMediaUrl: media?.url ?? null,
+    previewMediaType: media?.type ?? null,
+    previewTargetUrl: item.targetUrl ?? null,
+    previewPlatforms: normalizePlatforms(item.targetPlatforms),
+  };
+}
+
+/**
+ * Create a WhatsApp approval request for the latest version of a content item.
+ * The Approval row snapshots caption/URL/media/platforms before send.
+ */
+export async function requestContentApproval(options: {
+  contentItemId: string;
+  whatsappTo?: string | null;
+  actorUserId?: string | null;
+}): Promise<{
+  approvalId: string;
+  expiresAt: Date;
+  sendResult: { messageSid: string | null; success: boolean; error?: string; mock?: boolean };
+  mock: boolean;
+  provider: string;
+  contentItemId: string;
+  contentVersionId: string;
+}> {
+  const item = await db.contentItem.findUnique({
+    where: { id: options.contentItemId },
+    include: {
+      versions: { orderBy: { versionNumber: 'desc' }, take: 1 },
+      approvals: { where: { decision: 'PENDING' }, orderBy: { createdAt: 'desc' } },
+    },
+  });
+  if (!item) throw new ApprovalFlowError(404, 'Content item not found');
+
+  const latestVersion = item.versions[0];
+  if (!latestVersion) {
+    throw new ApprovalFlowError(
+      400,
+      'No message/version exists for this content item yet. Add the message text first.'
+    );
+  }
+
+  const to = String(options.whatsappTo || env.OWNER_WHATSAPP_NUMBER || '').trim();
+  if (!to) {
+    throw new ApprovalFlowError(
+      400,
+      'No WhatsApp number to send the approval request to. Set OWNER_WHATSAPP_NUMBER or pass whatsapp_to.'
+    );
+  }
+
+  const now = new Date();
+  for (const pending of item.approvals) {
+    if (pending.contentVersionId === latestVersion.id && pending.expiresAt > now) {
+      throw new ApprovalFlowError(409, 'A pending approval already exists for this content item', {
+        approvalId: pending.id,
+        expiresAt: pending.expiresAt,
+      });
+    }
+    if (pending.expiresAt > now) {
+      // A newer version is being sent for approval; the old request is obsolete.
+      await db.approval.update({
+        where: { id: pending.id },
+        data: { decision: 'EXPIRED' },
+      });
+    }
+  }
+
+  const media = await resolveLatestMedia(item.id, latestVersion.id);
+  const preview: WhatsAppPreview = {
+    contentItemId: item.id,
+    contentVersionId: latestVersion.id,
+    title: item.title,
+    caption: computeCurrentCaption(item, latestVersion),
+    hashtags: Array.isArray(latestVersion.hashtags) ? latestVersion.hashtags.map(String) : [],
+    targetPlatforms: normalizePlatforms(item.targetPlatforms),
+    targetUrl: item.targetUrl || undefined,
+    mediaUrl: media?.url,
+    mediaType: media?.type,
+    whatsappTo: to,
+    scheduledFor: item.scheduledFor,
+  };
+
+  const result = await whatsAppService.sendForApproval(preview);
+
+  if (!result.sendResult.success) {
+    // The owner never received the request — never leave the item "pending".
+    await db.approval.update({
+      where: { id: result.approvalId },
+      data: { decision: 'EXPIRED' },
+    });
+    await db.auditLog.create({
+      data: {
+        userId: options.actorUserId || undefined,
+        action: 'whatsapp_approval_send_failed',
+        resourceType: 'approval',
+        resourceId: result.approvalId,
+        details: {
+          contentItemId: item.id,
+          contentVersionId: latestVersion.id,
+          error: result.sendResult.error || 'Unknown WhatsApp send error',
+        },
+      },
+    });
+    return {
+      approvalId: result.approvalId,
+      expiresAt: result.expiresAt,
+      sendResult: result.sendResult,
+      mock: result.sendResult.mock === true || whatsAppService.isMock(),
+      provider: whatsAppService.getProviderName(),
+      contentItemId: item.id,
+      contentVersionId: latestVersion.id,
+    };
+  }
+
+  // The item is now awaiting the owner's decision. Clear any previous approval.
+  await db.contentItem.update({
+    where: { id: item.id },
+    data: {
+      status: 'PENDING_APPROVAL',
+      approvedVersionId: null,
+      approvedAt: null,
+      approvedBy: null,
+      approvalExpiresAt: null,
+      rejectionReason: null,
+    },
+  });
+
+  return {
+    approvalId: result.approvalId,
+    expiresAt: result.expiresAt,
+    sendResult: result.sendResult,
+    mock: result.sendResult.mock === true || whatsAppService.isMock(),
+    provider: whatsAppService.getProviderName(),
+    contentItemId: item.id,
+    contentVersionId: latestVersion.id,
+  };
+}
+
+/**
+ * Invalidate any approval state because the content/media/URL/schedule changed.
+ * Pending requests are expired so they can never be approved later.
+ */
+export async function invalidateContentApproval(
+  contentItemId: string,
+  reason: string,
+  actorUserId?: string | null
+): Promise<{ invalidated: boolean; expiredPending: number }> {
+  const [expired, item] = await Promise.all([
+    db.approval.updateMany({
+      where: { contentItemId, decision: 'PENDING' },
+      data: { decision: 'EXPIRED' },
+    }),
+    db.contentItem.findUnique({ where: { id: contentItemId } }),
+  ]);
+  if (!item) return { invalidated: false, expiredPending: expired.count };
+
+  const hasApprovalState =
+    !!item.approvedVersionId ||
+    !!item.approvedAt ||
+    !!item.approvedBy ||
+    !!item.approvalExpiresAt ||
+    item.status === 'APPROVED' ||
+    item.status === 'PENDING_APPROVAL' ||
+    item.status === 'FAILED';
+  if (expired.count === 0 && !hasApprovalState) {
+    return { invalidated: false, expiredPending: 0 };
+  }
+
+  const resetStatus =
+    item.status === 'APPROVED' ||
+    item.status === 'PENDING_APPROVAL' ||
+    item.status === 'MODIFICATION_REQUESTED' ||
+    item.status === 'REJECTED' ||
+    item.status === 'FAILED';
+
+  await db.contentItem.update({
+    where: { id: contentItemId },
+    data: {
+      ...(resetStatus ? { status: 'DRAFT' as const } : {}),
+      approvedVersionId: null,
+      approvedAt: null,
+      approvedBy: null,
+      approvalExpiresAt: null,
+      rejectionReason: null,
+    },
+  });
+
+  await db.auditLog.create({
+    data: {
+      userId: actorUserId || undefined,
+      action: 'approval_invalidated',
+      resourceType: 'content_item',
+      resourceId: contentItemId,
+      details: { reason, expiredPending: expired.count },
+    },
+  });
+
+  return { invalidated: true, expiredPending: expired.count };
+}
+
+export interface PublishableItemShape {
+  id: string;
+  title: string;
+  status: string;
+  targetUrl?: string | null;
+  targetPlatforms?: any;
+  approvedVersionId?: string | null;
+  approvalExpiresAt?: Date | string | null;
+  scheduledFor?: Date | string | null;
+}
+
+export interface PublishableVersionShape {
+  id: string;
+  caption?: string | null;
+  hook?: string | null;
+  script?: string | null;
+  hashtags?: any;
+}
+
+export interface ApprovalValidationResult {
+  valid: boolean;
+  approvalId: string | null;
+  reason: string | null;
+  media: ResolvedMedia | null;
+}
+
+/**
+ * The single source of truth for "may this content version be published?".
+ * Used by the publishing service AND the scheduled-posts cron so both enforce:
+ * - item status APPROVED and approvedVersionId matches the version being published
+ * - a real APPROVED Approval row exists, not expired
+ * - the current caption, target URL, platforms and media match the snapshot the
+ *   owner actually saw on WhatsApp
+ */
+export async function validateApprovalForPublish(params: {
+  item: PublishableItemShape;
+  version: PublishableVersionShape;
+  platform?: string | null;
+  now?: Date;
+}): Promise<ApprovalValidationResult> {
+  const { item, version } = params;
+  const now = params.now ?? new Date();
+  const invalid = (reason: string, media: ResolvedMedia | null = null): ApprovalValidationResult => ({
+    valid: false,
+    approvalId: null,
+    reason,
+    media,
+  });
+
+  if (String(item.status).toUpperCase() !== 'APPROVED') {
+    return invalid(`Content not approved. Status: ${item.status}`);
+  }
+  if (!item.approvedVersionId || item.approvedVersionId !== version.id) {
+    return invalid(
+      'The approved version does not match the version to publish. Send a fresh WhatsApp approval request.'
+    );
+  }
+  if (!item.approvalExpiresAt || new Date(item.approvalExpiresAt).getTime() <= now.getTime()) {
+    return invalid('Approval has expired. Send a fresh WhatsApp approval request.');
+  }
+
+  const approval = await db.approval.findFirst({
+    where: {
+      contentItemId: item.id,
+      contentVersionId: version.id,
+      decision: 'APPROVED',
+    },
+    orderBy: [{ decidedAt: 'desc' }, { createdAt: 'desc' }],
+  });
+  if (!approval) {
+    return invalid('No owner-approved WhatsApp approval found for this content version.');
+  }
+  if (!approval.decidedAt) {
+    return invalid('Approval has no decision timestamp. Send a fresh WhatsApp approval request.');
+  }
+  if (new Date(approval.expiresAt).getTime() <= now.getTime()) {
+    return invalid('Owner approval has expired. Send a fresh WhatsApp approval request.');
+  }
+  if (approval.previewCaption === null || approval.previewCaption === undefined) {
+    return invalid(
+      'This approval has no preview snapshot. Send a fresh WhatsApp approval request so the owner can review the current content.'
+    );
+  }
+
+  const currentCaption = computeCurrentCaption(item, version);
+  if (String(approval.previewCaption) !== currentCaption) {
+    return invalid('Message/caption changed after owner approval. Send a fresh WhatsApp approval request.');
+  }
+
+  const approvalUrl = approval.previewTargetUrl || null;
+  const currentUrl = item.targetUrl || null;
+  if (approvalUrl !== currentUrl) {
+    return invalid('Target URL changed after owner approval. Send a fresh WhatsApp approval request.');
+  }
+
+  const currentPlatforms = normalizePlatforms(item.targetPlatforms);
+  const approvedPlatforms = normalizePlatforms(approval.previewPlatforms);
+  if (approvedPlatforms.length === 0 || !sameStringSet(approvedPlatforms, currentPlatforms)) {
+    return invalid('Target platforms changed after owner approval. Send a fresh WhatsApp approval request.');
+  }
+  if (params.platform) {
+    const platform = String(params.platform).toLowerCase();
+    if (!approvedPlatforms.includes(platform)) {
+      return invalid(`This content was not approved for ${platform}.`);
+    }
+  }
+
+  const media = await resolveLatestMedia(item.id, version.id);
+  const approvalMediaUrl = approval.previewMediaUrl || null;
+  const approvalMediaType = approval.previewMediaType || null;
+  if ((media?.url ?? null) !== approvalMediaUrl || (media?.type ?? null) !== approvalMediaType) {
+    return invalid(
+      'Image/video changed after owner approval. Send a fresh WhatsApp approval request.'
+    );
+  }
+
+  return { valid: true, approvalId: approval.id, reason: null, media };
+}

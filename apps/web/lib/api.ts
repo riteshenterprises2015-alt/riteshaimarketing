@@ -90,6 +90,41 @@ export async function apiJson<T = any>(
   return response.json();
 }
 
+/** Resolve a stored media URL (absolute, relative /api path) for previews. */
+export function resolveMediaUrl(url?: string | null): string {
+  if (!url) return '';
+  if (/^(https?:|blob:|data:)/i.test(url)) return url;
+  return resolveUrl(url);
+}
+
+/** Upload a multipart file (image/video) with the same auth handling as apiJson. */
+export async function apiUpload<T = any>(path: string, formData: FormData): Promise<T> {
+  const url = resolveUrl(path);
+  const headers: Record<string, string> = {};
+  if (typeof window !== 'undefined') {
+    const token = localStorage.getItem('access_token');
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const response = await fetch(url, { method: 'POST', body: formData, headers });
+
+  if (
+    response.status === 401 &&
+    typeof window !== 'undefined' &&
+    !window.location.pathname.startsWith('/login')
+  ) {
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('user');
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+  }
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({} as any));
+    throw new ApiError(errorBody.error || `Upload failed with status ${response.status}`, response.status);
+  }
+  return response.json();
+}
+
 export const api = {
   get: <T = any>(path: string, options?: RequestInit) =>
     apiJson<T>(path, { ...options, method: 'GET' }),

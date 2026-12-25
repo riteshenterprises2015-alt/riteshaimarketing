@@ -11,7 +11,7 @@ import {
   AlertCircle,
   Clock,
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, resolveMediaUrl } from '@/lib/api';
 import { isAdminOrOwner } from '@/lib/auth';
 
 const OWNER_WHATSAPP = process.env.NEXT_PUBLIC_OWNER_WHATSAPP || '+919604919747';
@@ -24,6 +24,11 @@ interface ApprovalItem {
   createdAt: string;
   decidedAt?: string | null;
   modificationNotes?: string | null;
+  previewCaption?: string | null;
+  previewMediaUrl?: string | null;
+  previewMediaType?: string | null;
+  previewTargetUrl?: string | null;
+  previewPlatforms?: string[] | null;
   contentItem: {
     id: string;
     title: string;
@@ -91,6 +96,7 @@ export default function ApprovalsPage() {
     try {
       await api.post('/api/approvals/decide', {
         content_item_id: contentItemId,
+        approval_id: approvalId,
         decision: action,
         modification_notes: notes || undefined,
       });
@@ -109,7 +115,11 @@ export default function ApprovalsPage() {
         )
       );
       const label = action === 'approved' ? 'Approved' : action === 'rejected' ? 'Rejected' : 'Modification requested';
-      setNotice(`${label} — content status updated.${action === 'approved' ? ' It can now be published from the Social page.' : ''}`);
+      setNotice(
+        action === 'approved'
+          ? `${label} — content status updated. Publish it from the Social page, or wait for the scheduled auto-publish (only if a schedule is set).`
+          : `${label} — content status updated.`
+      );
     } catch (err: any) {
       setError(err.message || `Failed to ${action}`);
     } finally {
@@ -173,9 +183,11 @@ export default function ApprovalsPage() {
           <div>
             <p className="text-sm font-semibold">How approvals work</p>
             <p className="text-xs mt-1 text-blue-800">
-              Send content to WhatsApp from a content item page. Pending requests appear here. Approve, reject, or
-              request a modification. Only <strong>approved</strong> content can be published. Requests expire after 48 hours.
-              Nothing is auto-published or auto-sent.
+              Send a composed post (message + URL + image/video preview) to WhatsApp from a content item page, or set a
+              schedule so the approval request is sent automatically before the scheduled time. Pending requests appear
+              here. Approve, reject, or request a modification. Only <strong>approved</strong> content with a valid,
+              unexpired approval is published — scheduled posts auto-publish at due time only after approval.
+              Rejected, expired, edited or unapproved content is never auto-published. Requests expire after 48 hours.
             </p>
           </div>
         </div>
@@ -225,10 +237,44 @@ export default function ApprovalsPage() {
                             {a.contentItem.businessSegment ? ` · ${a.contentItem.businessSegment}` : ''}
                           </div>
                         </td>
-                        <td className="px-4 py-4 text-slate-600 max-w-[280px]">
-                          <div className="line-clamp-2 text-xs">
-                            {a.contentVersion?.caption || a.contentVersion?.hook || a.contentVersion?.script || 'No caption'}
+                        <td className="px-4 py-4 text-slate-600 max-w-[320px]">
+                          <div className="line-clamp-3 text-xs whitespace-pre-wrap">
+                            {a.previewCaption || a.contentVersion?.caption || a.contentVersion?.hook || a.contentVersion?.script || 'No caption'}
                           </div>
+                          {a.previewTargetUrl && (
+                            <a
+                              href={a.previewTargetUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[11px] text-blue-600 hover:underline block truncate mt-1"
+                            >
+                              {a.previewTargetUrl}
+                            </a>
+                          )}
+                          {Array.isArray(a.previewPlatforms) && a.previewPlatforms.length > 0 && (
+                            <div className="text-[11px] text-slate-500 mt-1">
+                              Platforms: {a.previewPlatforms.join(', ')}
+                            </div>
+                          )}
+                          {a.previewMediaUrl && (
+                            <div className="mt-2">
+                              {a.previewMediaType === 'video' ? (
+                                <video
+                                  src={resolveMediaUrl(a.previewMediaUrl)}
+                                  controls
+                                  className="h-20 rounded border border-slate-200 bg-black"
+                                />
+                              ) : (
+                                <a href={resolveMediaUrl(a.previewMediaUrl)} target="_blank" rel="noopener noreferrer">
+                                  <img
+                                    src={resolveMediaUrl(a.previewMediaUrl)}
+                                    alt="Approval media"
+                                    className="h-20 w-auto rounded border border-slate-200 object-cover"
+                                  />
+                                </a>
+                              )}
+                            </div>
+                          )}
                           {a.contentVersion?.hashtags && a.contentVersion.hashtags.length > 0 && (
                             <div className="text-[11px] text-slate-400 mt-1 truncate">
                               {a.contentVersion.hashtags.slice(0, 4).join(' ')}

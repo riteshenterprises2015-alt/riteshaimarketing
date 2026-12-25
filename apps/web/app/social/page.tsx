@@ -52,6 +52,7 @@ interface ContentItem {
   title: string;
   status: string;
   format: string;
+  scheduledFor?: string | null;
 }
 
 interface PublishedItem {
@@ -87,7 +88,6 @@ export default function SocialPage() {
   const [publishContentId, setPublishContentId] = useState('');
   const [publishPlatform, setPublishPlatform] = useState<SocialPlatform>('facebook');
   const [publishAccountId, setPublishAccountId] = useState('');
-  const [publishScheduledFor, setPublishScheduledFor] = useState('');
   const [publishLoading, setPublishLoading] = useState(false);
 
   useEffect(() => {
@@ -268,20 +268,15 @@ export default function SocialPage() {
         platform: publishPlatform,
         social_account_id: publishAccountId,
       };
-      if (publishScheduledFor) payload.scheduled_for = new Date(publishScheduledFor).toISOString();
 
       const response = await api.post<any>('/api/social/publish', payload);
       if (response.success) {
         setNotice(
-          response.scheduledFor
-            ? 'Publishing scheduled. It will be processed at the scheduled time.'
+          response.externalUrl
+            ? `Published successfully — ${response.externalUrl}`
             : 'Published successfully.'
         );
-        if (response.externalUrl) {
-          setNotice(`Published successfully — ${response.externalUrl}`);
-        }
         setPublishContentId('');
-        setPublishScheduledFor('');
         await refreshPublished();
       } else {
         setError(response.error || 'Publish failed');
@@ -312,8 +307,10 @@ export default function SocialPage() {
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Social Media Publishing</h1>
             <p className="text-slate-600 mt-1 max-w-2xl">
-              Connect your own social accounts and publish approved content. Accounts are private to each
-              user — you only see and publish through accounts you connected yourself.
+              Connect your own social accounts and publish owner-approved content. Only content with a valid,
+              unexpired owner approval can be published. To schedule a post, open the content item, set its schedule
+              and send it for WhatsApp approval — approved scheduled posts are auto-published by the daily cron only
+              after approval. Accounts are private to each user.
             </p>
           </div>
           <Link href="/content/items" className="text-sm font-medium text-blue-600 hover:text-blue-800">
@@ -551,12 +548,13 @@ export default function SocialPage() {
                   {approvedContent.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.title} ({String(c.format || '').replace(/_/g, ' ')})
+                      {c.scheduledFor ? ` · scheduled ${new Date(c.scheduledFor).toLocaleString('en-IN')}` : ''}
                     </option>
                   ))}
                 </select>
                 {approvedContent.length === 0 && (
                   <p className="text-xs text-amber-700 mt-1">
-                    No approved content yet. Send content for approval on WhatsApp from a content item page and approve it first.
+                    No approved content yet. Compose a post, send it for WhatsApp approval and get owner approval first.
                   </p>
                 )}
               </div>
@@ -605,18 +603,17 @@ export default function SocialPage() {
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="publish-schedule" className="block text-sm font-medium text-slate-700 mb-2">
-                  Schedule (optional)
-                </label>
-                <input
-                  id="publish-schedule"
-                  type="datetime-local"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                  value={publishScheduledFor}
-                  onChange={(e) => setPublishScheduledFor(e.target.value)}
-                />
-                <p className="text-xs text-slate-500 mt-1">Leave empty to publish immediately.</p>
+              <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-xs text-blue-900 space-y-1">
+                <p className="font-semibold text-sm">Publishing safety gate</p>
+                <p>
+                  Publishing here happens immediately and only works when the content is APPROVED with a valid,
+                  unexpired owner approval matching the exact message, URL, media and platforms approved on WhatsApp.
+                </p>
+                <p>
+                  For scheduled/daily posting, open the content item, set <strong>Scheduled for</strong> and send it for
+                  WhatsApp approval. The scheduled-publish cron sends the approval request before the due time and posts
+                  only after the owner approves. Rejected, expired or edited content is never auto-published.
+                </p>
               </div>
 
               <div className="pt-2">
@@ -631,7 +628,7 @@ export default function SocialPage() {
                     </>
                   ) : (
                     <>
-                      <Send className="w-4 h-4" /> {publishScheduledFor ? 'Schedule Publish' : 'Publish Now'}
+                      <Send className="w-4 h-4" /> Publish Now (Approved Content)
                     </>
                   )}
                 </button>

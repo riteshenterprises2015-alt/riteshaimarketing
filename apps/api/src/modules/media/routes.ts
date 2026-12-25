@@ -1,12 +1,223 @@
 import { Router, Request, Response } from 'express';
+import { randomUUID } from 'crypto';
+import multer from 'multer';
 import { z } from 'zod';
 import { db } from '../../lib/db';
+import { env } from '../../config';
 import { authenticate, authorize, AuthenticatedRequest } from '../../middleware/auth';
 import { validateBody } from '../../middleware/validation';
 import { mediaService, MediaGenerationInput } from '../../services/media';
 import { mediaKey } from '../../services/storage';
+import { invalidateContentApproval } from '../../services/content-approval';
 
 const router = Router();
+
+// Allowed uploads: real image/video files only. Served back with the same
+// Content-Type + X-Content-Type-Options: nosniff, never as HTML/SVG.
+const ALLOWED_UPLOAD_TYPES: Record<string, { kind: 'IMAGE' | 'VIDEO'; ext: string }> = {
+  'image/jpeg': { kind: 'IMAGE', ext: 'jpg' },
+  'image/jpg': { kind: 'IMAGE', ext: 'jpg' },
+  'image/png': { kind: 'IMAGE', ext: 'png' },
+  'image/webp': { kind: 'IMAGE', ext: 'webp' },
+  'image/gif': { kind: 'IMAGE', ext: 'gif' },
+  'video/mp4': { kind: 'VIDEO', ext: 'mp4' },
+  'video/quicktime': { kind: 'VIDEO', ext: 'mov' },
+  'video/webm': { kind: 'VIDEO', ext: 'webm' },
+};
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: Math.max(1, env.UPLOAD_MAX_MB) * 1024 * 1024, files: 1 },
+});
+
+const UploadFieldsSchema = z.object({
+  content_item_id: z.string().uuid(),
+  content_version_id: z.string().uuid().optional(),
+});
+
+/**
+ * GET /api/media/public/:id
+ * Public (no auth) byte stream for uploaded image/video files. Meta servers
+ * fetch this URL when publishing to Facebook/Instagram. Random UUID = unguessable.
+ */
+router.get('/public/:id', async (req: Request, res: Response) => {
+  const id = String(req.params.id || '');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    return res.status(404).json({ error: 'Media not found' });
+  }
+
+  const media = await db.generatedMedia.findUnique({
+    where: { id },
+    include: { blob: true },
+  });
+  if (!media || !media.blob) {
+    return res.status(404).json({ error: 'Media not found' });
+  }
+
+  const data = Buffer.from(media.blob.data);
+  const total = data.length;
+  const mime = media.mimeType || 'application/octet-stream';
+  const filename = (media.originalName || `${media.mediaType.toLowerCase()}.${mime.split('/')[1] || 'bin'}`)
+    .replace(/[\r\n"\\]/g, '_');
+
+  res.setHeader('Content-Type', mime);
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Cache-Control', 'public, max-age=3600, immutable');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+
+  const rangeHeader = req.headers.range;
+  if (rangeHeader) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader));
+    if (match) {
+      let start = match[1] ? Number(match[1]) : NaN;
+      let end = match[2] ? Number(match[2]) : NaN;
+      if (Number.isNaN(start) && !Number.isNaN(end)) {
+        start = Math.max(0, total - end);
+        end = total - 1;
+      } else if (Number.isNaN(end)) {
+        end = total - 1;
+      }
+      if (
+        Number.isInteger(start) &&
+        Number.isInteger(end) &&
+        start >= 0 &&
+        start <= end &&
+        start < total
+      ) {
+        end = Math.min(end, total - 1);
+        const chunk = data.subarray(start, end + 1);
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+        res.setHeader('Content-Length', chunk.length);
+        return res.end(chunk);
+      }
+      res.status(416);
+      res.setHeader('Content-Range', `bytes */${total}`);
+      return res.end();
+    }
+  }
+
+  res.setHeader('Content-Length', total);
+  return res.end(data);
+});
+
+/**
+ * POST /api/media/upload
+ * Upload an image/video (multipart/form-data, field "file") and attach it to a
+ * content item. Stored in Postgres (MediaBlob) and served via /api/media/public/:id.
+ */
+router.post(
+  '/upload',
+  authenticate,
+  authorize('owner', 'admin', 'marketer'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const uploadState: { error: string | null } = { error: null };
+    await new Promise<void>((resolve) => {
+      upload.single('file')(req as any, res as any, (err: any) => {
+        if (err) {
+          if (err.code === 'LIMIT_FILE_SIZE') {
+            uploadState.error = `File is too large. Maximum upload size is ${env.UPLOAD_MAX_MB} MB.`;
+          } else {
+            uploadState.error = err.message || 'Upload failed';
+          }
+        }
+        resolve();
+      });
+    });
+
+    if (uploadState.error) {
+      const message = uploadState.error;
+      const status = message.startsWith('File is too large') ? 413 : 400;
+      return res.status(status).json({ error: message, maxMb: env.UPLOAD_MAX_MB });
+    }
+
+    const fields = UploadFieldsSchema.safeParse(req.body || {});
+    if (!fields.success) {
+      return res.status(400).json({
+        error: 'content_item_id (uuid) is required',
+        details: fields.error.flatten().fieldErrors,
+      });
+    }
+
+    const file = (req as any).file as Express.Multer.File | undefined;
+    if (!file) {
+      return res.status(400).json({ error: 'No file uploaded. Send multipart/form-data with field "file".' });
+    }
+
+    const typeInfo = ALLOWED_UPLOAD_TYPES[file.mimetype];
+    if (!typeInfo) {
+      return res.status(415).json({
+        error: `Unsupported file type (${file.mimetype}). Allowed: JPG, PNG, WebP, GIF, MP4, MOV, WebM.`,
+      });
+    }
+
+    const item = await db.contentItem.findUnique({ where: { id: fields.data.content_item_id } });
+    if (!item) return res.status(404).json({ error: 'Content item not found' });
+
+    let versionId = fields.data.content_version_id;
+    if (versionId) {
+      const version = await db.contentVersion.findFirst({
+        where: { id: versionId, contentItemId: item.id },
+        select: { id: true },
+      });
+      if (!version) return res.status(400).json({ error: 'Content version does not belong to this content item' });
+    } else {
+      const latest = await db.contentVersion.findFirst({
+        where: { contentItemId: item.id },
+        orderBy: { versionNumber: 'desc' },
+        select: { id: true },
+      });
+      versionId = latest?.id;
+    }
+
+    const mediaId = randomUUID();
+    const apiBase = (env.API_URL || '').replace(/\/$/, '');
+    const media = await db.generatedMedia.create({
+      data: {
+        id: mediaId,
+        contentItemId: item.id,
+        contentVersionId: versionId,
+        mediaType: typeInfo.kind,
+        provider: 'upload',
+        fileUrl: `${apiBase}/api/media/public/${mediaId}`,
+        filePath: `db:${mediaId}`,
+        fileSize: file.size,
+        mimeType: file.mimetype,
+        status: 'READY',
+        isUploaded: true,
+        originalName: file.originalname || `upload.${typeInfo.ext}`,
+        readyAt: new Date(),
+        blob: { create: { data: file.buffer } },
+      },
+    });
+
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'media_upload',
+        resourceType: 'generated_media',
+        resourceId: media.id,
+        details: {
+          contentItemId: item.id,
+          mediaType: typeInfo.kind,
+          mimeType: file.mimetype,
+          size: file.size,
+          originalName: file.originalname,
+        },
+      },
+    });
+
+    // New media changes what would be published → any earlier approval is stale.
+    await invalidateContentApproval(item.id, 'media uploaded', req.user!.id);
+
+    res.status(201).json({
+      media,
+      url: media.fileUrl,
+      message: `${typeInfo.kind === 'IMAGE' ? 'Image' : 'Video'} uploaded and attached. Send the content for WhatsApp approval again before publishing.`,
+    });
+  }
+);
 
 const MediaGenerateSchema = z.object({
   content_item_id: z.string().uuid(),
@@ -104,6 +315,10 @@ router.post(
         },
       },
     });
+
+    if (result.status === 'ready') {
+      await invalidateContentApproval(content_item_id, 'new media generated', req.user!.id);
+    }
 
     const statusCode = result.status === 'failed' ? 422 : 200;
     res.status(statusCode).json({
@@ -229,6 +444,14 @@ router.delete(
     }
 
     await db.generatedMedia.delete({ where: { id: req.params.id } });
+
+    if (media.contentItemId) {
+      await invalidateContentApproval(
+        media.contentItemId,
+        'media deleted',
+        (req as AuthenticatedRequest).user!.id
+      );
+    }
 
     await db.auditLog.create({
       data: {

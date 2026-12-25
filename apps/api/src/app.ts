@@ -20,6 +20,7 @@ import socialPublishingRoutes from './modules/social-publishing';
 import settingsRoutes from './modules/settings';
 import publishControlRoutes from './modules/social-publishing/publish-control';
 import leadsRoutes from './modules/leads/routes';
+import cronRoutes from './modules/cron/routes';
 
 const app = express();
 
@@ -44,8 +45,18 @@ app.use(
   })
 );
 
-// Body parsing
-app.use(express.json({ limit: '10mb' }));
+// Body parsing. Capture the raw JSON body for WhatsApp webhook requests so
+// Meta's X-Hub-Signature-256 can be verified against the exact bytes.
+app.use(
+  express.json({
+    limit: '10mb',
+    verify: (req: any, _res, buf) => {
+      if (String(req.originalUrl || '').startsWith('/api/whatsapp/webhook')) {
+        req.rawBody = buf;
+      }
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
 
@@ -133,6 +144,7 @@ app.use('/api', socialPublishingRoutes);
 app.use('/api', settingsRoutes);
 app.use('/api', publishControlRoutes);
 app.use('/api', leadsRoutes);
+app.use('/api/cron', cronRoutes);
 
 // Root endpoint
 app.get('/', (_req, res) => {
@@ -158,10 +170,14 @@ app.get('/', (_req, res) => {
       'GET /api/content/items/:id',
       'PATCH /api/content/items/:id',
       'POST /api/content/items/:id/versions',
+      'POST /api/content/items/:id/schedule',
+      'POST /api/content/schedule',
       'GET /api/content/dashboard-stats',
       'GET /api/content/recent',
       'GET /api/media/library',
       'POST /api/media/generate',
+      'POST /api/media/upload',
+      'GET /api/media/public/:id',
       'GET /api/media/:id',
       'POST /api/media/:id/regenerate',
       'DELETE /api/media/:id',
@@ -217,6 +233,7 @@ app.get('/', (_req, res) => {
       'POST /api/leads/:leadId/activities',
       'POST /api/leads/:leadId/suggest-response',
       'POST /api/leads/:leadId/activities/:activityId/approve-send',
+      'GET|POST /api/cron/scheduled-posts',
     ],
   });
 });
