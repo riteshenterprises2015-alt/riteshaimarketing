@@ -64,6 +64,11 @@ router.get('/public/:id', async (req: Request, res: Response) => {
   res.setHeader('Accept-Ranges', 'bytes');
   res.setHeader('Cache-Control', 'public, max-age=3600, immutable');
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  // Helmet sets Cross-Origin-Resource-Policy: same-origin globally, which makes
+  // browsers block uploaded images/videos shown on the separate web origin.
+  // This endpoint is intentionally embeddable (random UUID URL = unguessable),
+  // so allow the web dashboard and Meta's servers to load the bytes.
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
 
   const rangeHeader = req.headers.range;
