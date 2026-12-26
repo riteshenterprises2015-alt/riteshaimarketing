@@ -369,7 +369,7 @@ router.patch(
 
     // For already-live content, any publish-affecting setting change creates a
     // fresh DRAFT revision first so the live post history stays intact.
-    let revision: { versionId: string | null } | null = null;
+    let revision: Awaited<ReturnType<typeof ensureDraftRevisionForEdit>> | null = null;
     if ((approvalAffecting || resetToDraft) && isLiveLike) {
       revision = await ensureDraftRevisionForEdit(
         existing.id,
@@ -420,7 +420,7 @@ router.patch(
       : [];
     res.json({
       item: item ? { ...item, previewAccounts } : item,
-      createdRevision: !!revision,
+      createdRevision: !!revision?.createdRevision,
       revisionVersionNumber:
         item?.versions?.length ? Math.max(...item.versions.map((v) => v.versionNumber)) : null,
     });

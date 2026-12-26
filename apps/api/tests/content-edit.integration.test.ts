@@ -906,6 +906,22 @@ describe.skipIf(!dbOk)('Content edit, live revision, media remove, previews & sc
     expect(attached!.provider).toBe('external');
     expect(attached!.fileUrl).toBe('https://cdn.example.com/patch-live-video.mp4');
 
+    // Draft item attaching external media by URL does NOT claim a revision was created
+    const draftForMedia = await createItem(owner.id, { caption: 'Draft media url' });
+    const draftMedia = await httpJson(`/api/content/items/${draftForMedia.item.id}`, {
+      method: 'PATCH',
+      token,
+      body: { media_url: 'https://cdn.example.com/draft-external.mp4', media_type: 'video' },
+    });
+    expect(draftMedia.status).toBe(200);
+    expect(draftMedia.body.createdRevision).toBe(false);
+    expect(draftMedia.body.item.status).toBe('DRAFT');
+    const draftAttached = await db.generatedMedia.findFirst({
+      where: { contentItemId: draftForMedia.item.id },
+    });
+    expect(draftAttached?.fileUrl).toBe('https://cdn.example.com/draft-external.mp4');
+    expect(await db.contentVersion.count({ where: { contentItemId: draftForMedia.item.id } })).toBe(1);
+
     // Unchanged URL and metadata-only changes do not create a revision
     const stableLive = await makeLive({ targetUrl: 'https://riteshenterprises.in/stable' });
     const sameUrl = await httpJson(`/api/content/items/${stableLive.item.id}`, {
