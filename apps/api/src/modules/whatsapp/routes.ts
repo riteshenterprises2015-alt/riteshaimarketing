@@ -225,6 +225,53 @@ export function extractWebhookMessage(payload: any): ParsedWebhookMessage | { ki
   return null;
 }
 
+export type MetaDeliveryStatusUpdate = {
+  messageId: string | null;
+  status: string;
+  recipientId: string | null;
+  timestamp: string | null;
+  errors: Array<{ code?: number; title?: string; message?: string; error_data?: unknown; href?: string }>;
+};
+
+/**
+ * Extract delivery status callbacks (sent / delivered / read / failed) from a
+ * Meta WhatsApp Cloud API webhook payload. Meta sends these asynchronously
+ * after accepting a message, so they are the only way to learn that a message
+ * was NOT delivered and why (e.g. re-engagement window closed, recipient not
+ * allowed, etc.).
+ */
+export function extractMetaStatusUpdates(payload: any): MetaDeliveryStatusUpdate[] {
+  const updates: MetaDeliveryStatusUpdate[] = [];
+  if (!Array.isArray(payload?.entry)) return updates;
+  for (const entry of payload.entry) {
+    const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+    for (const change of changes) {
+      const value = change?.value;
+      if (!Array.isArray(value?.statuses)) continue;
+      for (const s of value.statuses) {
+        const epoch = Number(s?.timestamp);
+        updates.push({
+          messageId: s?.id ? String(s.id) : null,
+          status: String(s?.status || 'unknown'),
+          recipientId: s?.recipient_id ? String(s.recipient_id) : null,
+          timestamp:
+            Number.isFinite(epoch) && epoch > 0 ? new Date(epoch * 1000).toISOString() : null,
+          errors: Array.isArray(s?.errors)
+            ? s.errors.map((e: any) => ({
+                code: typeof e?.code === 'number' ? e.code : undefined,
+                title: e?.title ? String(e.title) : undefined,
+                message: e?.message ? String(e.message) : undefined,
+                error_data: e?.error_data,
+                href: e?.href ? String(e.href) : undefined,
+              }))
+            : [],
+        });
+      }
+    }
+  }
+  return updates;
+}
+
 /**
  * Verify webhook authenticity.
  * - When MOCK mode / generic webhooks are active, WHATSAPP_WEBHOOK_SECRET must
@@ -348,6 +395,63 @@ router.post('/webhook', async (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Invalid webhook payload' });
   }
   if (extracted.kind === 'ignored') {
+    const statusUpdates = extractMetaStatusUpdates(req.body);
+    if (statusUpdates.length > 0) {
+      for (const update of statusUpdates) {
+        logger.info(
+          {
+            provider: 'meta-whatsapp-business',
+            messageId: update.messageId,
+            status: update.status,
+            recipientId: update.recipientId,
+            timestamp: update.timestamp,
+            errors: update.errors,
+          },
+          update.errors.length > 0
+            ? 'WhatsApp delivery status: FAILED'
+            : `WhatsApp delivery status: ${update.status}`
+        );
+        // Failed deliveries are surfaced in the audit trail so they can be
+        // traced back to the approval request that triggered the message.
+        if (update.status === 'failed' && update.messageId) {
+          try {
+            const approval = await db.approval.findFirst({
+              where: { whatsappMessageSid: update.messageId },
+              select: { id: true, contentItemId: true },
+            });
+            if (approval) {
+              await db.auditLog.create({
+                data: {
+                  action: 'whatsapp_delivery_failed',
+                  resourceType: 'approval',
+                  resourceId: approval.id,
+                  details: {
+                    messageId: update.messageId,
+                    recipientId: update.recipientId,
+                    errors: update.errors as any,
+                    provider: 'meta-whatsapp-business',
+                  },
+                },
+              });
+            }
+          } catch (auditErr: any) {
+            logger.warn({ error: auditErr?.message }, 'Failed to audit WhatsApp delivery failure');
+          }
+        }
+      }
+      try {
+        await db.webhookEvent.create({
+          data: {
+            source: 'whatsapp',
+            eventType: 'status_update',
+            payload: { statuses: statusUpdates } as any,
+            processed: true,
+          },
+        });
+      } catch (persistErr: any) {
+        logger.warn({ error: persistErr?.message }, 'Failed to persist WhatsApp status webhook');
+      }
+    }
     return res.status(200).send('OK');
   }
 

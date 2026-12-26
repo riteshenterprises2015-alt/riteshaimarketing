@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { whatsAppService, normalizePhoneNumber, toTwilioAddress, toMetaAddress } from '../src/services/whatsapp';
+import { extractWebhookMessage, extractMetaStatusUpdates } from '../src/modules/whatsapp/routes';
 import { PrismaClient } from '@prisma/client';
 
 let db: PrismaClient | null = null;
@@ -102,5 +103,64 @@ describe('WhatsApp Service (no DB)', () => {
 
   it('isConfigured returns boolean', async () => {
     expect(typeof (await whatsAppService.isConfigured())).toBe('boolean');
+  });
+});
+
+describe('Meta WhatsApp status webhooks', () => {
+  const failedDeliveryPayload = {
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        id: '1491684799072892',
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              messaging_product: 'whatsapp',
+              metadata: { phone_number_id: '1477892298749016' },
+              statuses: [
+                {
+                  id: 'wamid.TEST',
+                  status: 'failed',
+                  timestamp: '1798290249',
+                  recipient_id: '919604919747',
+                  errors: [
+                    {
+                      code: 131047,
+                      title: 'Re-engagement message',
+                      message: 'More than 24 hours have passed since the recipient last replied',
+                      href: 'https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes/',
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  it('still classifies status-only payloads as ignored inbound messages', () => {
+    expect(extractWebhookMessage(failedDeliveryPayload)).toEqual({ kind: 'ignored' });
+  });
+
+  it('extracts failed delivery statuses with error details', () => {
+    const updates = extractMetaStatusUpdates(failedDeliveryPayload);
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toEqual({
+      messageId: 'wamid.TEST',
+      status: 'failed',
+      recipientId: '919604919747',
+      timestamp: '2026-12-26T13:04:09.000Z',
+      errors: [expect.objectContaining({ code: 131047, title: 'Re-engagement message' })],
+    });
+  });
+
+  it('returns no status updates for an inbound message payload', () => {
+    const payload = {
+      entry: [{ changes: [{ value: { messages: [{ id: 'wamid.IN', from: '919604919747', timestamp: '1798290249', text: { body: 'APPROVE' } }] } }] }],
+    };
+    expect(extractMetaStatusUpdates(payload)).toEqual([]);
   });
 });

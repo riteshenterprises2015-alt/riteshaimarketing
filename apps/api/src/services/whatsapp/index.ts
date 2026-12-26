@@ -274,6 +274,10 @@ async function sendMetaPreview(
 
     const data = (await resp.json()) as { messages?: Array<{ id?: string }>; contacts?: Array<{ wa_id?: string }>; errors?: any };
     const messageSid = data.messages?.[0]?.id || null;
+    logger.info(
+      { to, messageSid, phoneNumberId, acceptedContacts: data.contacts?.map((c) => c.wa_id) || [] },
+      'Meta WhatsApp message accepted; delivery status arrives asynchronously via webhook'
+    );
 
     // 2) Optional native image/video message (kept separate because WhatsApp media messages don't take a body).
     if (preview.mediaUrl && /^https?:\/\//i.test(preview.mediaUrl)) {
@@ -370,7 +374,12 @@ async function sendTextWithConfig(
         return { messageSid: null, success: false, error: `Meta WhatsApp error: ${resp.status} ${text.slice(0, 500)}` };
       }
       const data = (await resp.json()) as { messages?: Array<{ id?: string }> };
-      return { messageSid: data.messages?.[0]?.id || null, success: true };
+      const messageSid = data.messages?.[0]?.id || null;
+      logger.info(
+        { to, messageSid, phoneNumberId: cfg.metaPhoneNumberId },
+        'Meta WhatsApp text message accepted; delivery status arrives asynchronously via webhook'
+      );
+      return { messageSid, success: true };
     } catch (err: any) {
       return { messageSid: null, success: false, error: err.message };
     }
