@@ -95,6 +95,7 @@ export default function SocialPage() {
     const connected = params.get('connected');
     const oauthError = params.get('error');
     const errorDetail = params.get('detail');
+    const errorPlatform = (params.get('platform') || '').toLowerCase();
     if (connected) {
       const label = PLATFORM_LABELS[connected as SocialPlatform]?.label || connected;
       const ig = params.get('instagram');
@@ -105,19 +106,29 @@ export default function SocialPage() {
       if (connected === 'facebook' && ig === 'true') setPublishPlatform('instagram');
     }
     if (oauthError) {
+      const setupHints: Record<string, string> = {
+        youtube:
+          'Open Settings → Google OAuth setup → Check Google setup, fix the red items (the exact redirect URI must be listed under Google Cloud Console → APIs & Services → Credentials → your "Web application" OAuth client → Authorized redirect URIs, and YouTube Data API v3 must be enabled), then click Connect YouTube again.',
+        linkedin:
+          'Open Settings → LinkedIn OAuth setup → Check LinkedIn setup, fix the red items (the Authorized redirect URL must match exactly in the LinkedIn app Auth tab, and the app needs the "Share on LinkedIn" + "Sign In with LinkedIn using OpenID Connect" products), then click Connect LinkedIn again.',
+        facebook:
+          'Open Settings → Meta app setup → Check Meta setup, fix the red items, then click Connect Facebook again.',
+        instagram:
+          'Open Settings → Meta app setup → Check Meta setup, fix the red items, then click Connect Instagram again.',
+      };
+      const platformLabel = PLATFORM_LABELS[errorPlatform as SocialPlatform]?.label || 'Social';
+      const hint =
+        setupHints[errorPlatform] ||
+        'Open Settings → the platform setup card → Check setup, fix the red items, then try Connect again.';
       if (oauthError === 'oauth_access_denied') {
         setError(
-          'Facebook login was cancelled or the required permissions were not granted. Click Connect again and approve all requested permissions.' +
+          `${platformLabel} login was cancelled or the required permissions were not granted. Click Connect again and approve all requested permissions.` +
             (errorDetail ? ` (${errorDetail})` : '')
         );
       } else if (errorDetail) {
-        setError(
-          `Social connection failed (${oauthError}): ${errorDetail}. For Facebook/Instagram open Settings → Meta App Setup → Check Meta setup, fix the red items, then try Connect again.`
-        );
+        setError(`${platformLabel} connection failed (${oauthError}): ${errorDetail}. ${hint}`);
       } else {
-        setError(
-          `Social connection failed (${oauthError}). Check the platform app credentials / redirect URIs (Facebook & Instagram: Settings → Meta app setup) and try again.`
-        );
+        setError(`${platformLabel} connection failed (${oauthError}). ${hint}`);
       }
     }
     // Clear the query string so refresh doesn't repeat the notice.

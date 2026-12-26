@@ -73,6 +73,8 @@ export interface CronRunSummary {
 }
 
 let isRunning = false;
+/** Postgres advisory lock key serializing runs across serverless instances. */
+const PUBLISH_RUN_LOCK_KEY = 728391042;
 
 export async function runScheduledPublishing(options: CronRunOptions = {}): Promise<CronRunSummary> {
   if (isRunning) {
@@ -80,7 +82,23 @@ export async function runScheduledPublishing(options: CronRunOptions = {}): Prom
   }
   isRunning = true;
   try {
-    return await runInternal(options);
+    // Cross-instance mutex (safe through connection poolers): a concurrent run
+    // waits here, then re-checks already-published rows and skips them, so the
+    // same due post can never be published twice by overlapping triggers.
+    return await db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 AS ok FROM (SELECT pg_advisory_xact_lock(${PUBLISH_RUN_LOCK_KEY}::bigint)) AS _lock`;
+        return runInternal(options);
+      },
+      { timeout: 110_000, maxWait: 10_000 }
+    );
+  } catch (err: any) {
+    if (err instanceof ApprovalFlowError) throw err;
+    const message = String(err?.message || '');
+    if (err?.code === 'P2028' || /timeout|timed out|Transaction already closed/i.test(message)) {
+      throw new ApprovalFlowError(409, 'Scheduled publishing run is already in progress');
+    }
+    throw err;
   } finally {
     isRunning = false;
   }

@@ -333,18 +333,21 @@ export default function CreateContentPage() {
                 </div>
                 <div>
                   <label htmlFor="content-media-url" className="block text-xs font-medium text-slate-600 mb-1">
-                    Or paste a direct image / video URL
+                    Or paste an image / video URL (YouTube / Vimeo links supported)
                   </label>
                   <input
                     id="content-media-url"
                     type="url"
                     disabled={!!mediaFile}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 text-sm disabled:bg-slate-100"
-                    placeholder="https://.../video.mp4"
+                    placeholder="https://.../video.mp4 or https://youtube.com/shorts/..."
                     value={mediaUrl}
                     onChange={(e) => setMediaUrl(e.target.value)}
                   />
-                  <p className="text-xs text-slate-500 mt-1">Use a direct URL for large videos (above {MAX_UPLOAD_MB} MB).</p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Use a direct URL for large videos (above {MAX_UPLOAD_MB} MB). YouTube Shorts / watch / youtu.be and
+                    Vimeo links also work and play inline in the preview.
+                  </p>
                 </div>
               </div>
             </div>

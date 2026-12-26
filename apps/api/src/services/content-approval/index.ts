@@ -7,6 +7,7 @@
  * to those invalidates the approval and requires a fresh request.
  */
 import { db } from '../../lib/db';
+import { isKnownVideoPageUrl } from '../../lib/video-url';
 import { env } from '../../config';
 import { logger } from '../../lib/logger';
 import { getMediaPublicUrl } from '../media';
@@ -108,7 +109,8 @@ export async function resolveLatestMedia(
   return {
     mediaId: media.id,
     url,
-    type: media.mediaType === 'VIDEO' ? 'video' : 'image',
+    type:
+      media.mediaType === 'VIDEO' || isKnownVideoPageUrl(url) ? 'video' : 'image',
     contentVersionId: media.contentVersionId,
   };
 }

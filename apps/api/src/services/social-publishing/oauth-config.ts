@@ -410,13 +410,102 @@ export interface GoogleSetupVerifyResult {
   checks: GoogleSetupCheck[];
 }
 
+interface GoogleAuthError {
+  code: string;
+  description: string;
+}
+
+const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
+const GOOGLE_YOUTUBE_SCOPES =
+  'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly';
+const GOOGLE_ADS_SCOPES = 'https://www.googleapis.com/auth/adwords';
+const GOOGLE_BROWSER_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+
+/**
+ * Decode Google's OAuth error redirect. When the authorization endpoint rejects
+ * a request (e.g. redirect_uri_mismatch) it redirects to
+ * accounts.google.com/signin/oauth/error?authError=<base64url protobuf>; the
+ * payload contains the error code + a human message, not always the plain
+ * `error` query parameter. Falls back to the standard OAuth error params.
+ */
+export function decodeGoogleAuthError(location: string): GoogleAuthError | null {
+  try {
+    const url = new URL(location);
+    const raw = url.searchParams.get('authError');
+    if (raw) {
+      const decoded = Buffer.from(raw, 'base64url').toString('utf8');
+      const printable = decoded.replace(/[^\x20-\x7E\n]+/g, '\n');
+      const codeMatch = decoded.match(
+        /\b(redirect_uri_mismatch|invalid_client|deleted_client|invalid_scope|access_denied|admin_policy_enforced|org_internal|disallowed_useragent|invalid_request|interaction_required|login_required|consent_required)\b/
+      );
+      const sentences = printable
+        .split(/\n+/)
+        .map((s) => s.trim())
+        .filter((s) => /[a-z]{3,}\s+[a-z]{2,}/i.test(s) && !/^https?:\/\//i.test(s) && !/^www\./i.test(s));
+      const description = (sentences.sort((a, b) => b.length - a.length)[0] || '').slice(0, 300);
+      if (codeMatch) return { code: codeMatch[1], description };
+      return { code: 'unknown_error', description: description || printable.replace(/\s+/g, ' ').trim().slice(0, 240) };
+    }
+    const err = url.searchParams.get('error');
+    if (err) {
+      return {
+        code: err,
+        description: (url.searchParams.get('error_description') || '').replace(/\s+/g, ' ').trim().slice(0, 300),
+      };
+    }
+  } catch {
+    /* not a URL */
+  }
+  return null;
+}
+
+/** Confirm the Client Secret through the token endpoint (dummy code only). */
+async function checkGoogleClientSecret(
+  clientId: string,
+  clientSecret: string,
+  redirectUri: string
+): Promise<{ ok: boolean; code?: string; description?: string; networkError?: string }> {
+  try {
+    const resp = await fetch(GOOGLE_TOKEN_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: 'riteshe-setup-check-invalid-code',
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: redirectUri,
+        grant_type: 'authorization_code',
+      }),
+    });
+    const data = (await resp.json().catch(() => null)) as {
+      error?: string;
+      error_description?: string;
+    } | null;
+    const code = String(data?.error || '');
+    const description = String(data?.error_description || '');
+    // Only an explicit credential rejection is treated as a failure; any
+    // complaint about the dummy authorization code means the secret was accepted.
+    if (!resp.ok && (code === 'invalid_client' || code === 'deleted_client' || code === 'unauthorized_client')) {
+      return { ok: false, code, description };
+    }
+    return { ok: true, code: code || undefined, description: description || undefined };
+  } catch (err: any) {
+    return { ok: false, networkError: err?.message || 'network error' };
+  }
+}
+
 /**
  * Live diagnostic for the saved Google OAuth client (owner-only "Check Google
- * setup" button). Sends a dummy authorization-code exchange to Google's token
- * endpoint for each redirect URI we use:
- *  - `invalid_grant`  => client id/secret AND redirect URI are accepted (only the dummy code is rejected).
- *  - `redirect_uri_mismatch` => that exact URI is missing from Authorized redirect URIs.
- *  - `invalid_client` => Client ID / Client Secret are wrong.
+ * setup" button). The token endpoint accepts any redirect URI (it only checks
+ * the dummy code), so this asks Google's real AUTHORIZATION endpoint with the
+ * same parameters the Connect button uses. Google answers with an error
+ * redirect (authError payload) when the redirect URI is not whitelisted, the
+ * client is wrong/deleted, or the OAuth client is not a "Web application"
+ * client — exactly what the owner hits in the browser. If the redirect URI is
+ * accepted, the Client Secret is additionally confirmed through the token
+ * endpoint with a dummy code.
  * Never returns or logs the Client Secret.
  */
 export async function verifyGoogleSetup(): Promise<GoogleSetupVerifyResult> {
@@ -439,71 +528,151 @@ export async function verifyGoogleSetup(): Promise<GoogleSetupVerifyResult> {
   }
 
   const redirectUris = getGoogleRedirectUris();
-  const targets: Array<{ id: GoogleSetupCheck['id']; label: string; uri: string }> = [
-    { id: 'youtube_redirect', label: 'YouTube redirect URI', uri: redirectUris.youtube },
-    { id: 'google_ads_redirect', label: 'Google Ads redirect URI', uri: redirectUris.googleAds },
+  const targets: Array<{
+    id: GoogleSetupCheck['id'];
+    label: string;
+    uri: string;
+    scope: string;
+  }> = [
+    {
+      id: 'youtube_redirect',
+      label: 'YouTube redirect URI',
+      uri: redirectUris.youtube,
+      scope: GOOGLE_YOUTUBE_SCOPES,
+    },
+    {
+      id: 'google_ads_redirect',
+      label: 'Google Ads redirect URI',
+      uri: redirectUris.googleAds,
+      scope: GOOGLE_ADS_SCOPES,
+    },
   ];
   const checks: GoogleSetupCheck[] = [];
 
   for (const target of targets) {
     try {
-      const resp = await fetch('https://oauth2.googleapis.com/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          code: 'riteshe-setup-check-invalid-code',
-          client_id: cfg.clientId,
-          client_secret: cfg.clientSecret,
-          redirect_uri: target.uri,
-          grant_type: 'authorization_code',
-        }),
-      });
-      const data = (await resp.json().catch(() => null)) as {
-        error?: string;
-        error_description?: string;
-      } | null;
-      const error = String(data?.error || '');
-      const desc = String(data?.error_description || '');
+      const authUrl = new URL(GOOGLE_AUTH_ENDPOINT);
+      authUrl.searchParams.set('client_id', cfg.clientId);
+      authUrl.searchParams.set('redirect_uri', target.uri);
+      authUrl.searchParams.set('response_type', 'code');
+      authUrl.searchParams.set('scope', target.scope);
+      authUrl.searchParams.set('access_type', 'offline');
+      authUrl.searchParams.set('prompt', 'consent');
+      authUrl.searchParams.set('state', 'riteshe-setup-check');
 
-      if (resp.ok) {
-        checks.push({
-          id: target.id,
-          label: target.label,
-          ok: true,
-          message: 'Google accepted the OAuth client and redirect URI.',
-        });
-      } else if (error === 'invalid_grant') {
-        checks.push({
-          id: target.id,
-          label: target.label,
-          ok: true,
-          message:
-            'Client ID, Client Secret and this redirect URI are accepted by Google (only the dummy test code was rejected, as expected).',
-        });
-      } else if (error === 'redirect_uri_mismatch') {
-        checks.push({
-          id: target.id,
-          label: target.label,
-          ok: false,
-          message:
-            `Not whitelisted in your Google Cloud OAuth client yet. Add this exact URI under "Authorized redirect URIs": ${target.uri}` +
-            (desc ? ` (Google says: ${desc})` : ''),
-        });
-      } else if (error === 'invalid_client') {
-        checks.push({
-          id: target.id,
-          label: target.label,
-          ok: false,
-          message: `Google rejected the OAuth Client ID / Client Secret: ${desc || error}`,
-        });
-      } else {
-        checks.push({
-          id: target.id,
-          label: target.label,
-          ok: false,
-          message: `Google returned an unexpected response for this redirect URI: ${desc || error || `HTTP ${resp.status}`}`,
-        });
+      const resp = await fetch(authUrl.toString(), {
+        redirect: 'manual',
+        headers: { 'User-Agent': GOOGLE_BROWSER_UA },
+      });
+      const location = resp.headers.get('location') || '';
+
+      let authError: GoogleAuthError | null = null;
+      if (location) {
+        authError = decodeGoogleAuthError(location);
       }
+      if (!authError && resp.status >= 400) {
+        const bodyText = await resp.text().catch(() => '');
+        try {
+          const parsed = JSON.parse(bodyText) as { error?: string; error_description?: string };
+          if (parsed?.error) {
+            authError = {
+              code: String(parsed.error),
+              description: String(parsed.error_description || ''),
+            };
+          }
+        } catch {
+          const m = bodyText.match(
+            /\b(redirect_uri_mismatch|invalid_client|deleted_client|invalid_scope|access_denied)\b/
+          );
+          if (m) authError = { code: m[1], description: bodyText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300) };
+        }
+      }
+
+      const isErrorRedirect =
+        resp.status >= 300 && resp.status < 400 && /\/signin\/oauth\/error|\/oauth\/error/i.test(location);
+      const accepted =
+        !authError &&
+        !isErrorRedirect &&
+        ((resp.status >= 300 && resp.status < 400 && !!location) || resp.ok);
+
+      if (!accepted) {
+        const code = authError?.code || '';
+        const desc = authError?.description || '';
+        if (code === 'redirect_uri_mismatch') {
+          checks.push({
+            id: target.id,
+            label: target.label,
+            ok: false,
+            message:
+              `Not whitelisted in Google Cloud Console yet — Google returned "redirect_uri_mismatch". ` +
+              `Open APIs & Services → Credentials → your OAuth 2.0 Client ID → Authorized redirect URIs and add this exact URI: ${target.uri} ` +
+              `(check for typos, http vs https, trailing slash). The client must be a "Web application" client — if it is Desktop/Android/iOS, create a new "Web application" OAuth client and save its Client ID + Client Secret in Settings → Google OAuth setup.` +
+              (desc ? ` Google says: ${desc}` : '')
+          });
+        } else if (
+          code === 'invalid_client' ||
+          code === 'deleted_client' ||
+          code === 'unauthorized_client'
+        ) {
+          checks.push({
+            id: target.id,
+            label: target.label,
+            ok: false,
+            message: `Google rejected the OAuth client (${code})${desc ? `: ${desc}` : ''}. Copy the Client ID and Client Secret again from Google Cloud Console → Credentials → OAuth 2.0 Client IDs (Web application) and save them in Settings.`,
+          });
+        } else if (code === 'invalid_scope') {
+          checks.push({
+            id: target.id,
+            label: target.label,
+            ok: false,
+            message: `Google rejected the requested scope: ${desc || code}. Enable the required API (YouTube Data API v3 for YouTube${target.id === 'google_ads_redirect' ? '; Google Ads API for Google Ads' : ''}) in the same Google Cloud project.`,
+          });
+        } else if (
+          code === 'interaction_required' ||
+          code === 'login_required' ||
+          code === 'consent_required' ||
+          code === 'access_denied'
+        ) {
+          // Redirect URI accepted; Google wants the user to sign in / consent.
+          checks.push({
+            id: target.id,
+            label: target.label,
+            ok: true,
+            message:
+              'Google accepts this redirect URI (it would show the Google sign-in / consent screen).',
+          });
+        } else {
+          checks.push({
+            id: target.id,
+            label: target.label,
+            ok: false,
+            message: `Google returned an unexpected response for this redirect URI: ${desc || code || `HTTP ${resp.status}`}`,
+          });
+        }
+        continue;
+      }
+
+      // Redirect URI accepted by the authorization endpoint. Confirm the secret
+      // too (the authorization endpoint only checks the Client ID + redirect URI).
+      const secret = await checkGoogleClientSecret(cfg.clientId, cfg.clientSecret, target.uri);
+      if (!secret.ok) {
+        checks.push({
+          id: target.id,
+          label: target.label,
+          ok: false,
+          message: secret.networkError
+            ? `Could not reach Google's token endpoint to verify the Client Secret (${secret.networkError}).`
+            : `Google rejected the OAuth Client Secret (${secret.code || 'invalid_client'})${secret.description ? `: ${secret.description}` : ''}. Copy the Client Secret again from Google Cloud Console → Credentials and save it in Settings.`,
+        });
+        continue;
+      }
+      checks.push({
+        id: target.id,
+        label: target.label,
+        ok: true,
+        message:
+          'Google accepts the OAuth client, Client Secret and this redirect URI (only the dummy test code was rejected, as expected).',
+      });
     } catch (err: any) {
       checks.push({
         id: target.id,
@@ -515,4 +684,263 @@ export async function verifyGoogleSetup(): Promise<GoogleSetupVerifyResult> {
   }
 
   return { ok: checks.every((check) => check.ok), clientId: cfg.clientId, checks };
+}
+
+/* -------------------------------------------------------------------------- */
+/* LinkedIn setup verification                                                */
+/* -------------------------------------------------------------------------- */
+
+export interface LinkedInSetupCheck {
+  id: 'credentials' | 'redirect_uri' | 'scopes' | 'token_credentials';
+  label: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface LinkedInSetupVerifyResult {
+  ok: boolean;
+  clientId: string | null;
+  redirectUri: string;
+  checks: LinkedInSetupCheck[];
+}
+
+const LINKEDIN_AUTH_ENDPOINT = 'https://www.linkedin.com/oauth/v2/authorization';
+const LINKEDIN_TOKEN_ENDPOINT = 'https://www.linkedin.com/oauth/v2/accessToken';
+const LINKEDIN_OAUTH_SCOPES = 'openid profile w_member_social';
+
+function linkedInHtmlErrorMessage(html: string): string {
+  const m =
+    html.match(/class=["'][^"']*error__message-text[^"']*["'][^>]*>([\s\S]*?)<\/p>/i) ||
+    html.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i);
+  return (m?.[1] || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240);
+}
+
+/**
+ * Live diagnostic for the saved LinkedIn OAuth client (owner-only "Check
+ * LinkedIn setup" button):
+ *  1. Loads the real LinkedIn authorization URL with the scopes the Connect
+ *     button requests. LinkedIn renders "The redirect_uri does not match the
+ *     registered value" on the page when the redirect URL is not whitelisted in
+ *     the app's Auth tab, and scope/product errors are reported there too.
+ *  2. Confirms Client ID + Client Secret with a dummy code at the token
+ *     endpoint ("authorization code not found" = credentials accepted).
+ * Never returns or logs the Client Secret.
+ */
+export async function verifyLinkedInSetup(): Promise<LinkedInSetupVerifyResult> {
+  const cfg = await resolveLinkedInOAuthConfig();
+  if (!cfg.configured || !cfg.clientId || !cfg.clientSecret) {
+    return {
+      ok: false,
+      clientId: cfg.clientId ?? null,
+      redirectUri: cfg.redirectUri,
+      checks: [
+        {
+          id: 'credentials',
+          label: 'LinkedIn OAuth credentials',
+          ok: false,
+          message:
+            cfg.error ||
+            'LinkedIn Client ID & Client Secret are not configured yet. Save them first.',
+        },
+      ],
+    };
+  }
+
+  const checks: LinkedInSetupCheck[] = [];
+  let authPageOk = false;
+
+  // 1) Real authorization page check (redirect URL + Client ID + products/scopes).
+  try {
+    const authUrl = new URL(LINKEDIN_AUTH_ENDPOINT);
+    authUrl.searchParams.set('response_type', 'code');
+    authUrl.searchParams.set('client_id', cfg.clientId);
+    authUrl.searchParams.set('redirect_uri', cfg.redirectUri);
+    authUrl.searchParams.set('state', 'riteshe-setup-check');
+    authUrl.searchParams.set('scope', LINKEDIN_OAUTH_SCOPES);
+
+    const resp = await fetch(authUrl.toString(), {
+      redirect: 'manual',
+      headers: {
+        'User-Agent': GOOGLE_BROWSER_UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+    });
+    const location = resp.headers.get('location') || '';
+    const html = resp.status >= 200 && resp.status < 300 ? await resp.text().catch(() => '') : '';
+    const htmlError = linkedInHtmlErrorMessage(html);
+    const htmlHasErrorClass = /class=["'][^"']*error__message-text/i.test(html);
+    const pageIsError =
+      (!!htmlError && /bummer|went wrong|error|invalid|unauthorized|does not match|not found/i.test(htmlError)) ||
+      (htmlHasErrorClass && !!htmlError);
+
+    if (resp.status >= 300 && resp.status < 400 && location) {
+      const locError = new URL(location, 'https://www.linkedin.com').searchParams.get('error');
+      if (locError) {
+        checks.push({
+          id: 'redirect_uri',
+          label: 'LinkedIn redirect URL',
+          ok: false,
+          message: `LinkedIn redirected with error="${locError}" for this redirect URL. Add exactly ${cfg.redirectUri} in LinkedIn Developers → your app → Auth tab → Authorized redirect URLs for your app.`,
+        });
+      } else {
+        authPageOk = true;
+      }
+    } else if (pageIsError) {
+      const lower = htmlError.toLowerCase();
+      if (/redirect_uri|redirect url|redirect uri/.test(lower)) {
+        checks.push({
+          id: 'redirect_uri',
+          label: 'LinkedIn redirect URL',
+          ok: false,
+          message:
+            `Not whitelisted in your LinkedIn app yet — LinkedIn says: "${htmlError}". ` +
+            `Open LinkedIn Developers → your app → Auth tab → OAuth 2.0 settings → "Authorized redirect URLs for your app" and add exactly: ${cfg.redirectUri} (then click Update/Save). It must match character-for-character (https, no trailing slash).`,
+        });
+      } else if (/scope|permission|product|not authorized/.test(lower)) {
+        checks.push({
+          id: 'scopes',
+          label: 'LinkedIn products & scopes',
+          ok: false,
+          message:
+            `LinkedIn rejected the requested scopes — LinkedIn says: "${htmlError}". ` +
+            `In LinkedIn Developers → your app → Products tab add "Share on LinkedIn" (w_member_social) and "Sign In with LinkedIn using OpenID Connect" (openid, profile), then try again.`,
+        });
+      } else if (/client|application/.test(lower)) {
+        checks.push({
+          id: 'credentials',
+          label: 'LinkedIn Client ID',
+          ok: false,
+          message: `LinkedIn did not accept the Client ID — LinkedIn says: "${htmlError}". Copy the Client ID again from LinkedIn Developers → your app → Auth tab and save it in Settings.`,
+        });
+      } else {
+        checks.push({
+          id: 'redirect_uri',
+          label: 'LinkedIn redirect URL',
+          ok: false,
+          message: `LinkedIn returned an authorization error: "${htmlError}". Check the redirect URL and app products in LinkedIn Developers → your app.`,
+        });
+      }
+    } else if (resp.ok) {
+      // Sign-in / authorize page rendered without an error block.
+      authPageOk = true;
+    } else if (resp.status >= 500) {
+      checks.push({
+        id: 'redirect_uri',
+        label: 'LinkedIn redirect URL',
+        ok: false,
+        message: `LinkedIn's authorization page is temporarily unavailable (HTTP ${resp.status}). Try again in a moment.`,
+      });
+    } else {
+      const htmlSnippet = (htmlError || html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 200);
+      checks.push({
+        id: 'redirect_uri',
+        label: 'LinkedIn redirect URL',
+        ok: false,
+        message: `LinkedIn returned an unexpected response for this redirect URL (HTTP ${resp.status})${htmlSnippet ? `: ${htmlSnippet}` : ''}.`,
+      });
+    }
+  } catch (err: any) {
+    checks.push({
+      id: 'credentials',
+      label: 'LinkedIn OAuth credentials',
+      ok: false,
+      message: `Could not reach LinkedIn to verify the authorization page (${err?.message || 'network error'}).`,
+    });
+  }
+
+  if (authPageOk) {
+    checks.unshift({
+      id: 'redirect_uri',
+      label: 'LinkedIn redirect URL & scopes',
+      ok: true,
+      message:
+        'LinkedIn accepts this Client ID, redirect URL and scopes (it would show the LinkedIn sign-in / authorize page).',
+    });
+  }
+
+  // 2) Token endpoint check: validates Client ID + Client Secret.
+  try {
+    const resp = await fetch(LINKEDIN_TOKEN_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: 'riteshe-setup-check-invalid-code',
+        redirect_uri: cfg.redirectUri,
+        client_id: cfg.clientId,
+        client_secret: cfg.clientSecret,
+      }),
+    });
+    const data = (await resp.json().catch(() => null)) as {
+      error?: string;
+      error_description?: string;
+    } | null;
+    const err = String(data?.error || '');
+    const desc = String(data?.error_description || '');
+    if (resp.ok) {
+      checks.push({
+        id: 'token_credentials',
+        label: 'LinkedIn Client ID & Secret',
+        ok: true,
+        message: 'LinkedIn accepted the Client ID and Client Secret.',
+      });
+    } else if (
+      /authorization code not found|invalid_grant|unable to retrieve access token|invalid authorization code/i.test(
+        desc
+      )
+    ) {
+      checks.push({
+        id: 'token_credentials',
+        label: 'LinkedIn Client ID & Secret',
+        ok: true,
+        message:
+          'LinkedIn accepted the Client ID and Client Secret (only the dummy test code was rejected, as expected).',
+      });
+    } else if (/redirect_uri|redirect url/i.test(desc)) {
+      checks.push({
+        id: 'token_credentials',
+        label: 'LinkedIn redirect URL',
+        ok: false,
+        message: `LinkedIn rejected the redirect URL at token exchange: ${desc || err}. Add exactly ${cfg.redirectUri} in the LinkedIn app Auth tab.`,
+      });
+    } else if (
+      err === 'invalid_client' ||
+      /client authentication failed|missing.*client_secret|invalid client|client_secret/i.test(desc)
+    ) {
+      checks.push({
+        id: 'token_credentials',
+        label: 'LinkedIn Client ID & Secret',
+        ok: false,
+        message: `LinkedIn rejected the Client ID / Client Secret: ${desc || err}. Copy the Primary Client Secret again from LinkedIn Developers → your app → Auth tab and save it in Settings.`,
+      });
+    } else {
+      checks.push({
+        id: 'token_credentials',
+        label: 'LinkedIn Client ID & Secret',
+        ok: false,
+        message: `LinkedIn returned an unexpected response at token exchange: ${desc || err || `HTTP ${resp.status}`}`,
+      });
+    }
+  } catch (err: any) {
+    checks.push({
+      id: 'token_credentials',
+      label: 'LinkedIn Client ID & Secret',
+      ok: false,
+      message: `Could not reach LinkedIn's token endpoint to verify the Client Secret (${err?.message || 'network error'}).`,
+    });
+  }
+
+  return {
+    ok: checks.length > 0 && checks.every((check) => check.ok),
+    clientId: cfg.clientId,
+    redirectUri: cfg.redirectUri,
+    checks,
+  };
 }

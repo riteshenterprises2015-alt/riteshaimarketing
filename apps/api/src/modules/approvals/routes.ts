@@ -22,7 +22,9 @@ router.get(
       where: { decision: 'PENDING', expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
       include: {
-        contentItem: { select: { id: true, title: true, status: true, format: true } },
+        contentItem: {
+          select: { id: true, title: true, status: true, format: true, scheduledFor: true },
+        },
         contentVersion: true,
       },
     });

@@ -47,6 +47,30 @@ function safeOAuthDetail(message: unknown): string | null {
   return cleaned ? cleaned.slice(0, 280) : null;
 }
 
+/**
+ * Persist OAuth start/failure diagnostics so the owner can see why a Connect
+ * attempt failed even after Vercel runtime logs have rolled off.
+ */
+async function logOAuthAudit(
+  action: 'social_oauth_started' | 'social_oauth_failed',
+  details: Record<string, unknown>,
+  userId?: string | null
+) {
+  try {
+    await db.auditLog.create({
+      data: {
+        ...(userId ? { userId } : {}),
+        action,
+        resourceType: 'social_account',
+        resourceId: userId || randomUUID(),
+        details: details as any,
+      },
+    });
+  } catch (err: any) {
+    logger.warn({ error: err?.message, action }, 'Could not write OAuth audit log');
+  }
+}
+
 interface OAuthStatePayload {
   typ: 'social_oauth';
   userId: string;
@@ -68,6 +92,11 @@ router.get(
     }
     const credentials = await resolveOAuthCredentials(platform);
     if (!credentials) {
+      await logOAuthAudit(
+        'social_oauth_failed',
+        { platform, stage: 'start', error: 'not_configured' },
+        req.user!.id
+      );
       const envNames: Record<SocialPlatform, string> = {
         facebook: 'FACEBOOK_APP_ID, FACEBOOK_APP_SECRET, FACEBOOK_REDIRECT_URI',
         instagram: 'INSTAGRAM_APP_ID (or FACEBOOK_APP_ID), INSTAGRAM_APP_SECRET (or FACEBOOK_APP_SECRET), INSTAGRAM_REDIRECT_URI',
@@ -95,8 +124,18 @@ router.get(
         { expiresIn: '15m' }
       );
       const authUrl = getOAuthUrl(platform, state, credentials);
+      await logOAuthAudit(
+        'social_oauth_started',
+        { platform, redirectUri: credentials.redirectUri },
+        req.user!.id
+      );
       res.json({ authUrl, platform });
     } catch (err: any) {
+      await logOAuthAudit(
+        'social_oauth_failed',
+        { platform, stage: 'start', error: 'auth_url_failed', detail: safeOAuthDetail(err?.message) },
+        req.user!.id
+      );
       res.status(400).json({ error: err.message || 'OAuth not configured for this platform' });
     }
   }
@@ -125,6 +164,20 @@ router.get(
       // Facebook reports denials / permission problems as error=access_denied with
       // a human-readable error_description that tells the owner what to fix.
       const detail = safeOAuthDetail(errorDescription);
+      let stateUserId: string | null = null;
+      if (state) {
+        try {
+          const decoded = jwt.verify(state, env.JWT_SECRET) as OAuthStatePayload;
+          if (decoded.typ === 'social_oauth' && decoded.platform === platform) stateUserId = decoded.userId;
+        } catch {
+          /* state may be absent/invalid on provider errors */
+        }
+      }
+      await logOAuthAudit(
+        'social_oauth_failed',
+        { platform, stage: 'provider_denied', error: String(error), detail },
+        stateUserId
+      );
       return redirectToWeb(res, '/social', {
         error: `oauth_${error}`,
         platform,
@@ -132,9 +185,11 @@ router.get(
       });
     }
     if (!code) {
+      await logOAuthAudit('social_oauth_failed', { platform, stage: 'callback', error: 'no_code' }, null);
       return redirectToWeb(res, '/social', { error: 'no_code', platform });
     }
     if (!state) {
+      await logOAuthAudit('social_oauth_failed', { platform, stage: 'callback', error: 'missing_state' }, null);
       return redirectToWeb(res, '/social', { error: 'missing_state', platform });
     }
 
@@ -146,11 +201,13 @@ router.get(
       }
       statePayload = decoded;
     } catch {
+      await logOAuthAudit('social_oauth_failed', { platform, stage: 'callback', error: 'invalid_state' }, null);
       return redirectToWeb(res, '/social', { error: 'invalid_state', platform });
     }
 
     const user = await db.user.findUnique({ where: { id: statePayload.userId } });
     if (!user || !user.isActive || user.deletedAt) {
+      await logOAuthAudit('social_oauth_failed', { platform, stage: 'callback', error: 'invalid_user' }, null);
       return redirectToWeb(res, '/social', { error: 'invalid_user', platform });
     }
     const userId = user.id;
@@ -280,6 +337,11 @@ router.get(
     } catch (err: any) {
       logger.error({ platform, userId, error: err.message }, 'OAuth callback failed');
       const detail = safeOAuthDetail(err?.message);
+      await logOAuthAudit(
+        'social_oauth_failed',
+        { platform, stage: 'token_exchange', error: 'exchange_failed', detail },
+        userId
+      );
       return redirectToWeb(res, '/social', {
         error: 'exchange_failed',
         platform,

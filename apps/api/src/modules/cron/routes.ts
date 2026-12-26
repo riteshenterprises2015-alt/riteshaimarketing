@@ -51,6 +51,10 @@ async function handleScheduledPosts(req: Request, res: Response) {
     return res.json({ ok: true, ...summary });
   } catch (err: any) {
     if (err instanceof ApprovalFlowError) {
+      if (err.statusCode === 409) {
+        // Another trigger is already running; it will publish anything due.
+        return res.json({ ok: true, skipped: err.message });
+      }
       return res.status(err.statusCode).json({ ok: false, error: err.message });
     }
     logger.error({ error: err?.message }, 'Scheduled publishing cron failed');

@@ -1,0 +1,39 @@
+name: Scheduled publishing
+
+on:
+  schedule:
+    # Every 5 minutes (GitHub Actions minimum interval). The API endpoint only
+    # publishes content that already has a valid, unexpired owner approval and
+    # is due, and skips anything already published.
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+# Never let two scheduled triggers overlap.
+concurrency:
+  group: scheduled-publish
+  cancel-in-progress: false
+
+jobs:
+  trigger:
+    name: Run due scheduled posts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger /api/cron/scheduled-posts
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET GitHub secret is not set" >&2
+            exit 1
+          fi
+          status=$(curl -sS --max-time 55 -o /tmp/scheduled-publish-response.txt -w "%{http_code}" \
+            -X POST "https://riteshe-api.vercel.app/api/cron/scheduled-posts" \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            -H "Content-Type: application/json" || echo "000")
+          cat /tmp/scheduled-publish-response.txt 2>/dev/null || true
+          echo
+          echo "HTTP $status"
+          if [ "$status" != "200" ] && [ "$status" != "409" ]; then
+            exit 1
+          fi

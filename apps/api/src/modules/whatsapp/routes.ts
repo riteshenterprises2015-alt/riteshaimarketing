@@ -81,7 +81,7 @@ router.get(
       orderBy: { createdAt: 'desc' },
       take: 50,
       include: {
-        contentItem: { select: { id: true, title: true, status: true } },
+        contentItem: { select: { id: true, title: true, status: true, format: true } },
         contentVersion: { select: { id: true, versionNumber: true, caption: true, hashtags: true } },
       },
     });
@@ -104,7 +104,9 @@ router.get(
       where: { decision: 'PENDING', expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
       include: {
-        contentItem: { select: { id: true, title: true, status: true, format: true } },
+        contentItem: {
+          select: { id: true, title: true, status: true, format: true, scheduledFor: true },
+        },
         contentVersion: true,
       },
     });

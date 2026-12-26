@@ -37,11 +37,14 @@ export {
   isMetaEnvManaged,
   resolveOAuthCredentials,
   verifyGoogleSetup,
+  verifyLinkedInSetup,
   verifyMetaSetup,
 } from './oauth-config';
 export type {
   GoogleSetupCheck,
   GoogleSetupVerifyResult,
+  LinkedInSetupCheck,
+  LinkedInSetupVerifyResult,
   MetaIntegrationSummary,
   MetaSetupCheck,
   MetaSetupVerifyResult,

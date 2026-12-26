@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { db } from '../../lib/db';
+import { isKnownVideoPageUrl } from '../../lib/video-url';
 import { authenticate, authorize, AuthenticatedRequest } from '../../middleware/auth';
 import { validateBody, validateQuery, validateParams } from '../../middleware/validation';
 import {
@@ -21,6 +22,7 @@ import {
   requestContentApproval,
   validateApprovalForPublish,
 } from '../../services/content-approval';
+import { runScheduledPublishing } from '../../services/scheduled-publishing';
 
 const router = Router();
 
@@ -89,7 +91,9 @@ const PATCHABLE_STATUSES = new Set(['draft', 'archived']);
 
 function inferMediaType(url: string, explicit?: 'image' | 'video'): 'image' | 'video' {
   if (explicit) return explicit;
-  return /\.(mp4|mov|webm|m4v)(\?|#|$)/i.test(url) ? 'video' : 'image';
+  return /\.(mp4|mov|webm|m4v|ogv)(\?|#|$)/i.test(url) || isKnownVideoPageUrl(url)
+    ? 'video'
+    : 'image';
 }
 
 async function attachExternalMedia(
@@ -1163,6 +1167,34 @@ router.get(
       },
     });
     res.json(items);
+  }
+);
+
+/**
+ * POST /api/content/run-due
+ * Authenticated in-app trigger (owner/admin) for the scheduled-publishing
+ * runner. Runs the exact same due-approval + due-publish logic as
+ * /api/cron/scheduled-posts so approved scheduled posts go live on time even
+ * when the dashboard is open on hosting plans with infrequent platform crons.
+ * Only content with a valid, unexpired owner approval is ever published.
+ */
+router.post(
+  '/run-due',
+  authenticate,
+  authorize('owner', 'admin'),
+  async (_req: AuthenticatedRequest, res) => {
+    try {
+      const summary = await runScheduledPublishing();
+      res.json({ ok: true, ...summary });
+    } catch (err: any) {
+      if (err instanceof ApprovalFlowError && err.statusCode === 409) {
+        return res.json({ ok: true, skipped: err.message });
+      }
+      if (err instanceof ApprovalFlowError) {
+        return res.status(err.statusCode).json({ ok: false, error: err.message });
+      }
+      res.status(500).json({ ok: false, error: err?.message || 'Run failed' });
+    }
   }
 );
 

@@ -133,6 +133,14 @@ interface LinkedInIntegration {
   error: string | null;
 }
 
+interface LinkedInVerifyResult {
+  ok: boolean;
+  clientId: string | null;
+  redirectUri: string;
+  checks: GoogleSetupCheck[];
+  error?: string;
+}
+
 interface AiStatus {
   provider: string;
   model?: string;
@@ -1718,6 +1726,8 @@ function LinkedInSetupCard({
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<LinkedInVerifyResult | null>(null);
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
 
@@ -1725,6 +1735,21 @@ function LinkedInSetupCard({
     setClientId(linkedin.clientId || '');
     setClientSecret('');
   }, [linkedin.clientId]);
+
+  const handleVerify = async () => {
+    setErr('');
+    setOk('');
+    setVerifyBusy(true);
+    setVerifyResult(null);
+    try {
+      const res = await api.post<LinkedInVerifyResult>('/api/settings/integrations/linkedin/verify');
+      setVerifyResult(res);
+    } catch (e: any) {
+      setErr(e.message || 'Could not verify LinkedIn setup');
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
 
   const copyRedirect = async () => {
     try {
@@ -1971,6 +1996,18 @@ function LinkedInSetupCard({
             {busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             {busy ? 'Saving...' : linkedin.clientSecretSaved ? 'Update LinkedIn credentials' : 'Save LinkedIn credentials'}
           </button>
+          {linkedin.configured && (
+            <button
+              id="linkedin-verify-btn"
+              type="button"
+              onClick={handleVerify}
+              disabled={verifyBusy || busy || removing}
+              className="px-4 py-2 rounded-md bg-sky-700 hover:bg-sky-800 text-white text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {verifyBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+              {verifyBusy ? 'Checking with LinkedIn...' : 'Check LinkedIn setup'}
+            </button>
+          )}
           {linkedin.updatedAt && (
             <button
               id="linkedin-remove-btn"
@@ -1994,6 +2031,42 @@ function LinkedInSetupCard({
           </span>
         </div>
       </form>
+
+      {verifyResult && (
+        <div
+          className={`mt-4 rounded-md border p-3 text-sm ${
+            verifyResult.ok ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'
+          }`}
+        >
+          <p className={`font-medium flex items-start gap-1.5 ${verifyResult.ok ? 'text-green-800' : 'text-red-800'}`}>
+            {verifyResult.ok ? (
+              <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+            )}
+            <span>
+              {verifyResult.ok
+                ? 'LinkedIn OAuth app is ready — Connect LinkedIn will work.'
+                : verifyResult.error ||
+                  'LinkedIn setup me kuch points baaki hain — neeche wale fix karein, phir dobara check karein.'}
+            </span>
+          </p>
+          <ul className="mt-2 space-y-1.5">
+            {verifyResult.checks.map((c, i) => (
+              <li key={`${c.id}-${i}`} className="flex items-start gap-2">
+                {c.ok ? (
+                  <CheckCircle2 className="w-4 h-4 text-green-600 mt-0.5 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
+                )}
+                <span className={c.ok ? 'text-green-800' : 'text-red-800'}>
+                  <span className="font-medium">{c.label}:</span> {c.message}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

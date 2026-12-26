@@ -11,8 +11,9 @@ import {
   AlertCircle,
   Clock,
 } from 'lucide-react';
-import { api, resolveMediaUrl } from '@/lib/api';
+import { api } from '@/lib/api';
 import { isAdminOrOwner } from '@/lib/auth';
+import ContentMedia from '@/components/content/ContentMedia';
 
 const OWNER_WHATSAPP = process.env.NEXT_PUBLIC_OWNER_WHATSAPP || '+919604919747';
 
@@ -35,6 +36,7 @@ interface ApprovalItem {
     status: string;
     format: string;
     businessSegment?: string;
+    scheduledFor?: string | null;
   };
   contentVersion: {
     id: string;
@@ -89,7 +91,22 @@ export default function ApprovalsPage() {
 
   const isExpired = (expiresAt: string) => new Date(expiresAt) < new Date();
 
-  const handleAction = async (approvalId: string, contentItemId: string, action: string, notes?: string) => {
+  const formatIst = (iso?: string | null) =>
+    iso
+      ? new Intl.DateTimeFormat('en-IN', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+          timeZone: 'Asia/Kolkata',
+        }).format(new Date(iso))
+      : '';
+
+  const handleAction = async (
+    approvalId: string,
+    contentItemId: string,
+    action: string,
+    scheduledFor?: string | null,
+    notes?: string
+  ) => {
     setError('');
     setNotice('');
     setPendingAction({ approvalId, action });
@@ -117,7 +134,9 @@ export default function ApprovalsPage() {
       const label = action === 'approved' ? 'Approved' : action === 'rejected' ? 'Rejected' : 'Modification requested';
       setNotice(
         action === 'approved'
-          ? `${label} — content status updated. Publish it from the Social page, or wait for the scheduled auto-publish (only if a schedule is set).`
+          ? scheduledFor
+            ? `${label} — this post will go live automatically at ${formatIst(scheduledFor)} IST. No second approval is needed.`
+            : `${label} — no schedule is set. Set a schedule (it will auto-publish at that time) or publish it now from the Social page.`
           : `${label} — content status updated.`
       );
     } catch (err: any) {
@@ -184,10 +203,12 @@ export default function ApprovalsPage() {
             <p className="text-sm font-semibold">How approvals work</p>
             <p className="text-xs mt-1 text-blue-800">
               Send a composed post (message + URL + image/video preview) to WhatsApp from a content item page, or set a
-              schedule so the approval request is sent automatically before the scheduled time. Pending requests appear
-              here. Approve, reject, or request a modification. Only <strong>approved</strong> content with a valid,
-              unexpired approval is published — scheduled posts auto-publish at due time only after approval.
-              Rejected, expired, edited or unapproved content is never auto-published. Requests expire after 48 hours.
+              schedule so the approval request is sent automatically before the scheduled time. Approve, reject, or
+              request a modification here or on WhatsApp. Only <strong>approved</strong> content with a valid, unexpired
+              approval is published. Once you approve a scheduled post, it goes live <strong>automatically at its
+              scheduled time</strong> — no second approval is needed. Unscheduled approved posts can be published from
+              the Social page. Rejected, expired, edited or unapproved content is never auto-published. Pending requests
+              expire after 48 hours.
             </p>
           </div>
         </div>
@@ -225,6 +246,7 @@ export default function ApprovalsPage() {
                     const info = decisionInfo(decisionUpper);
                     const expired = decisionUpper === 'PENDING' && isExpired(a.expiresAt);
                     const busy = pendingAction?.approvalId === a.id;
+                    const scheduledFor = a.contentItem.scheduledFor || null;
                     return (
                       <tr key={a.id} className={`hover:bg-slate-50 transition ${expired ? 'bg-red-50/60' : ''}`}>
                         <td className="px-4 py-4">
@@ -236,6 +258,16 @@ export default function ApprovalsPage() {
                             {a.contentVersion ? ` · v${a.contentVersion.versionNumber}` : ''}
                             {a.contentItem.businessSegment ? ` · ${a.contentItem.businessSegment}` : ''}
                           </div>
+                          {scheduledFor && (
+                            <div className="text-[11px] text-blue-700 mt-0.5 font-medium">
+                              Scheduled: {formatIst(scheduledFor)} IST
+                              {decisionUpper === 'PENDING'
+                                ? ' · auto-publishes after approval'
+                                : decisionUpper === 'APPROVED'
+                                  ? ' · auto-publishes, no second approval'
+                                  : ''}
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-4 text-slate-600 max-w-[320px]">
                           <div className="line-clamp-3 text-xs whitespace-pre-wrap">
@@ -257,22 +289,17 @@ export default function ApprovalsPage() {
                             </div>
                           )}
                           {a.previewMediaUrl && (
-                            <div className="mt-2">
-                              {a.previewMediaType === 'video' ? (
-                                <video
-                                  src={resolveMediaUrl(a.previewMediaUrl)}
-                                  controls
-                                  className="h-20 rounded border border-slate-200 bg-black"
-                                />
-                              ) : (
-                                <a href={resolveMediaUrl(a.previewMediaUrl)} target="_blank" rel="noopener noreferrer">
-                                  <img
-                                    src={resolveMediaUrl(a.previewMediaUrl)}
-                                    alt="Approval media"
-                                    className="h-20 w-auto rounded border border-slate-200 object-cover"
-                                  />
-                                </a>
-                              )}
+                            <div className="mt-2 max-w-[280px]">
+                              <ContentMedia
+                                media={{
+                                  id: `approval-${a.id}`,
+                                  mediaType: a.previewMediaType === 'video' ? 'VIDEO' : 'IMAGE',
+                                  provider: 'external',
+                                  fileUrl: a.previewMediaUrl,
+                                  status: 'READY',
+                                }}
+                                variant="mock"
+                              />
                             </div>
                           )}
                           {a.contentVersion?.hashtags && a.contentVersion.hashtags.length > 0 && (
@@ -302,7 +329,7 @@ export default function ApprovalsPage() {
                           ) : decisionUpper === 'PENDING' && !expired ? (
                             <div className="flex items-center justify-end gap-2">
                               <button
-                                onClick={() => handleAction(a.id, a.contentItem.id, 'approved')}
+                                onClick={() => handleAction(a.id, a.contentItem.id, 'approved', scheduledFor)}
                                 disabled={busy}
                                 className="px-2.5 py-1.5 rounded bg-green-50 text-green-700 hover:bg-green-100 border border-green-200 flex items-center gap-1 text-xs font-medium transition disabled:opacity-50"
                                 title="Approve"
@@ -310,7 +337,7 @@ export default function ApprovalsPage() {
                                 <CheckCircle className="w-3.5 h-3.5" /> Approve
                               </button>
                               <button
-                                onClick={() => handleAction(a.id, a.contentItem.id, 'rejected')}
+                                onClick={() => handleAction(a.id, a.contentItem.id, 'rejected', scheduledFor)}
                                 disabled={busy}
                                 className="px-2.5 py-1.5 rounded bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 flex items-center gap-1 text-xs font-medium transition disabled:opacity-50"
                                 title="Reject"
@@ -320,7 +347,9 @@ export default function ApprovalsPage() {
                               <button
                                 onClick={() => {
                                   const notes = window.prompt('What modification is needed?');
-                                  if (notes !== null && notes.trim()) handleAction(a.id, a.contentItem.id, 'modification_requested', notes.trim());
+                                  if (notes !== null && notes.trim()) {
+                                    handleAction(a.id, a.contentItem.id, 'modification_requested', scheduledFor, notes.trim());
+                                  }
                                 }}
                                 disabled={busy}
                                 className="px-2.5 py-1.5 rounded bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200 flex items-center gap-1 text-xs font-medium transition disabled:opacity-50"

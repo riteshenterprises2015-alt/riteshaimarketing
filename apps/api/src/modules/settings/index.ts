@@ -8,6 +8,7 @@ import {
   getMetaIntegrationSummary,
   isMetaEnvManaged,
   verifyGoogleSetup,
+  verifyLinkedInSetup,
   verifyMetaSetup,
 } from '../../services/social-publishing';
 import {
@@ -801,6 +802,26 @@ router.put(
         : 'LinkedIn OAuth credentials saved, but they are incomplete. Please review and save again.',
       linkedin,
     });
+  }
+);
+
+router.post(
+  '/settings/integrations/linkedin/verify',
+  authenticate,
+  authorize('owner'),
+  async (_req: Request, res: Response) => {
+    try {
+      const result = await verifyLinkedInSetup();
+      res.json(result);
+    } catch (err: any) {
+      res.status(502).json({
+        ok: false,
+        clientId: null,
+        redirectUri: '',
+        checks: [],
+        error: err?.message || 'Could not verify LinkedIn setup right now',
+      });
+    }
   }
 );
 

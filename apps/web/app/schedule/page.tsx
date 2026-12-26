@@ -515,6 +515,11 @@ export default function SchedulePage() {
                                     <strong>{formatDateTime(item.scheduledFor)}</strong>
                                   </p>
                                 )}
+                                {item.scheduledFor && item.status === 'APPROVED' && (
+                                  <p className="text-[11px] text-green-700">
+                                    Approved — auto-publishes at this time, no second approval needed.
+                                  </p>
+                                )}
                                 {item.publishedAt && (
                                   <p className="flex items-center gap-1.5 text-green-700">
                                     <Send className="w-3.5 h-3.5 shrink-0" />
@@ -602,7 +607,8 @@ export default function SchedulePage() {
               <h2 className="text-base font-semibold text-slate-900">Unscheduled drafts ({unscheduled.length})</h2>
               <p className="text-xs text-slate-600 mt-0.5">
                 Pick a date and time to put a draft on the calendar. Scheduling automatically sends a WhatsApp approval
-                request to the owner — the post publishes only after approval.
+                request to the owner. Once the owner approves, the post goes live automatically at the scheduled
+                date/time — no second approval is needed.
               </p>
             </div>
           </div>

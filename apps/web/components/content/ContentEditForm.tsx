@@ -93,10 +93,14 @@ export function ContentMediaManager({
     }
     let mediaType: 'image' | 'video';
     if (externalType === 'auto') {
-      mediaType = /\.(mp4|mov|webm|m4v|ogv)(\?|#|$)/i.test(trimmed) ||
-        /(?:video|reel|stream)/i.test(trimmed)
-        ? 'video'
-        : 'image';
+      const knownVideoPage =
+        /(?:youtube\.com\/(?:shorts|watch|embed|live)|youtu\.be\/|vimeo\.com\/)/i.test(trimmed);
+      mediaType =
+        /\.(mp4|mov|webm|m4v|ogv)(\?|#|$)/i.test(trimmed) ||
+        /(?:video|reel|stream)/i.test(trimmed) ||
+        knownVideoPage
+          ? 'video'
+          : 'image';
     } else {
       mediaType = externalType;
     }
@@ -175,7 +179,7 @@ export function ContentMediaManager({
           </div>
           <div>
             <label htmlFor="attach-media-url" className="block text-xs font-medium text-slate-600 mb-1">
-              Or attach a direct image / video URL
+              Or attach an image / video URL (YouTube / Vimeo links supported)
             </label>
             <div className="flex flex-wrap gap-2">
               <input
@@ -186,7 +190,7 @@ export function ContentMediaManager({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') e.preventDefault();
                 }}
-                placeholder="https://.../image.jpg or https://.../video.mp4"
+                placeholder="https://.../image.jpg, https://.../video.mp4 or https://youtube.com/shorts/..."
                 className="flex-1 min-w-[180px] px-3 py-2 border border-slate-300 rounded-md bg-white text-sm"
               />
               <select
@@ -211,7 +215,9 @@ export function ContentMediaManager({
               </button>
             </div>
             <p className="text-[11px] text-slate-500 mt-1">
-              Videos without a file extension (CDN links) should be attached as type <strong>Video</strong>. Preview shows the full image/video, never cropped.
+              Videos without a file extension (CDN links) should be attached as type <strong>Video</strong>. YouTube
+              Shorts / watch / youtu.be and Vimeo links are auto-detected as Video and play inline in the preview.
+              Preview shows the full image/video, never cropped.
             </p>
           </div>
         </div>

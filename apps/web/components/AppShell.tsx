@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
-import { isAuthenticated } from '@/lib/auth';
+import { isAdminOrOwner, isAuthenticated } from '@/lib/auth';
+import { api } from '@/lib/api';
 
 const PUBLIC_PATHS = ['/', '/login', '/register', '/forgot-password', '/reset-password'];
 
@@ -25,6 +26,35 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
     setAuthed(true);
   }, [pathname, isPublic, router]);
+
+  // Keep scheduled posts on time: while an owner/admin has the dashboard open,
+  // ask the API to run due approvals/publishing. This is the same runner the
+  // cron uses; it only publishes content with a valid owner approval and skips
+  // anything already published, so polling it is safe.
+  useEffect(() => {
+    if (isPublic || !authed || !isAdminOrOwner()) return;
+    let cancelled = false;
+    const runDue = () => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      api.post('/api/content/run-due').catch(() => {
+        /* silent background helper; real failures surface on schedule/approvals pages */
+      });
+    };
+    runDue();
+    const timer = window.setInterval(runDue, 30_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') runDue();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [isPublic, authed]);
 
   if (isPublic) {
     return <>{children}</>;
