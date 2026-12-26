@@ -80,7 +80,9 @@ router.get(
             ? `${platform} OAuth is not configured yet. The owner can add the Meta App ID and App Secret in Settings → Social setup (or set ${envNames[platform]} in the server environment).`
             : platform === 'youtube'
               ? `youtube OAuth is not configured yet. The owner can add the Google OAuth Client ID and Client Secret in Settings → Google OAuth setup (or set ${envNames[platform]} in the server environment).`
-              : `${platform} OAuth is not configured on the server. Set ${envNames[platform]} in .env and restart the API.`,
+              : platform === 'linkedin'
+                ? `linkedin OAuth is not configured yet. The owner can add the LinkedIn Client ID and Client Secret in Settings → LinkedIn setup (or set ${envNames[platform]} in the server environment).`
+                : `${platform} OAuth is not configured on the server. Set ${envNames[platform]} in .env and restart the API.`,
         platform,
         configured: false,
       });

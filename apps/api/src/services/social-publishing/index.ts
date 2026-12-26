@@ -436,14 +436,54 @@ async function exchangeLinkedInToken(code: string, creds: OAuthCredentials) {
       client_secret: creds.clientSecret,
     }),
   });
-  if (!resp.ok) throw new Error(`LinkedIn token exchange failed: ${resp.status}`);
-  const data = (await resp.json()) as { access_token?: string; refresh_token?: string; expires_in?: number };
+  const data = (await resp.json().catch(() => null)) as {
+    access_token?: string;
+    refresh_token?: string;
+    expires_in?: number;
+    error?: string;
+    error_description?: string;
+  } | null;
+  if (!resp.ok || !data?.access_token) {
+    const reason = data?.error_description || data?.error || `HTTP ${resp.status}`;
+    throw new Error(`LinkedIn token exchange failed: ${reason}`);
+  }
+
+  // Resolve the real LinkedIn member (name + sub) so posts use the correct author URN.
+  const profileResp = await fetch('https://api.linkedin.com/v2/userinfo', {
+    headers: { Authorization: `Bearer ${data.access_token}` },
+  });
+  const profile = (await profileResp.json().catch(() => null)) as {
+    sub?: string;
+    name?: string;
+    given_name?: string;
+    family_name?: string;
+    picture?: string;
+    message?: string;
+  } | null;
+  if (!profileResp.ok) {
+    throw new Error(
+      `LinkedIn profile lookup failed: ${profile?.message || `HTTP ${profileResp.status}`}. ` +
+        'Add the "Sign In with LinkedIn using OpenID Connect" and "Share on LinkedIn" products to the LinkedIn app, then reconnect.'
+    );
+  }
+  if (!profile?.sub) {
+    throw new Error(
+      'LinkedIn did not return a member id. Add the "Sign In with LinkedIn using OpenID Connect" product to the LinkedIn app (scopes openid, profile) and reconnect.'
+    );
+  }
+
+  const displayName =
+    [profile.given_name, profile.family_name].filter(Boolean).join(' ').trim() ||
+    profile.name ||
+    'LinkedIn Profile';
+
   return {
-    accessToken: data.access_token || '',
+    accessToken: data.access_token,
     refreshToken: data.refresh_token,
     expiresIn: data.expires_in,
-    accountName: 'LinkedIn Profile',
-    accountId: '',
+    accountName: displayName,
+    accountId: profile.sub,
+    accountPictureUrl: profile.picture,
   };
 }
 
@@ -731,11 +771,14 @@ async function publishToLinkedIn(
   const profileResp = await fetch('https://api.linkedin.com/v2/userinfo', {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
-  if (!profileResp.ok) {
-    return { success: false, error: 'LinkedIn profile fetch failed' };
+  const profile = (await profileResp.json().catch(() => null)) as { sub?: string; message?: string } | null;
+  if (!profileResp.ok || !profile?.sub) {
+    return {
+      success: false,
+      error: `LinkedIn profile fetch failed: ${profile?.message || `HTTP ${profileResp.status}`}`,
+    };
   }
-  const profile = (await profileResp.json()) as { sub?: string };
-  const authorUrn = `urn:li:person:${profile.sub || ''}`;
+  const authorUrn = `urn:li:person:${profile.sub}`;
 
   const media = ctx.media;
   const shareBody: any = {
@@ -1192,6 +1235,34 @@ export class SocialPublishingService {
             name: item.snippet?.title || account.accountName,
             picture: item.snippet?.thumbnails?.default?.url,
           },
+        };
+      }
+
+      if (account.platform === 'linkedin') {
+        const resp = await fetch('https://api.linkedin.com/v2/userinfo', {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const data = (await resp.json().catch(() => null)) as {
+          sub?: string;
+          name?: string;
+          given_name?: string;
+          family_name?: string;
+          picture?: string;
+          message?: string;
+        } | null;
+        if (!resp.ok || !data?.sub) {
+          return {
+            success: false,
+            error: `LinkedIn API error: ${data?.message || resp.status}. Reconnect LinkedIn from /social if the token expired.`,
+          };
+        }
+        const name =
+          [data.given_name, data.family_name].filter(Boolean).join(' ').trim() ||
+          data.name ||
+          account.accountName;
+        return {
+          success: true,
+          accountInfo: { name, picture: data.picture },
         };
       }
 

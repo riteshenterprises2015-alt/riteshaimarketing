@@ -6,13 +6,18 @@
  *   2. Owner-managed credentials saved from Settings, encrypted at rest:
  *      - "meta" app for Facebook Page + Instagram
  *      - "google" OAuth client shared by YouTube + Google Ads
+ *      - "linkedin" app for LinkedIn profile posting
  */
 import { env } from '../../config';
 import { db } from '../../lib/db';
 import { decrypt } from '../../lib/encryption';
 import { logger } from '../../lib/logger';
 import { META_GRAPH_VERSION } from '../../lib/meta-graph';
-import { getGoogleRedirectUris, resolveGoogleOAuthConfig } from '../integrations';
+import {
+  getGoogleRedirectUris,
+  resolveGoogleOAuthConfig,
+  resolveLinkedInOAuthConfig,
+} from '../integrations';
 
 export type OAuthPlatform = 'youtube' | 'facebook' | 'instagram' | 'linkedin';
 
@@ -155,7 +160,7 @@ async function resolveMetaFromDatabase(platform: 'facebook' | 'instagram'): Prom
 /**
  * Effective OAuth credentials for a platform: env first, then the owner-saved
  * encrypted config (Meta app for Facebook/Instagram, Google OAuth client for
- * YouTube). Returns null when unavailable.
+ * YouTube, LinkedIn app for LinkedIn). Returns null when unavailable.
  */
 export async function resolveOAuthCredentials(platform: OAuthPlatform): Promise<OAuthCredentials | null> {
   const envCreds = getEnvOAuthCredentials(platform);
@@ -167,6 +172,17 @@ export async function resolveOAuthCredentials(platform: OAuthPlatform): Promise<
         clientId: google.clientId,
         clientSecret: google.clientSecret,
         redirectUri: getGoogleRedirectUris().youtube,
+      };
+    }
+    return null;
+  }
+  if (platform === 'linkedin') {
+    const linkedin = await resolveLinkedInOAuthConfig();
+    if (linkedin.configured && linkedin.clientId && linkedin.clientSecret) {
+      return {
+        clientId: linkedin.clientId,
+        clientSecret: linkedin.clientSecret,
+        redirectUri: linkedin.redirectUri,
       };
     }
     return null;

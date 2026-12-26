@@ -7,6 +7,7 @@
  * - provider "fal": fal.ai API key for Wan 2.2 / LTX / Nano Banana models
  * - provider "google": Google Cloud OAuth client used by YouTube + Google Ads
  * - provider "google_ads": Google Ads account/customer ids + OAuth refresh token
+ * - provider "linkedin": LinkedIn app Client ID/Secret used by the LinkedIn Connect flow
  *
  * Secret values are stored encrypted via lib/encryption and are never returned
  * by summary helpers.
@@ -20,6 +21,7 @@ export const WHATSAPP_INTEGRATION_PROVIDER = 'whatsapp';
 export const FAL_INTEGRATION_PROVIDER = 'fal';
 export const GOOGLE_INTEGRATION_PROVIDER = 'google';
 export const GOOGLE_ADS_INTEGRATION_PROVIDER = 'google_ads';
+export const LINKEDIN_INTEGRATION_PROVIDER = 'linkedin';
 
 export type WhatsAppProviderId = 'twilio' | 'meta-whatsapp-business';
 
@@ -676,4 +678,124 @@ export async function saveGoogleAdsConfig(patch: Partial<StoredGoogleAdsConfig>,
       updatedBy: userId,
     },
   });
+}
+
+// ============================================================================
+// LinkedIn OAuth client (owner-saved encrypted Client ID/Secret + redirect URI)
+// ============================================================================
+
+export interface StoredLinkedInConfig {
+  clientId: string;
+  clientSecret: string;
+  savedAt?: string;
+}
+
+export interface ResolvedLinkedInConfig {
+  configured: boolean;
+  source: 'database' | 'environment' | 'none';
+  clientId?: string;
+  clientSecret?: string;
+  redirectUri: string;
+  updatedAt?: string | null;
+  error?: string;
+}
+
+export interface LinkedInIntegrationSummary {
+  provider: typeof LINKEDIN_INTEGRATION_PROVIDER;
+  name: string;
+  configured: boolean;
+  source: 'database' | 'environment' | 'none';
+  envManaged: boolean;
+  clientId: string | null;
+  clientSecretSaved: boolean;
+  redirectUri: string;
+  updatedAt: string | null;
+  error: string | null;
+}
+
+/** Redirect URI the LinkedIn app must whitelist for the Connect flow. */
+export function getLinkedInRedirectUri(): string {
+  return env.LINKEDIN_REDIRECT_URI || `${apiBaseUrl()}/api/social/oauth/linkedin/callback`;
+}
+
+export async function readStoredLinkedInConfig(): Promise<StoredLinkedInConfig | null> {
+  const stored = await readStoredConfig<StoredLinkedInConfig>(LINKEDIN_INTEGRATION_PROVIDER);
+  return stored.data;
+}
+
+/**
+ * Effective LinkedIn OAuth client: server env vars first
+ * (LINKEDIN_CLIENT_ID / LINKEDIN_CLIENT_SECRET), then the owner-saved encrypted
+ * "linkedin" config from Settings.
+ */
+export async function resolveLinkedInOAuthConfig(): Promise<ResolvedLinkedInConfig> {
+  const stored = await readStoredConfig<StoredLinkedInConfig>(LINKEDIN_INTEGRATION_PROVIDER);
+  const redirectUri = getLinkedInRedirectUri();
+  const envClientId = (env.LINKEDIN_CLIENT_ID || '').trim();
+  const envClientSecret = (env.LINKEDIN_CLIENT_SECRET || '').trim();
+  const updatedAt = stored.updatedAt ? stored.updatedAt.toISOString() : null;
+
+  if (envClientId && envClientSecret) {
+    return {
+      configured: true,
+      source: 'environment',
+      clientId: envClientId,
+      clientSecret: envClientSecret,
+      redirectUri,
+      updatedAt,
+    };
+  }
+  if (stored.data?.clientId && stored.data?.clientSecret) {
+    return {
+      configured: true,
+      source: 'database',
+      clientId: stored.data.clientId.trim(),
+      clientSecret: stored.data.clientSecret.trim(),
+      redirectUri,
+      updatedAt,
+    };
+  }
+  if (stored.error) {
+    return { configured: false, source: 'database', redirectUri, updatedAt, error: stored.error };
+  }
+  return { configured: false, source: 'none', redirectUri, updatedAt };
+}
+
+export async function saveLinkedInConfig(clientId: string, clientSecret: string, userId: string) {
+  const payload: StoredLinkedInConfig = {
+    clientId: clientId.trim(),
+    clientSecret: clientSecret.trim(),
+    savedAt: new Date().toISOString(),
+  };
+  return db.integrationConfig.upsert({
+    where: { provider: LINKEDIN_INTEGRATION_PROVIDER },
+    update: {
+      appId: payload.clientId,
+      appSecretEncrypted: encrypt(JSON.stringify(payload)),
+      updatedBy: userId,
+    },
+    create: {
+      provider: LINKEDIN_INTEGRATION_PROVIDER,
+      appId: payload.clientId,
+      appSecretEncrypted: encrypt(JSON.stringify(payload)),
+      updatedBy: userId,
+    },
+  });
+}
+
+/** Safe LinkedIn setup summary for Settings UI (no secret returned). */
+export async function getLinkedInIntegrationSummary(): Promise<LinkedInIntegrationSummary> {
+  const cfg = await resolveLinkedInOAuthConfig();
+  return {
+    provider: LINKEDIN_INTEGRATION_PROVIDER,
+    name: 'LinkedIn OAuth — Profile & Company posting',
+    configured: cfg.configured,
+    source: cfg.source,
+    envManaged: cfg.source === 'environment',
+    clientId: cfg.clientId ?? null,
+    clientSecretSaved: !!cfg.clientSecret,
+    redirectUri: cfg.redirectUri,
+    updatedAt: cfg.updatedAt ?? null,
+    error: cfg.error ?? null,
+  };
 }

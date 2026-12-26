@@ -16,16 +16,20 @@ import {
   getFalIntegrationSummary,
   getGoogleAdsIntegrationSummary,
   getGoogleIntegrationSummary,
+  getLinkedInIntegrationSummary,
   getWhatsAppIntegrationSummary,
   GOOGLE_ADS_INTEGRATION_PROVIDER,
   GOOGLE_INTEGRATION_PROVIDER,
+  LINKEDIN_INTEGRATION_PROVIDER,
   normalizeGoogleAdsCustomerId,
   readStoredGoogleConfig,
+  readStoredLinkedInConfig,
   readStoredWhatsAppConfig,
   resolveWhatsAppConfig,
   saveFalConfig,
   saveGoogleAdsConfig,
   saveGoogleConfig,
+  saveLinkedInConfig,
   saveWhatsAppConfig,
   StoredGoogleAdsConfig,
   StoredWhatsAppConfig,
@@ -62,11 +66,12 @@ router.get(
   authorize('owner'),
   async (_req: Request, res: Response) => {
     const meta = await getMetaIntegrationSummary();
-    const [whatsapp, fal, google, googleAds] = await Promise.all([
+    const [whatsapp, fal, google, googleAds, linkedin] = await Promise.all([
       getWhatsAppIntegrationSummary(),
       getFalIntegrationSummary(),
       getGoogleIntegrationSummary(),
       getGoogleAdsIntegrationSummary(),
+      getLinkedInIntegrationSummary(),
     ]);
     res.json({
       meta,
@@ -74,6 +79,7 @@ router.get(
       fal,
       google,
       googleAds,
+      linkedin,
       docsUrl: META_DOCS_URL,
       message: 'Integration secrets are stored encrypted and are never returned by the API.',
     });
@@ -732,6 +738,100 @@ router.delete(
           : 'Saved Google Ads settings and connection removed. No campaigns were changed and no spend occurred.'
         : 'No saved Google Ads settings were found.',
       googleAds,
+    });
+  }
+);
+
+// ============================================================================
+// LinkedIn OAuth app (owner-only, encrypted): Client ID + Client Secret so the
+// LinkedIn Connect button on /social becomes active without a server deploy.
+// ============================================================================
+
+const LinkedInSetupSchema = z.object({
+  clientId: z
+    .string()
+    .trim()
+    .min(6, 'LinkedIn Client ID looks too short. Copy it from the LinkedIn Developer app → Auth tab.')
+    .max(200, 'LinkedIn Client ID is too long.'),
+  clientSecret: z
+    .string()
+    .trim()
+    .max(500, 'LinkedIn Client Secret is too long.')
+    .optional()
+    .or(z.literal('')),
+});
+
+router.put(
+  '/settings/integrations/linkedin',
+  authenticate,
+  authorize('owner'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const parsed = LinkedInSetupSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid LinkedIn credentials',
+        details: parsed.error.issues,
+      });
+    }
+    const clientId = parsed.data.clientId;
+    if (/\s/.test(clientId)) {
+      return res.status(400).json({ error: 'LinkedIn Client ID must not contain spaces.' });
+    }
+    const existing = await readStoredLinkedInConfig();
+    const newSecret = (parsed.data.clientSecret || '').trim();
+    if (!newSecret && !existing?.clientSecret) {
+      return res.status(400).json({
+        error: 'LinkedIn Client Secret is required the first time you save credentials.',
+      });
+    }
+    const saved = await saveLinkedInConfig(clientId, newSecret || existing!.clientSecret, req.user!.id);
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'integration_config_updated',
+        resourceType: 'integration_config',
+        resourceId: saved.id,
+        details: { provider: LINKEDIN_INTEGRATION_PROVIDER, appId: saved.appId, secretUpdated: !!newSecret },
+      },
+    });
+    const linkedin = await getLinkedInIntegrationSummary();
+    res.json({
+      message: linkedin.configured
+        ? 'LinkedIn OAuth credentials saved (encrypted). Connect LinkedIn is now active on /social.'
+        : 'LinkedIn OAuth credentials saved, but they are incomplete. Please review and save again.',
+      linkedin,
+    });
+  }
+);
+
+router.delete(
+  '/settings/integrations/linkedin',
+  authenticate,
+  authorize('owner'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const existing = await db.integrationConfig.findUnique({
+      where: { provider: LINKEDIN_INTEGRATION_PROVIDER },
+    });
+    if (existing) {
+      await deleteIntegrationConfig(LINKEDIN_INTEGRATION_PROVIDER);
+      await db.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'integration_config_deleted',
+          resourceType: 'integration_config',
+          resourceId: existing.id,
+          details: { provider: LINKEDIN_INTEGRATION_PROVIDER },
+        },
+      });
+    }
+    const linkedin = await getLinkedInIntegrationSummary();
+    res.json({
+      message: existing
+        ? linkedin.configured
+          ? 'Saved LinkedIn credentials removed. Server env LinkedIn credentials are still active.'
+          : 'Saved LinkedIn credentials removed. LinkedIn Connect stays disabled until credentials are saved again.'
+        : 'No saved LinkedIn credentials were found.',
+      linkedin,
     });
   }
 );
