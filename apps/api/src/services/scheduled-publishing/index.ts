@@ -73,33 +73,75 @@ export interface CronRunSummary {
 }
 
 let isRunning = false;
-/** Postgres advisory lock key serializing runs across serverless instances. */
-const PUBLISH_RUN_LOCK_KEY = 728391042;
+/**
+ * Cross-instance run lock.
+ *
+ * Prod runs through Supabase's transaction pooler with connection_limit=1, so
+ * holding a Prisma interactive transaction (with an advisory lock) across the
+ * whole run starves the pool and deadlocks runInternal's own db.* queries.
+ * Instead we claim a dedicated coordination row in the existing audit_logs
+ * table with a fixed primary key: the primary key makes the claim atomic
+ * across all instances, it holds no database connection, and works through
+ * transaction poolers. The row is deleted when the run ends; if an instance
+ * dies mid-run the lease expires and the next run takes over.
+ */
+const PUBLISH_RUN_LOCK_ID = '6f2f5f0e-6a49-4b0a-9d5c-7c1f6e2a9b01';
+const PUBLISH_RUN_LEASE_MS = 5 * 60 * 1000;
+
+async function acquirePublishRunLease(now: Date): Promise<boolean> {
+  const expiredBefore = new Date(now.getTime() - PUBLISH_RUN_LEASE_MS);
+  await db.auditLog.deleteMany({
+    where: {
+      id: PUBLISH_RUN_LOCK_ID,
+      action: 'scheduled_publish_lock',
+      createdAt: { lt: expiredBefore },
+    },
+  });
+  try {
+    await db.auditLog.create({
+      data: {
+        id: PUBLISH_RUN_LOCK_ID,
+        action: 'scheduled_publish_lock',
+        resourceType: 'scheduled_publish_run',
+        resourceId: PUBLISH_RUN_LOCK_ID,
+        details: {
+          acquiredAt: now.toISOString(),
+          leaseUntil: new Date(now.getTime() + PUBLISH_RUN_LEASE_MS).toISOString(),
+        },
+      },
+    });
+    return true;
+  } catch (err: any) {
+    // P2002 = unique constraint (another instance already holds the lease).
+    if (err?.code === 'P2002') return false;
+    throw err;
+  }
+}
+
+async function releasePublishRunLease(): Promise<void> {
+  try {
+    await db.auditLog.deleteMany({
+      where: { id: PUBLISH_RUN_LOCK_ID, action: 'scheduled_publish_lock' },
+    });
+  } catch (err: any) {
+    logger.warn({ error: err?.message }, 'Could not release scheduled publishing run lease');
+  }
+}
 
 export async function runScheduledPublishing(options: CronRunOptions = {}): Promise<CronRunSummary> {
   if (isRunning) {
     throw new ApprovalFlowError(409, 'Scheduled publishing run is already in progress');
   }
   isRunning = true;
+  let leaseHeld = false;
   try {
-    // Cross-instance mutex (safe through connection poolers): a concurrent run
-    // waits here, then re-checks already-published rows and skips them, so the
-    // same due post can never be published twice by overlapping triggers.
-    return await db.$transaction(
-      async (tx) => {
-        await tx.$queryRaw`SELECT 1 AS ok FROM (SELECT pg_advisory_xact_lock(${PUBLISH_RUN_LOCK_KEY}::bigint)) AS _lock`;
-        return runInternal(options);
-      },
-      { timeout: 110_000, maxWait: 10_000 }
-    );
-  } catch (err: any) {
-    if (err instanceof ApprovalFlowError) throw err;
-    const message = String(err?.message || '');
-    if (err?.code === 'P2028' || /timeout|timed out|Transaction already closed/i.test(message)) {
+    leaseHeld = await acquirePublishRunLease(new Date());
+    if (!leaseHeld) {
       throw new ApprovalFlowError(409, 'Scheduled publishing run is already in progress');
     }
-    throw err;
+    return await runInternal(options);
   } finally {
+    if (leaseHeld) await releasePublishRunLease();
     isRunning = false;
   }
 }
