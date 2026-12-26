@@ -22,7 +22,7 @@ import {
   GoogleAdsCampaignPerformanceSchema,
   GoogleAdsLandingPageSuggestionsSchema,
 } from '../../shared';
-import { googleAdsService } from '../../services/google-ads';
+import { googleAdsNotConfiguredMessage, googleAdsService } from '../../services/google-ads';
 import { metaAdsService } from '../../services/meta-ads';
 import {
   getGoogleAdsIntegrationSummary,
@@ -220,11 +220,13 @@ router.get(
   async (_req: Request, res: Response) => {
     const summary = await getGoogleAdsIntegrationSummary();
     if (!summary.configured) {
-      // Unconfigured is an expected state, not a server error.
+      // Unconfigured is an expected state, not a server error. Explain exactly
+      // which settings are still missing so the /ads page can show next steps.
+      const cfg = await resolveGoogleAdsConfig();
       return res.json({
         configured: false,
         info: null,
-        error: summary.error || 'Google Ads is not configured yet.',
+        error: summary.error || googleAdsNotConfiguredMessage(cfg),
       });
     }
     try {
