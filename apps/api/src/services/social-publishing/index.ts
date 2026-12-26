@@ -8,6 +8,7 @@ import { logger } from '../../lib/logger';
 import { db } from '../../lib/db';
 import { encrypt, decrypt } from '../../lib/encryption';
 import { META_GRAPH_VERSION } from '../../lib/meta-graph';
+import { isKnownVideoPageUrl } from '../../lib/video-url';
 import {
   ApprovalFlowError,
   resolveLatestMedia,
@@ -83,6 +84,8 @@ export interface PublishResult {
   externalUrl?: string;
   error?: string;
   scheduledFor?: Date;
+  /** True when this exact version was already published to the platform and no duplicate post was made. */
+  alreadyPublished?: boolean;
 }
 
 export interface MetaAccountInfo {
@@ -547,6 +550,13 @@ async function publishToYouTube(
   ctx: PublisherContext
 ): Promise<PublishResult> {
   const media = ctx.media;
+  if (media && isKnownVideoPageUrl(media.url)) {
+    return {
+      success: false,
+      error:
+        'YouTube upload needs a direct video file (MP4/MOV) URL — a YouTube/Vimeo page link cannot be uploaded as a video file.',
+    };
+  }
   if (!media || media.type !== 'video') {
     return {
       success: false,
@@ -648,6 +658,111 @@ async function publishToYouTube(
   };
 }
 
+/**
+ * How Facebook should publish the approved media:
+ * - "link": a YouTube/Vimeo page URL is an HTML page, not a downloadable media
+ *   file. Meta's /videos and /photos endpoints reject it (e.g. error 351
+ *   "Corrupt Video"), so share it on the Page feed and let Facebook render the
+ *   playable link preview.
+ * - "photo" / "video": direct media URLs go through /photos or /videos.
+ * - "text": no media attached.
+ */
+export function facebookPublishMediaKind(
+  media: ResolvedMedia | null
+): 'link' | 'photo' | 'video' | 'text' {
+  if (!media) return 'text';
+  if (isKnownVideoPageUrl(media.url)) return 'link';
+  return media.type === 'video' ? 'video' : 'photo';
+}
+
+/**
+ * Instagram can only publish real image/video files fetched from a direct
+ * public URL. It has no link-post format, so a YouTube/Vimeo page link must be
+ * rejected before calling Meta with an actionable message.
+ */
+export function instagramUnsupportedMediaReason(media: ResolvedMedia | null): string | null {
+  if (!media) {
+    return 'Instagram requires an approved image or video. Upload media and get a fresh owner approval.';
+  }
+  if (isKnownVideoPageUrl(media.url)) {
+    return (
+      'Instagram cannot publish a YouTube/Vimeo page link as a post: it needs a direct image (JPG/PNG) ' +
+      'or video (MP4/MOV) file URL. Upload the actual media file for Instagram, or remove Instagram ' +
+      "from this item's target platforms."
+    );
+  }
+  return null;
+}
+
+const IG_CONTAINER_POLL_INTERVAL_MS = 2000;
+const IG_CONTAINER_MAX_WAIT_MS = 45_000;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Instagram processes media containers asynchronously. Calling media_publish
+ * before the container reaches FINISHED fails with 9007 / 2207027
+ * "Media ID is not available — The media is not ready for publishing".
+ */
+export async function waitForInstagramContainer(
+  creationId: string,
+  accessToken: string,
+  options: { pollIntervalMs?: number; maxWaitMs?: number } = {}
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const pollIntervalMs = options.pollIntervalMs ?? IG_CONTAINER_POLL_INTERVAL_MS;
+  const maxWaitMs = options.maxWaitMs ?? IG_CONTAINER_MAX_WAIT_MS;
+  const deadline = Date.now() + maxWaitMs;
+  let lastStatus = 'UNKNOWN';
+
+  for (;;) {
+    let resp: Response;
+    try {
+      resp = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${creationId}?fields=status_code,status&access_token=${encodeURIComponent(
+          accessToken
+        )}`
+      );
+    } catch (err: any) {
+      return {
+        ok: false,
+        error: `Instagram container status check failed: ${err?.message || 'network error'}`,
+      };
+    }
+    if (!resp.ok) {
+      const text = await resp.text().catch(() => '');
+      return {
+        ok: false,
+        error: `Instagram container status check failed: ${resp.status} ${text}`,
+      };
+    }
+
+    const data = (await resp.json().catch(() => ({}))) as { status_code?: string; status?: string };
+    lastStatus = String(data.status_code || 'UNKNOWN').toUpperCase();
+    if (lastStatus === 'FINISHED') return { ok: true };
+    if (lastStatus === 'ERROR' || lastStatus === 'EXPIRED') {
+      return {
+        ok: false,
+        error:
+          `Instagram could not process the approved media (${lastStatus}` +
+          `${data.status ? `: ${data.status}` : ''}). Make sure the media URL is a publicly ` +
+          'reachable direct image/video file (JPG/PNG/MP4/MOV).',
+      };
+    }
+
+    if (Date.now() + pollIntervalMs > deadline) {
+      return {
+        ok: false,
+        error:
+          `Instagram media is still processing (status ${lastStatus}) after ` +
+          `${Math.round(maxWaitMs / 1000)}s. Try publishing again in a minute.`,
+      };
+    }
+    await sleep(pollIntervalMs);
+  }
+}
+
 async function publishToFacebook(
   accessToken: string,
   input: PublishInput,
@@ -658,19 +773,24 @@ async function publishToFacebook(
   const graph = `https://graph.facebook.com/${META_GRAPH_VERSION}/${targetId}`;
   const message = withTargetUrl(version.facebookCaption || version.caption || '', ctx.targetUrl);
   const media = ctx.media;
+  const mediaKind = facebookPublishMediaKind(media);
 
   let endpoint: string;
   let body: Record<string, any>;
   let preferPostId = false;
 
-  if (media && media.type === 'image') {
+  if (mediaKind === 'link') {
+    // YouTube / Vimeo page URL: share as a Page feed link post (playable preview).
+    endpoint = `${graph}/feed`;
+    body = { message, link: media!.url, access_token: accessToken };
+  } else if (mediaKind === 'photo') {
     // Publish a photo using the public URL the owner approved.
     endpoint = `${graph}/photos`;
-    body = { url: media.url, caption: message, published: true, access_token: accessToken };
+    body = { url: media!.url, caption: message, published: true, access_token: accessToken };
     preferPostId = true;
-  } else if (media && media.type === 'video') {
+  } else if (mediaKind === 'video') {
     endpoint = `${graph}/videos`;
-    body = { file_url: media.url, description: message, access_token: accessToken };
+    body = { file_url: media!.url, description: message, access_token: accessToken };
   } else {
     endpoint = `${graph}/feed`;
     body = { message, access_token: accessToken };
@@ -703,10 +823,11 @@ async function publishToInstagram(
   ctx: PublisherContext
 ): Promise<PublishResult> {
   const media = ctx.media;
-  if (!media) {
+  const unsupportedReason = instagramUnsupportedMediaReason(media);
+  if (unsupportedReason || !media) {
     return {
       success: false,
-      error: 'Instagram requires an approved image or video. Upload media and get a fresh owner approval.',
+      error: unsupportedReason || 'Instagram requires an approved image or video.',
     };
   }
 
@@ -738,7 +859,13 @@ async function publishToInstagram(
     return { success: false, error: 'Instagram container creation returned no ID' };
   }
 
-  // Step 2: Publish
+  // Step 2: wait for Meta to finish processing the container before publishing.
+  const ready = await waitForInstagramContainer(creationId, accessToken);
+  if (!ready.ok) {
+    return { success: false, error: ready.error };
+  }
+
+  // Step 3: Publish
   const publishResp = await fetch(
     `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media_publish`,
     {
@@ -927,6 +1054,56 @@ export class SocialPublishingService {
 
     const publisher = this.publishers[input.platform];
     if (!publisher) throw new ApprovalFlowError(400, `No publisher for ${input.platform}`);
+
+    // Idempotency: never post the same approved version to the same platform
+    // twice (e.g. clicking Publish twice, retrying after another platform
+    // failed, or overlapping cron runs). Return the existing live post.
+    const alreadyPublished = await db.publishedContent.findFirst({
+      where: {
+        contentItemId: item.id,
+        contentVersionId: version.id,
+        platform: input.platform,
+        status: 'PUBLISHED',
+        externalPostId: { not: null },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (alreadyPublished?.externalPostId) {
+      if (input.retryOfId) {
+        const existing = await db.publishedContent.findUnique({ where: { id: input.retryOfId } });
+        if (existing) {
+          await db.publishedContent.update({
+            where: { id: existing.id },
+            data: {
+              status: 'PUBLISHED',
+              externalPostId: alreadyPublished.externalPostId,
+              externalUrl: alreadyPublished.externalUrl,
+              approvalId: alreadyPublished.approvalId ?? existing.approvalId ?? null,
+              publishedAt: alreadyPublished.publishedAt ?? new Date(),
+              errorMessage: null,
+              retryCount: (existing.retryCount || 0) + 1,
+            },
+          });
+        }
+      }
+      await markContentPublishedIfComplete(item.id, version.id, item.targetPlatforms);
+      const result: PublishResult = {
+        success: true,
+        externalPostId: alreadyPublished.externalPostId,
+        externalUrl: alreadyPublished.externalUrl ?? undefined,
+        alreadyPublished: true,
+      };
+      logger.info(
+        {
+          platform: input.platform,
+          contentItemId: item.id,
+          contentVersionId: version.id,
+          externalPostId: alreadyPublished.externalPostId,
+        },
+        'Social publish skipped: already published for this exact version'
+      );
+      return result;
+    }
 
     const accessToken = decrypt(account.accessTokenEncrypted);
     const ctx: PublisherContext = {

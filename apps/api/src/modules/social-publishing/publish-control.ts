@@ -48,29 +48,20 @@ router.post(
     }
 
     const user = getUser(req);
-    const version = published.contentItem?.versions[0];
-    if (!version) return res.status(400).json({ error: 'No version found' });
+    // Retry the exact version that failed. The service re-validates the owner
+    // approval and updates this FAILED row in place (retryOfId) so no duplicate
+    // PublishedContent history row is created.
+    const versionId = published.contentVersionId || published.contentItem?.versions[0]?.id;
+    if (!versionId) return res.status(400).json({ error: 'No version found' });
 
     // Retry publishing
     try {
       const result = await socialPublishingService.publish({
         contentItemId: published.contentItemId,
-        contentVersionId: version.id,
+        contentVersionId: versionId,
         platform: published.platform as SocialPlatform,
         socialAccountId: published.socialAccountId,
-        scheduledFor: undefined,
-      });
-
-      const updated = await db.publishedContent.update({
-        where: { id: published.id },
-        data: {
-          status: result.success ? 'PUBLISHED' : 'FAILED',
-          externalPostId: result.externalPostId,
-          externalUrl: result.externalUrl,
-          publishedAt: result.success ? new Date() : undefined,
-          errorMessage: result.error,
-          retryCount: published.retryCount + 1,
-        },
+        retryOfId: published.id,
       });
 
       await db.auditLog.create({
@@ -79,11 +70,23 @@ router.post(
           action: 'social_publish_retry',
           resourceType: 'published_content',
           resourceId: published.id,
-          details: { platform: published.platform, success: result.success, error: result.error },
+          details: {
+            platform: published.platform,
+            success: result.success,
+            error: result.error,
+            externalPostId: result.externalPostId,
+            alreadyPublished: result.alreadyPublished === true,
+          },
         },
       });
 
-      res.json({ success: result.success, externalPostId: result.externalPostId, error: result.error });
+      res.json({
+        success: result.success,
+        externalPostId: result.externalPostId,
+        externalUrl: result.externalUrl,
+        error: result.error,
+        alreadyPublished: result.alreadyPublished === true,
+      });
     } catch (err: any) {
       await db.publishedContent.update({
         where: { id: published.id },

@@ -18,7 +18,13 @@ vi.mock('../src/config', () => ({
   },
 }));
 
-import { getOAuthUrl } from '../src/services/social-publishing';
+import {
+  getOAuthUrl,
+  facebookPublishMediaKind,
+  instagramUnsupportedMediaReason,
+  waitForInstagramContainer,
+} from '../src/services/social-publishing';
+import type { ResolvedMedia } from '../src/services/content-approval';
 
 describe('Social Publishing OAuth URLs', () => {
   it('generates YouTube OAuth URL', () => {
@@ -90,5 +96,112 @@ describe('Social Publishing platform coverage', () => {
     for (const p of platforms) {
       expect(() => getOAuthUrl(p)).not.toThrow();
     }
+  });
+});
+
+function media(overrides: Partial<ResolvedMedia>): ResolvedMedia {
+  return {
+    mediaId: 'media-1',
+    url: 'https://cdn.example.com/media.jpg',
+    type: 'image',
+    ...overrides,
+  };
+}
+
+describe('Meta publishing media handling', () => {
+  const youtubeShort = 'https://www.youtube.com/shorts/rwpqiM59znk';
+
+  it('classifies direct images, direct videos, page links and missing media for Facebook', () => {
+    expect(facebookPublishMediaKind(null)).toBe('text');
+    expect(facebookPublishMediaKind(media({ type: 'image' }))).toBe('photo');
+    expect(
+      facebookPublishMediaKind(media({ type: 'video', url: 'https://cdn.example.com/reel.mp4' }))
+    ).toBe('video');
+    // A YouTube Shorts page URL is an HTML page, not a downloadable video file:
+    // share it as a Page feed link post so Facebook renders the playable preview.
+    expect(facebookPublishMediaKind(media({ type: 'video', url: youtubeShort }))).toBe('link');
+  });
+
+  it('rejects page URLs for Instagram with an actionable message before calling Meta', () => {
+    expect(instagramUnsupportedMediaReason(null)).toContain('requires an approved image or video');
+    expect(
+      instagramUnsupportedMediaReason(media({ type: 'video', url: youtubeShort }))
+    ).toContain('cannot publish a YouTube/Vimeo page link');
+    expect(
+      instagramUnsupportedMediaReason(media({ type: 'image', url: 'https://cdn.example.com/a.jpg' }))
+    ).toBeNull();
+    expect(
+      instagramUnsupportedMediaReason(media({ type: 'video', url: 'https://cdn.example.com/a.mp4' }))
+    ).toBeNull();
+  });
+});
+
+describe('Instagram container readiness polling', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const jsonResponse = (body: any) =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+  it('waits until the container status_code is FINISHED before media_publish', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ status_code: 'IN_PROGRESS' }))
+      .mockResolvedValueOnce(jsonResponse({ status_code: 'FINISHED', status: 'ready' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await waitForInstagramContainer('container-1', 'token-1', {
+      pollIntervalMs: 1,
+      maxWaitMs: 500,
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const polledUrl = String(fetchMock.mock.calls[0][0]);
+    expect(polledUrl).toContain('/container-1?fields=status_code,status');
+    expect(polledUrl).toContain('access_token=token-1');
+  });
+
+  it('returns the Meta processing error instead of publishing an ERROR container', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({ status_code: 'ERROR', status: 'Video download failed' })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await waitForInstagramContainer('container-2', 'token-1', {
+      pollIntervalMs: 1,
+      maxWaitMs: 500,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toContain('could not process');
+      expect(result.error).toContain('Video download failed');
+    }
+  });
+
+  it('stops polling with an actionable timeout when Meta keeps processing', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async () => jsonResponse({ status_code: 'IN_PROGRESS' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await waitForInstagramContainer('container-3', 'token-1', {
+      pollIntervalMs: 5,
+      maxWaitMs: 20,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toContain('still processing');
+      expect(result.error).toContain('IN_PROGRESS');
+    }
+    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 });

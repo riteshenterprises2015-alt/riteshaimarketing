@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { whatsAppService, normalizePhoneNumber, toTwilioAddress, toMetaAddress } from '../src/services/whatsapp';
+import {
+  whatsAppService,
+  normalizePhoneNumber,
+  toTwilioAddress,
+  toMetaAddress,
+  formatMetaWhatsAppSendError,
+} from '../src/services/whatsapp';
 import { extractWebhookMessage, extractMetaStatusUpdates } from '../src/modules/whatsapp/routes';
 import { PrismaClient } from '@prisma/client';
 
@@ -103,6 +109,65 @@ describe('WhatsApp Service (no DB)', () => {
 
   it('isConfigured returns boolean', async () => {
     expect(typeof (await whatsAppService.isConfigured())).toBe('boolean');
+  });
+});
+
+describe('Meta WhatsApp send error mapping', () => {
+  const metaError = (code: number, message: string, details?: string) =>
+    JSON.stringify({
+      error: {
+        code,
+        message,
+        ...(details ? { error_data: { details } } : {}),
+      },
+    });
+
+  it('explains 131037 display-name approval block for 555 test numbers', () => {
+    const msg = formatMetaWhatsAppSendError(
+      400,
+      metaError(
+        131037,
+        '(#131037) WhatsApp provided number needs display name approval before message can be sent.'
+      )
+    );
+    expect(msg).toContain('Meta WhatsApp error 131037');
+    expect(msg).toContain('display name');
+    expect(msg).toContain('WhatsApp Manager');
+  });
+
+  it('explains 131047 closed 24-hour window and the Utility template requirement', () => {
+    const msg = formatMetaWhatsAppSendError(
+      400,
+      metaError(131047, '(#131047) Re-engagement message')
+    );
+    expect(msg).toContain('Meta WhatsApp error 131047');
+    expect(msg).toContain('24-hour');
+    expect(msg).toContain('Utility template');
+  });
+
+  it('surfaces payment method blocks (131042 / 141006)', () => {
+    for (const code of [131042, 141006]) {
+      const msg = formatMetaWhatsAppSendError(
+        402,
+        metaError(code, 'There is an error with the payment method.')
+      );
+      expect(msg).toContain(`Meta WhatsApp error ${code}`);
+      expect(msg).toContain('payment method');
+      expect(msg).toContain('Billing & payments');
+    }
+  });
+
+  it('explains invalid tokens (190) and preserves unknown provider errors', () => {
+    expect(formatMetaWhatsAppSendError(401, metaError(190, 'Invalid OAuth access token'))).toContain(
+      'access token invalid'
+    );
+    const unknown = formatMetaWhatsAppSendError(
+      500,
+      metaError(999999, 'Something unexpected happened')
+    );
+    expect(unknown).toContain('Meta WhatsApp error 999999');
+    expect(unknown).toContain('Something unexpected happened');
+    expect(formatMetaWhatsAppSendError(503, 'gateway down')).toContain('gateway down');
   });
 });
 

@@ -155,6 +155,13 @@ export async function requestContentApproval(options: {
   contentItemId: string;
   whatsappTo?: string | null;
   actorUserId?: string | null;
+  /**
+   * Explicit owner/user action ("Send/Resend WhatsApp approval"): if an
+   * unexpired PENDING approval already exists for the latest version, re-send
+   * that same approval's WhatsApp message instead of throwing 409.
+   * Cron/automatic callers keep the default false so they never spam resends.
+   */
+  resendPending?: boolean;
 }): Promise<{
   approvalId: string;
   expiresAt: Date;
@@ -163,6 +170,7 @@ export async function requestContentApproval(options: {
   provider: string;
   contentItemId: string;
   contentVersionId: string;
+  resent?: boolean;
 }> {
   const item = await db.contentItem.findUnique({
     where: { id: options.contentItemId },
@@ -193,20 +201,80 @@ export async function requestContentApproval(options: {
   }
 
   const now = new Date();
+  const matchingPending = item.approvals.find(
+    (pending) => pending.contentVersionId === latestVersion.id && pending.expiresAt > now
+  );
+
   for (const pending of item.approvals) {
-    if (pending.contentVersionId === latestVersion.id && pending.expiresAt > now) {
-      throw new ApprovalFlowError(409, 'A pending approval already exists for this content item', {
-        approvalId: pending.id,
-        expiresAt: pending.expiresAt,
-      });
-    }
-    if (pending.expiresAt > now) {
-      // A newer version is being sent for approval; the old request is obsolete.
+    // A pending request for a newer/older version is obsolete once we send a
+    // fresh request for the latest version. Handled after this loop.
+    if (pending.contentVersionId !== latestVersion.id && pending.expiresAt > now) {
       await db.approval.update({
         where: { id: pending.id },
         data: { decision: 'EXPIRED' },
       });
     }
+  }
+
+  if (matchingPending) {
+    if (!options.resendPending) {
+      throw new ApprovalFlowError(409, 'A pending approval already exists for this content item', {
+        approvalId: matchingPending.id,
+        expiresAt: matchingPending.expiresAt,
+        canResend: true,
+      });
+    }
+
+    // Re-send the same approval (same ID/code + snapshotted preview) so an
+    // undelivered/failed WhatsApp request can be retried without creating a
+    // duplicate PENDING approval that would block the item.
+    const resend = await whatsAppService.resendApproval(matchingPending, {
+      title: item.title,
+      hashtags: Array.isArray(latestVersion.hashtags) ? latestVersion.hashtags.map(String) : [],
+      scheduledFor: item.scheduledFor,
+      whatsappTo: to,
+    });
+
+    if (!resend.sendResult.success) {
+      // Keep the existing approval PENDING — the owner still needs to receive
+      // it later; record why this resend attempt failed.
+      await db.auditLog.create({
+        data: {
+          userId: options.actorUserId || undefined,
+          action: 'whatsapp_approval_resend_failed',
+          resourceType: 'approval',
+          resourceId: matchingPending.id,
+          details: {
+            contentItemId: item.id,
+            contentVersionId: latestVersion.id,
+            error: resend.sendResult.error || 'Unknown WhatsApp send error',
+          },
+        },
+      });
+    } else {
+      await db.contentItem.update({
+        where: { id: item.id },
+        data: {
+          status: 'PENDING_APPROVAL',
+          approvedVersionId: null,
+          approvedAt: null,
+          approvedBy: null,
+          approvalExpiresAt: null,
+          rejectionReason: null,
+        },
+      });
+    }
+
+    return {
+      approvalId: matchingPending.id,
+      expiresAt: matchingPending.expiresAt,
+      sendResult: resend.sendResult,
+      mock: resend.sendResult.mock === true || resend.mock,
+      provider: resend.provider,
+      contentItemId: item.id,
+      contentVersionId: latestVersion.id,
+      resent: true,
+    };
   }
 
   const media = await resolveLatestMedia(item.id, latestVersion.id);

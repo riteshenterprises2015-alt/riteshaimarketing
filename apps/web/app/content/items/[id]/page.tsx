@@ -350,7 +350,10 @@ export default function ContentDetailPage() {
   const st = statusInfo(item.status);
   const latestVersion = latestVersionOf(item);
   const pendingApproval = item.approvals.find(
-    (a) => String(a.decision).toUpperCase() === 'PENDING' && new Date(a.expiresAt) > new Date()
+    (a) =>
+      String(a.decision).toUpperCase() === 'PENDING' &&
+      new Date(a.expiresAt) > new Date() &&
+      (!latestVersion || a.contentVersionId === latestVersion.id)
   );
   const hasPending = !!pendingApproval;
   const isLiveItem = item.status === 'PUBLISHED';
@@ -452,18 +455,18 @@ export default function ContentDetailPage() {
               <button
                 type="button"
                 onClick={sendForApproval}
-                disabled={busy !== null || item.versions.length === 0 || hasPending}
+                disabled={busy !== null || item.versions.length === 0}
                 title={
                   item.versions.length === 0
                     ? 'Add a version first (AI generator or manual version)'
                     : hasPending
-                    ? 'A pending approval already exists'
+                    ? 'Pending approval ka WhatsApp message dobara bhejein (same approval code)'
                     : ''
                 }
                 className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
               >
                 {busy === 'send' ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                Send for WhatsApp approval
+                {hasPending ? 'Resend WhatsApp approval' : 'Send for WhatsApp approval'}
               </button>
               <Link
                 href={`/content/generate?contentItemId=${item.id}`}
@@ -486,7 +489,7 @@ export default function ContentDetailPage() {
             )}
             {hasPending && (
               <p className="text-xs text-amber-700 mt-2">
-                A WhatsApp approval request is pending (sent to {pendingApproval?.whatsappTo || OWNER_WHATSAPP}, expires {formatDateTime(pendingApproval?.expiresAt)}). Decide it in the Approvals tab or on the Approvals page.
+                A WhatsApp approval request is pending (sent to {pendingApproval?.whatsappTo || OWNER_WHATSAPP}, expires {formatDateTime(pendingApproval?.expiresAt)}). Agar WhatsApp par message nahi mila ho to &ldquo;Resend WhatsApp approval&rdquo; dabayein — same approval code dobara bheja jayega.
               </p>
             )}
           </div>

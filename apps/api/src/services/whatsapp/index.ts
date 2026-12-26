@@ -13,6 +13,7 @@ import { env } from '../../config';
 import { logger } from '../../lib/logger';
 import { db } from '../../lib/db';
 import { META_GRAPH_VERSION } from '../../lib/meta-graph';
+import { isKnownVideoPageUrl } from '../../lib/video-url';
 import { computeApprovalAuthorizationExpiry } from '../content-approval/expiry';
 import { resolveWhatsAppConfig, ResolvedWhatsAppConfig } from '../integrations';
 
@@ -123,6 +124,69 @@ export interface WhatsAppSendResult {
   success: boolean;
   error?: string;
   mock?: boolean;
+}
+
+/**
+ * Turn a raw Meta Cloud API send error into an actionable owner-facing message.
+ * Meta puts the useful info in the JSON error's `code`, `message` and
+ * `error_data.details`; the raw HTTP body alone leaves the owner guessing.
+ */
+export function formatMetaWhatsAppSendError(httpStatus: number, rawText: string): string {
+  let parsed: any = null;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    /* provider returned plain text */
+  }
+  const err = parsed?.error;
+  const numericCode = typeof err?.code === 'number' ? err.code : Number(err?.code);
+  const code = Number.isFinite(numericCode) && numericCode > 0 ? numericCode : undefined;
+  const metaMessage = String(err?.message || '').trim();
+  const details = String(err?.error_data?.details || '').trim();
+  const raw = (metaMessage || details || rawText || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const codeLabel = code ? `Meta WhatsApp error ${code}` : `Meta WhatsApp error (HTTP ${httpStatus})`;
+
+  if (code === 131047) {
+    return (
+      `${codeLabel}: 24-hour WhatsApp reply window is closed. Owner ko pehle isi business number par ` +
+      'koi WhatsApp message bhejna hoga (e.g. "Hi") taaki window khule; 24h ke baad approval request ke liye ' +
+      'WhatsApp Manager me approved Utility template zaroori hai.'
+    );
+  }
+  if (code === 131037) {
+    return (
+      `${codeLabel}: is business number ka display name Meta review me pending hai. WhatsApp Manager → ` +
+      'Account tools → Phone numbers me display name approve hone tak koi message send nahi hoga. ' +
+      'Meta-provided +1 555 test number par approve hone se pehle sirf limited messages allowed hain; ' +
+      'reliable production delivery ke liye apna verified business number add karein.'
+    );
+  }
+  if (code === 131042 || code === 141006) {
+    return (
+      `${codeLabel}: WABA ke payment method me error hai, isliye business-initiated WhatsApp messages ` +
+      'block hain. WhatsApp Manager → Billing & payments me valid payment method add/update karein, ' +
+      'phir Resend dabayein.'
+    );
+  }
+  if (code === 131030) {
+    return (
+      `${codeLabel}: recipient number is test-number allowed list me nahi hai. Meta app → WhatsApp → ` +
+      'API Setup me owner ka number allowed test recipients me add karein.'
+    );
+  }
+  if (code === 190) {
+    return (
+      `${codeLabel}: WhatsApp access token invalid ya expired hai. Settings → WhatsApp Approval me ` +
+      'fresh permanent System User token save karein.'
+    );
+  }
+  if (code === 100 || code === 10) {
+    return (
+      `${codeLabel}: saved token me is action ki permission nahi hai. System User token me ` +
+      `whatsapp_business_messaging aur whatsapp_business_management scopes check karein.${raw ? ` (${raw})` : ''}`
+    );
+  }
+  return raw ? `${codeLabel}: ${raw}` : `${codeLabel} (HTTP ${httpStatus})`;
 }
 
 export interface WhatsAppInbound {
@@ -269,7 +333,7 @@ async function sendMetaPreview(
 
     if (!resp.ok) {
       const text = await resp.text().catch(() => '');
-      return { messageSid: null, success: false, error: `Meta WhatsApp error: ${resp.status} ${text.slice(0, 500)}` };
+      return { messageSid: null, success: false, error: formatMetaWhatsAppSendError(resp.status, text) };
     }
 
     const data = (await resp.json()) as { messages?: Array<{ id?: string }>; contacts?: Array<{ wa_id?: string }>; errors?: any };
@@ -280,7 +344,13 @@ async function sendMetaPreview(
     );
 
     // 2) Optional native image/video message (kept separate because WhatsApp media messages don't take a body).
-    if (preview.mediaUrl && /^https?:\/\//i.test(preview.mediaUrl)) {
+    // YouTube/Vimeo page links are HTML pages, not media files — sending them as type=video/image fails and
+    // wastes the test number's limited sends. The text message already contains the preview link.
+    if (
+      preview.mediaUrl &&
+      /^https?:\/\//i.test(preview.mediaUrl) &&
+      !isKnownVideoPageUrl(preview.mediaUrl)
+    ) {
       const mediaType = preview.mediaType === 'video' ? 'video' : 'image';
       try {
         const mediaResp = await fetch(url, {
@@ -371,7 +441,7 @@ async function sendTextWithConfig(
       );
       if (!resp.ok) {
         const text = await resp.text().catch(() => '');
-        return { messageSid: null, success: false, error: `Meta WhatsApp error: ${resp.status} ${text.slice(0, 500)}` };
+        return { messageSid: null, success: false, error: formatMetaWhatsAppSendError(resp.status, text) };
       }
       const data = (await resp.json()) as { messages?: Array<{ id?: string }> };
       const messageSid = data.messages?.[0]?.id || null;
@@ -547,6 +617,127 @@ export class WhatsAppService {
       expiresAt,
       mock: cfg.mock,
       provider: cfg.provider,
+    };
+  }
+
+  /**
+   * Re-send the WhatsApp message for an existing PENDING approval, keeping the
+   * same approval ID, approval code and snapshot. Used when the owner clicks
+   * "Resend WhatsApp approval" because the earlier message never arrived —
+   * it must never create a duplicate pending approval.
+   */
+  async resendApproval(
+    approval: {
+      id: string;
+      contentItemId: string;
+      contentVersionId: string;
+      whatsappTo: string;
+      previewCaption?: string | null;
+      previewMediaUrl?: string | null;
+      previewMediaType?: string | null;
+      previewTargetUrl?: string | null;
+      previewPlatforms?: unknown;
+      expiresAt: Date;
+    },
+    meta: {
+      title?: string | null;
+      hashtags?: string[];
+      scheduledFor?: Date | null;
+      whatsappTo?: string | null;
+    } = {}
+  ): Promise<{
+    approvalId: string;
+    sendResult: WhatsAppSendResult;
+    expiresAt: Date;
+    mock: boolean;
+    provider: string;
+    resent: true;
+  }> {
+    const cfg = await resolveWhatsAppConfig();
+    const approvalCode = approval.id.replace(/-/g, '').slice(0, 8);
+    const mediaType =
+      approval.previewMediaType === 'video' || approval.previewMediaType === 'image'
+        ? approval.previewMediaType
+        : undefined;
+    const platforms = Array.isArray(approval.previewPlatforms)
+      ? approval.previewPlatforms.map(String)
+      : [];
+    const to =
+      normalizePhoneNumber(meta.whatsappTo || approval.whatsappTo) ||
+      meta.whatsappTo ||
+      approval.whatsappTo;
+
+    const preview: WhatsAppPreview = {
+      contentItemId: approval.contentItemId,
+      contentVersionId: approval.contentVersionId,
+      title: meta.title || undefined,
+      caption: approval.previewCaption || '',
+      hashtags: meta.hashtags || [],
+      targetPlatforms: platforms,
+      targetUrl: approval.previewTargetUrl || undefined,
+      mediaUrl: approval.previewMediaUrl || undefined,
+      mediaType,
+      whatsappTo: to,
+      scheduledFor: meta.scheduledFor ?? null,
+      approvalCode,
+    };
+
+    const sendResult = await sendPreviewWithConfig(cfg, preview);
+
+    if (sendResult.success) {
+      await db.approval.update({
+        where: { id: approval.id },
+        data: {
+          ...(sendResult.messageSid ? { whatsappMessageSid: sendResult.messageSid } : {}),
+          whatsappTo: to,
+        },
+      });
+
+      await db.auditLog.create({
+        data: {
+          action: 'whatsapp_approval_resent',
+          resourceType: 'approval',
+          resourceId: approval.id,
+          details: {
+            contentItemId: preview.contentItemId,
+            contentVersionId: preview.contentVersionId,
+            provider: cfg.provider,
+            configSource: cfg.source,
+            messageSid: sendResult.messageSid,
+            mock: sendResult.mock === true,
+            approvalCode,
+            targetUrl: preview.targetUrl,
+            mediaUrl: preview.mediaUrl,
+            mediaType: preview.mediaType,
+            scheduledFor: preview.scheduledFor,
+            to,
+          },
+        },
+      });
+
+      logger.info(
+        {
+          approvalId: approval.id,
+          contentItemId: preview.contentItemId,
+          provider: cfg.provider,
+          messageSid: sendResult.messageSid,
+        },
+        'WhatsApp approval re-sent'
+      );
+    } else {
+      logger.error(
+        { approvalId: approval.id, provider: cfg.provider, error: sendResult.error },
+        'WhatsApp approval resend failed'
+      );
+    }
+
+    return {
+      approvalId: approval.id,
+      sendResult,
+      expiresAt: approval.expiresAt,
+      mock: cfg.mock,
+      provider: cfg.provider,
+      resent: true,
     };
   }
 

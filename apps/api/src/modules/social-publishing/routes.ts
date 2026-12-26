@@ -227,7 +227,8 @@ router.get(
           {
             accessToken: tokens.pageAccessToken || tokens.accessToken,
             refreshToken: tokens.refreshToken,
-            expiresIn: tokens.expiresIn,
+            // Page tokens do not expire (debug_token expires_at=0), so do NOT
+            // copy the short-lived user token's expires_in into tokenExpiresAt.
             pageId: tokens.pageId || tokens.accountId,
             profilePictureUrl: tokens.accountPictureUrl,
             pageCategory: tokens.accountCategory,
@@ -244,7 +245,6 @@ router.get(
             ig.instagramAccountId,
             {
               accessToken: ig.accessToken || tokens.pageAccessToken || tokens.accessToken,
-              expiresIn: tokens.expiresIn,
               pageId: ig.instagramAccountId,
               profilePictureUrl: ig.instagramProfilePictureUrl,
               scopes: ['instagram_basic', 'instagram_content_publish'],
@@ -290,7 +290,6 @@ router.get(
           tokens.accountId || '',
           {
             accessToken: tokens.pageAccessToken || tokens.accessToken,
-            expiresIn: tokens.expiresIn,
             pageId: tokens.pageId || tokens.accountId,
             profilePictureUrl: tokens.accountPictureUrl,
             scopes: ['instagram_basic', 'instagram_content_publish'],

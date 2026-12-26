@@ -40,21 +40,28 @@ router.post(
         contentItemId: content_item_id,
         whatsappTo: whatsapp_to,
         actorUserId: req.user!.id,
+        resendPending: true,
       });
 
       const sent = result.sendResult.success;
+      const resent = result.resent === true;
       res.status(sent ? 200 : 502).json({
         approvalId: result.approvalId,
         expiresAt: result.expiresAt,
         sent,
+        resent,
         mock: result.mock,
         provider: result.provider,
         contentVersionId: result.contentVersionId,
         error: result.sendResult.error,
         message: sent
           ? result.mock
-            ? 'Approval request created in MOCK WhatsApp mode. The message was simulated (not delivered to a real phone); review it in the Approvals page.'
-            : 'Approval request sent to WhatsApp. Nothing will be posted until the owner replies APPROVE.'
+            ? resent
+              ? 'Approval request re-sent in MOCK WhatsApp mode (simulated, not delivered to a real phone). The approval code is unchanged.'
+              : 'Approval request created in MOCK WhatsApp mode. The message was simulated (not delivered to a real phone); review it in the Approvals page.'
+            : resent
+              ? 'WhatsApp approval request re-sent with the same approval code. Nothing will be posted until the owner replies APPROVE.'
+              : 'Approval request sent to WhatsApp. Nothing will be posted until the owner replies APPROVE.'
           : `Failed to send WhatsApp approval request: ${result.sendResult.error || 'unknown error'}`,
       });
     } catch (err: any) {
