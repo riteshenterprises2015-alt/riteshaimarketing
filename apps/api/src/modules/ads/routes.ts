@@ -49,6 +49,40 @@ function redirectToWeb(res: Response, pathname: string, params: Record<string, s
   return res.redirect(`${webBaseUrl()}${pathname}${qs ? `?${qs}` : ''}`);
 }
 
+type GoogleAdsOAuthReturn = '/social' | '/ads';
+
+/** Signed OAuth state decides where the browser returns. Anything else goes to /ads. */
+function googleAdsReturnToFromState(state: unknown): GoogleAdsOAuthReturn {
+  if (typeof state !== 'string' || !state) return '/ads';
+  try {
+    const decoded = jwt.verify(state, env.JWT_SECRET) as { typ?: string; returnTo?: string };
+    return decoded.typ === 'google_ads_oauth' && decoded.returnTo === '/social' ? '/social' : '/ads';
+  } catch {
+    return '/ads';
+  }
+}
+
+function redirectGoogleAdsResult(
+  res: Response,
+  target: GoogleAdsOAuthReturn,
+  kind: 'connected' | 'error',
+  code: string,
+  detail?: string | null
+) {
+  if (target === '/social') {
+    return kind === 'connected'
+      ? redirectToWeb(res, '/social', { connected: 'google_ads' })
+      : redirectToWeb(res, '/social', {
+          error: code,
+          platform: 'google_ads',
+          ...(detail ? { detail } : {}),
+        });
+  }
+  return kind === 'connected'
+    ? redirectToWeb(res, '/ads', { google: 'connected' })
+    : redirectToWeb(res, '/ads', { google_error: code, ...(detail ? { detail } : {}) });
+}
+
 /** Safe, short OAuth failure detail for the /ads page (never leaks tokens). */
 function safeOAuthDetail(message: unknown): string | null {
   if (typeof message !== 'string') return null;
@@ -74,7 +108,7 @@ router.get(
       message: summary.configured
         ? 'Google Ads is connected. Read-only account calls are active; campaigns still require owner approval before any change and no spend is launched automatically.'
         : summary.error ||
-          'Google Ads is not connected yet. Save a Google OAuth client in Settings → Google OAuth setup, add your Google Ads Customer ID and click Connect Google Ads.',
+          'Google Ads is not connected yet. Save a Google OAuth client in Social → Setup & Keys → Google OAuth Setup, add your Google Ads Customer ID and click Connect Google Ads.',
     });
   }
 );
@@ -89,13 +123,16 @@ router.get(
     if (!cfg.clientId || !cfg.clientSecret) {
       return res.status(400).json({
         error:
-          'Google OAuth Client ID & Client Secret are not configured yet. Save them in Settings → Google OAuth setup (the same Google OAuth client works for YouTube and Google Ads).',
+          'Google OAuth Client ID & Client Secret are not configured yet. Save them in Social → Setup & Keys → Google OAuth Setup (the same Google OAuth client works for YouTube and Google Ads).',
         code: 'GOOGLE_OAUTH_NOT_CONFIGURED',
       });
     }
+    // The Social page connects Google Ads inline and wants the browser back on
+    // /social after consent; /ads remains the default for the Ads page button.
+    const returnTo = req.query.returnTo === '/social' ? '/social' : '/ads';
     try {
       const state = jwt.sign(
-        { typ: 'google_ads_oauth', userId: req.user!.id },
+        { typ: 'google_ads_oauth', userId: req.user!.id, returnTo },
         env.JWT_SECRET,
         { expiresIn: '15m' }
       );
@@ -127,32 +164,37 @@ router.get('/google/oauth/callback', async (req: Request, res: Response) => {
     error_description?: string;
   };
 
+  let target: GoogleAdsOAuthReturn = googleAdsReturnToFromState(state);
+
   if (error) {
     const detail = safeOAuthDetail(errorDescription);
-    return redirectToWeb(res, '/ads', {
-      google_error: `oauth_${String(error).replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 60)}`,
-      ...(detail ? { detail } : {}),
-    });
+    const code = `oauth_${String(error).replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 60)}`;
+    return redirectGoogleAdsResult(res, target, 'error', code, detail);
   }
   if (!code || typeof code !== 'string') {
-    return redirectToWeb(res, '/ads', { google_error: 'no_code' });
+    return redirectGoogleAdsResult(res, target, 'error', 'no_code');
   }
   if (!state || typeof state !== 'string') {
-    return redirectToWeb(res, '/ads', { google_error: 'missing_state' });
+    return redirectGoogleAdsResult(res, '/ads', 'error', 'missing_state');
   }
 
   let userId = '';
   try {
-    const decoded = jwt.verify(state, env.JWT_SECRET) as { typ?: string; userId?: string };
+    const decoded = jwt.verify(state, env.JWT_SECRET) as {
+      typ?: string;
+      userId?: string;
+      returnTo?: string;
+    };
     if (decoded.typ !== 'google_ads_oauth' || !decoded.userId) throw new Error('state mismatch');
     userId = decoded.userId;
+    target = decoded.returnTo === '/social' ? '/social' : '/ads';
   } catch {
-    return redirectToWeb(res, '/ads', { google_error: 'invalid_state' });
+    return redirectGoogleAdsResult(res, googleAdsReturnToFromState(state), 'error', 'invalid_state');
   }
 
   const user = await db.user.findUnique({ where: { id: userId } });
   if (!user || !user.isActive || user.deletedAt) {
-    return redirectToWeb(res, '/ads', { google_error: 'invalid_user' });
+    return redirectGoogleAdsResult(res, target, 'error', 'invalid_user');
   }
 
   try {
@@ -199,14 +241,11 @@ router.get('/google/oauth/callback', async (req: Request, res: Response) => {
         details: { provider: 'google_ads', connected: true },
       },
     });
-    return redirectToWeb(res, '/ads', { google: 'connected' });
+    return redirectGoogleAdsResult(res, target, 'connected', 'connected');
   } catch (err: any) {
     logger.error({ error: err?.message, userId: user.id }, 'Google Ads OAuth callback failed');
     const detail = safeOAuthDetail(err?.message);
-    return redirectToWeb(res, '/ads', {
-      google_error: 'exchange_failed',
-      ...(detail ? { detail } : {}),
-    });
+    return redirectGoogleAdsResult(res, target, 'error', 'exchange_failed', detail);
   }
 });
 

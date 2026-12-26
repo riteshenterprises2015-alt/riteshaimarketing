@@ -641,10 +641,10 @@ const GoogleAdsSetupSchema = z.object({
 
 function nextGoogleAdsStep(summary: Awaited<ReturnType<typeof getGoogleAdsIntegrationSummary>>): string {
   if (!summary.oauthClientConfigured) {
-    return 'Next: save a Google OAuth Client ID & Client Secret in Settings → Google OAuth setup.';
+    return 'Next: save a Google OAuth Client ID & Client Secret in Social → Setup & Keys → Google OAuth Setup.';
   }
   if (!summary.connected) {
-    return 'Next: click "Connect Google Ads" on the /ads page to authorize your Google account.';
+    return 'Next: click "Connect Google Ads" in Social → Setup & Keys → Google Ads (or on the /ads page) to authorize your Google account.';
   }
   if (!summary.customerId) {
     return 'Next: enter your 10-digit Google Ads Customer ID here.';

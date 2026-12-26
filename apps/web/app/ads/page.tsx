@@ -312,7 +312,7 @@ export default function AdsPage() {
                   {googleConnection.message ||
                     (googleConnection.configured
                       ? 'Google Ads is connected. Read-only account checks are active; no campaign is changed or spend launched without owner approval.'
-                      : 'Google Ads is not connected yet. The owner can connect it from Settings → Google Ads setup.')}
+                      : 'Google Ads is not connected yet. The owner can connect it from Social → Google Ads (Setup & Keys → Google Ads).')}
                 </p>
                 {googleConnection.error && (
                   <p className="text-xs text-red-700 mt-1.5">{googleConnection.error}</p>
@@ -344,7 +344,7 @@ export default function AdsPage() {
                       title={
                         googleConnection.oauthClientConfigured
                           ? 'Authorize Google Ads with your Google account'
-                          : 'Save Google OAuth Client ID & Client Secret in Settings first'
+                          : 'Save Google OAuth Client ID & Client Secret in Social → Setup & Keys → Google OAuth Setup first'
                       }
                       className="px-3.5 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
                     >
@@ -360,15 +360,15 @@ export default function AdsPage() {
                           : 'Connect Google Ads'}
                     </button>
                     <Link
-                      href="/settings#google-ads-card"
+                      href="/social#google-ads-card"
                       className="px-3.5 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium inline-flex items-center gap-1.5"
                     >
-                      Settings setup <ExternalLink className="w-3.5 h-3.5" />
+                      Social setup <ExternalLink className="w-3.5 h-3.5" />
                     </Link>
                   </>
                 ) : (
                   <Link
-                    href="/settings#google-ads-card"
+                    href="/social#google-ads-card"
                     className="px-3.5 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium inline-flex items-center gap-1.5"
                   >
                     View setup steps <ExternalLink className="w-3.5 h-3.5" />
@@ -379,10 +379,10 @@ export default function AdsPage() {
             {!googleConnection.configured && (
               <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2 mt-3">
                 {!googleConnection.oauthClientConfigured
-                  ? 'Next: owner saves Google OAuth Client ID & Client Secret in Settings → Google OAuth setup (the same client works for YouTube and Google Ads).'
+                  ? 'Next: owner saves Google OAuth Client ID & Client Secret in Social → Setup & Keys → Google OAuth Setup (the same client works for YouTube and Google Ads).'
                   : !googleConnection.connected
-                    ? 'Next: save your 10-digit Google Ads Customer ID in Settings → Google Ads setup, then click Connect Google Ads here.'
-                    : 'Almost done: save your 10-digit Google Ads Customer ID in Settings → Google Ads setup.'}
+                    ? 'Next: save your 10-digit Google Ads Customer ID in Social → Setup & Keys → Google Ads, then click Connect Google Ads here.'
+                    : 'Almost done: save your 10-digit Google Ads Customer ID in Social → Setup & Keys → Google Ads.'}
               </p>
             )}
           </div>

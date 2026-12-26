@@ -116,10 +116,10 @@ interface GoogleAdsCampaignSearchResponse {
 export function googleAdsNotConfiguredMessage(cfg?: ResolvedGoogleAdsConfig | null): string {
   const missing: string[] = [];
   if (!cfg?.clientId || !cfg?.clientSecret) {
-    missing.push('Google OAuth Client ID & Client Secret (Settings → Google OAuth setup)');
+    missing.push('Google OAuth Client ID & Client Secret (Social → Setup & Keys → Google OAuth Setup)');
   }
   if (!cfg?.refreshToken) missing.push('Google account connection (click Connect Google Ads)');
-  if (!cfg?.customerId) missing.push('Google Ads Customer ID (Settings → Google Ads)');
+  if (!cfg?.customerId) missing.push('Google Ads Customer ID (Social → Setup & Keys → Google Ads)');
   return `Google Ads is not configured yet. Missing: ${missing.join('; ')}.`;
 }
 
@@ -134,12 +134,12 @@ function describeGoogleOAuthError(status: number, rawText: string): string {
     /* non-JSON response */
   }
   if (error === 'invalid_grant') {
-    return 'Google Ads refresh token is expired or was revoked. Click Connect Google Ads in Settings to reconnect.';
+    return 'Google Ads refresh token is expired or was revoked. Click Reconnect Google Ads in Social → Google Ads (or /ads) to reconnect.';
   }
   if (error === 'invalid_client') {
-    return 'Google rejected the Google OAuth Client ID / Client Secret. Save them again in Settings → Google OAuth setup.';
+    return 'Google rejected the Google OAuth Client ID / Client Secret. Save them again in Social → Setup & Keys → Google OAuth Setup.';
   }
-  return `Google Ads token refresh failed (${desc || error || `HTTP ${status}`}). Reconnect Google Ads from Settings.`;
+  return `Google Ads token refresh failed (${desc || error || `HTTP ${status}`}). Reconnect Google Ads from Social → Google Ads (or /ads).`;
 }
 
 /** Turn a Google Ads API error payload into a safe, actionable message. */
@@ -174,13 +174,13 @@ export function describeGoogleAdsApiError(status: number, rawText: string): stri
     return `Google Ads developer token is not approved for production API access (${trimmed}). Request Basic access or use a test account.`;
   }
   if (/DEVELOPER_TOKEN_INVALID|invalid developer token/i.test(haystack)) {
-    return `Google Ads developer token is invalid (${trimmed}). Update it in Settings → Google Ads.`;
+    return `Google Ads developer token is invalid (${trimmed}). Update it in Social → Setup & Keys → Google Ads.`;
   }
   if (/USER_PERMISSION_DENIED|PERMISSION_DENIED|does not have permission|not authorized to access/i.test(haystack) || status === 403) {
     return `Google Ads denied access (${trimmed || `HTTP ${status}`}). Make sure the Google account connected to Google Ads can access this Customer ID and the Login Customer ID (MCC) is correct.`;
   }
   if (status === 401) {
-    return `Google Ads authentication failed (${trimmed || `HTTP ${status}`}). Reconnect Google Ads from Settings.`;
+    return `Google Ads authentication failed (${trimmed || `HTTP ${status}`}). Reconnect Google Ads from Social → Setup & Keys → Google Ads.`;
   }
   if (/CUSTOMER_NOT_ENABLED|account.*not enabled/i.test(haystack)) {
     return `Google Ads customer account is not enabled or was cancelled (${trimmed}).`;
@@ -291,7 +291,7 @@ export class GoogleAdsService {
     const customer = data.results?.[0]?.customer;
     if (!customer) {
       throw new Error(
-        `Google Ads returned no customer for Customer ID ${cfg.customerId}. Check the Customer ID in Settings → Google Ads.`
+        `Google Ads returned no customer for Customer ID ${cfg.customerId}. Check the Customer ID in Social → Setup & Keys → Google Ads.`
       );
     }
 

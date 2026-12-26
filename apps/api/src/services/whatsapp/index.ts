@@ -176,7 +176,7 @@ export function formatMetaWhatsAppSendError(httpStatus: number, rawText: string)
   }
   if (code === 190) {
     return (
-      `${codeLabel}: WhatsApp access token invalid ya expired hai. Settings → WhatsApp Approval me ` +
+      `${codeLabel}: WhatsApp access token invalid ya expired hai. Social → Setup & Keys → WhatsApp Approval Delivery me ` +
       'fresh permanent System User token save karein.'
     );
   }
@@ -244,7 +244,7 @@ async function sendTwilioPreview(
     return {
       messageSid: null,
       success: false,
-      error: cfg.error || 'Twilio WhatsApp is not configured. Save Account SID, Auth Token and From number in Settings.',
+      error: cfg.error || 'Twilio WhatsApp is not configured. Save Account SID, Auth Token and From number in Social → Setup & Keys → WhatsApp Approval Delivery.',
     };
   }
 
@@ -306,7 +306,7 @@ async function sendMetaPreview(
     return {
       messageSid: null,
       success: false,
-      error: cfg.error || 'Meta WhatsApp is not configured. Save Phone Number ID and Access Token in Settings.',
+      error: cfg.error || 'Meta WhatsApp is not configured. Save Phone Number ID and Access Token in Social → Setup & Keys → WhatsApp Approval Delivery.',
     };
   }
 
@@ -419,7 +419,7 @@ async function sendTextWithConfig(
       return {
         messageSid: null,
         success: false,
-        error: cfg.error || 'Meta WhatsApp is not configured. Save credentials in Settings.',
+        error: cfg.error || 'Meta WhatsApp is not configured. Save credentials in Social → Setup & Keys → WhatsApp Approval Delivery.',
       };
     }
     try {
@@ -459,7 +459,7 @@ async function sendTextWithConfig(
     return {
       messageSid: null,
       success: false,
-      error: cfg.error || 'Twilio WhatsApp is not configured. Save credentials in Settings.',
+      error: cfg.error || 'Twilio WhatsApp is not configured. Save credentials in Social → Setup & Keys → WhatsApp Approval Delivery.',
     };
   }
   try {

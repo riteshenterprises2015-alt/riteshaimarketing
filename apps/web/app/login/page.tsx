@@ -46,7 +46,7 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
-  const [nextPath, setNextPath] = useState('/dashboard');
+  const [nextPath, setNextPath] = useState('/social');
   const router = useRouter();
 
   useEffect(() => {
@@ -78,7 +78,7 @@ export default function LoginPage() {
       const data = await api.post('/api/auth/login', { email: trimmedEmail, password });
       setToken(data.accessToken);
       setUser(data.user);
-      router.replace(nextPath || '/dashboard');
+      router.replace(nextPath || '/social');
     } catch (err: any) {
       const status = Number(err?.status || 0);
       if (status === 401) {

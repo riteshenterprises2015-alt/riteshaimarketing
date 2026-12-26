@@ -17,6 +17,7 @@ import {
   Users,
   Mail,
   CalendarClock,
+  HelpCircle,
 } from 'lucide-react';
 import { removeToken, getUser, isAuthenticated, AuthUser } from '@/lib/auth';
 
@@ -31,6 +32,7 @@ const NAV_ITEMS = [
   { name: 'Analytics', href: '/analytics', icon: BarChart3 },
   { name: 'Ads', href: '/ads', icon: Target },
   { name: 'Settings', href: '/settings', icon: Shield },
+  { name: 'Help', href: '/help', icon: HelpCircle },
 ];
 
 const ROLE_COLORS: Record<string, string> = {

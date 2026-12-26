@@ -606,7 +606,7 @@ export async function verifyGoogleSetup(): Promise<GoogleSetupVerifyResult> {
             message:
               `Not whitelisted in Google Cloud Console yet — Google returned "redirect_uri_mismatch". ` +
               `Open APIs & Services → Credentials → your OAuth 2.0 Client ID → Authorized redirect URIs and add this exact URI: ${target.uri} ` +
-              `(check for typos, http vs https, trailing slash). The client must be a "Web application" client — if it is Desktop/Android/iOS, create a new "Web application" OAuth client and save its Client ID + Client Secret in Settings → Google OAuth setup.` +
+              `(check for typos, http vs https, trailing slash). The client must be a "Web application" client — if it is Desktop/Android/iOS, create a new "Web application" OAuth client and save its Client ID + Client Secret in Social → Setup & Keys → Google OAuth Setup.` +
               (desc ? ` Google says: ${desc}` : '')
           });
         } else if (
@@ -618,7 +618,7 @@ export async function verifyGoogleSetup(): Promise<GoogleSetupVerifyResult> {
             id: target.id,
             label: target.label,
             ok: false,
-            message: `Google rejected the OAuth client (${code})${desc ? `: ${desc}` : ''}. Copy the Client ID and Client Secret again from Google Cloud Console → Credentials → OAuth 2.0 Client IDs (Web application) and save them in Settings.`,
+            message: `Google rejected the OAuth client (${code})${desc ? `: ${desc}` : ''}. Copy the Client ID and Client Secret again from Google Cloud Console → Credentials → OAuth 2.0 Client IDs (Web application) and save them in Social → Setup & Keys → Google OAuth Setup.`,
           });
         } else if (code === 'invalid_scope') {
           checks.push({
@@ -662,7 +662,7 @@ export async function verifyGoogleSetup(): Promise<GoogleSetupVerifyResult> {
           ok: false,
           message: secret.networkError
             ? `Could not reach Google's token endpoint to verify the Client Secret (${secret.networkError}).`
-            : `Google rejected the OAuth Client Secret (${secret.code || 'invalid_client'})${secret.description ? `: ${secret.description}` : ''}. Copy the Client Secret again from Google Cloud Console → Credentials and save it in Settings.`,
+            : `Google rejected the OAuth Client Secret (${secret.code || 'invalid_client'})${secret.description ? `: ${secret.description}` : ''}. Copy the Client Secret again from Google Cloud Console → Credentials and save it in Social → Setup & Keys → Google OAuth Setup.`,
         });
         continue;
       }
@@ -817,7 +817,7 @@ export async function verifyLinkedInSetup(): Promise<LinkedInSetupVerifyResult> 
           id: 'credentials',
           label: 'LinkedIn Client ID',
           ok: false,
-          message: `LinkedIn did not accept the Client ID — LinkedIn says: "${htmlError}". Copy the Client ID again from LinkedIn Developers → your app → Auth tab and save it in Settings.`,
+          message: `LinkedIn did not accept the Client ID — LinkedIn says: "${htmlError}". Copy the Client ID again from LinkedIn Developers → your app → Auth tab and save it in Social → Setup & Keys → LinkedIn OAuth Setup.`,
         });
       } else {
         checks.push({
@@ -918,7 +918,7 @@ export async function verifyLinkedInSetup(): Promise<LinkedInSetupVerifyResult> 
         id: 'token_credentials',
         label: 'LinkedIn Client ID & Secret',
         ok: false,
-        message: `LinkedIn rejected the Client ID / Client Secret: ${desc || err}. Copy the Primary Client Secret again from LinkedIn Developers → your app → Auth tab and save it in Settings.`,
+        message: `LinkedIn rejected the Client ID / Client Secret: ${desc || err}. Copy the Primary Client Secret again from LinkedIn Developers → your app → Auth tab and save it in Social → Setup & Keys → LinkedIn OAuth Setup.`,
       });
     } else {
       checks.push({

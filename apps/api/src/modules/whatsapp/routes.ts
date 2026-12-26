@@ -142,11 +142,11 @@ router.get(
       updatedAt: summary.updatedAt,
       error: summary.error,
       message: summary.mock
-        ? 'MOCK WhatsApp mode: messages are simulated and NOT delivered. Save live Twilio or Meta credentials in Settings → WhatsApp Approval to go live.'
+        ? 'MOCK WhatsApp mode: messages are simulated and NOT delivered. Save live Twilio or Meta credentials in Social → Setup & Keys → WhatsApp Approval Delivery to go live.'
         : summary.configured
           ? `Live WhatsApp delivery connected via ${providerLabel}. Approval requests are sent to ${summary.ownerWhatsAppNumber || 'the owner number'}.`
           : summary.error ||
-            'WhatsApp is not configured. Owner can save Twilio or Meta WhatsApp credentials in Settings → WhatsApp Approval.',
+            'WhatsApp is not configured. Owner can save Twilio or Meta WhatsApp credentials in Social → Setup & Keys → WhatsApp Approval Delivery.',
     });
   }
 );
@@ -328,7 +328,7 @@ export async function verifyWebhookRequest(
     const metaSecret = cfg.metaAppSecret || '';
     if (!metaSecret) {
       if (provider === 'meta-whatsapp-business') {
-        return { ok: false, reason: 'Meta app secret not configured. Save it in Settings → WhatsApp Approval or Meta App Setup.' };
+        return { ok: false, reason: 'Meta app secret not configured. Save it in Social → Setup & Keys → WhatsApp Approval Delivery or Meta App Setup.' };
       }
     } else if (!raw) {
       return { ok: false, reason: 'Raw body unavailable for Meta signature verification' };

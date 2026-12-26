@@ -1,0 +1,112 @@
+import { describe, it, expect } from 'vitest';
+import { computeSocialSetup } from './social-setup';
+
+describe('computeSocialSetup auto assistant', () => {
+  const liveLikeOwner = {
+    role: 'OWNER',
+    configured: { facebook: true, instagram: true, youtube: true, linkedin: true },
+    accounts: [
+      { platform: 'facebook', isActive: true, accountName: 'Ritesh Enterprises', isVerified: true },
+      { platform: 'instagram', isActive: true, accountName: 'ritesh_enterprises', isVerified: true },
+    ],
+    integrations: {
+      meta: { configured: true },
+      google: { configured: true },
+      linkedin: { configured: true },
+      whatsapp: { configured: true, mock: false },
+      googleAds: { configured: true, oauthClientConfigured: true },
+    },
+    whatsappStatus: { configured: true, mock: false, provider: 'meta-whatsapp-business' },
+    googleAdsConnection: { configured: true, connected: true, oauthClientConfigured: true },
+    content: { total: 3, approved: 1, pendingApproval: 1 },
+  };
+
+  it('marks everything done for a fully configured owner account', () => {
+    const result = computeSocialSetup(liveLikeOwner);
+    expect(result.allRequiredDone).toBe(true);
+    expect(result.nextStep).toBeNull();
+    expect(result.completedCount).toBe(result.totalRequired);
+    expect(result.steps.find((s) => s.id === 'whatsapp_live')?.done).toBe(true);
+    expect(result.steps.find((s) => s.id === 'google_ads')?.done).toBe(true);
+    expect(result.summary).toContain('Sab kuch ready');
+  });
+
+  it('keeps WhatsApp step incomplete when mock mode is still on', () => {
+    const result = computeSocialSetup({
+      ...liveLikeOwner,
+      whatsappStatus: { configured: true, mock: true },
+      integrations: { ...liveLikeOwner.integrations, whatsapp: { configured: true, mock: true } },
+    });
+    expect(result.allRequiredDone).toBe(false);
+    expect(result.nextStep?.id).toBe('whatsapp_live');
+    expect(result.nextStep?.description).toContain('MOCK');
+    expect(result.nextStep?.action).toBe('#whatsapp');
+  });
+
+  it('points the owner to Setup & Keys when app keys are missing', () => {
+    const result = computeSocialSetup({
+      ...liveLikeOwner,
+      configured: { facebook: false, instagram: false, youtube: false, linkedin: false },
+      integrations: {
+        meta: { configured: false },
+        google: { configured: false },
+        linkedin: { configured: false },
+        whatsapp: { configured: false, mock: false },
+      },
+      whatsappStatus: { configured: false, mock: true },
+    });
+    expect(result.nextStep?.id).toBe('owner_keys');
+    expect(result.nextStep?.action).toBe('#setup-keys');
+    expect(result.nextStep?.missing).toEqual([
+      'Meta App (Facebook + Instagram)',
+      'Google OAuth (YouTube + Google Ads)',
+      'LinkedIn OAuth',
+      'WhatsApp Cloud API',
+    ]);
+  });
+
+  it('skips owner key step for non-owner roles and starts with connecting an account', () => {
+    const result = computeSocialSetup({
+      role: 'MARKETER',
+      configured: { facebook: true, instagram: true, youtube: true, linkedin: true },
+      accounts: [],
+      integrations: null,
+      whatsappStatus: { configured: true, mock: false },
+      googleAdsConnection: null,
+      content: { total: 0, approved: 0, pendingApproval: 0 },
+    });
+    expect(result.steps.find((s) => s.id === 'owner_keys')).toBeUndefined();
+    expect(result.nextStep?.id).toBe('social_accounts');
+    expect(result.nextStep?.action).toBe('#connect-platforms');
+  });
+
+  it('sends pending-approval content to the Approvals queue and incomplete totals to Create Content', () => {
+    const pending = computeSocialSetup({
+      ...liveLikeOwner,
+      content: { total: 1, approved: 0, pendingApproval: 1 },
+    });
+    const pendingStep = pending.steps.find((s) => s.id === 'content_approved');
+    expect(pendingStep?.done).toBe(false);
+    expect(pendingStep?.action).toBe('/approvals');
+    expect(pendingStep?.actionLabel).toBe('Open Approvals');
+
+    const empty = computeSocialSetup({
+      ...liveLikeOwner,
+      content: { total: 0, approved: 0, pendingApproval: 0 },
+    });
+    const emptyStep = empty.steps.find((s) => s.id === 'content_approved');
+    expect(emptyStep?.action).toBe('/content/items/create');
+    expect(emptyStep?.actionLabel).toBe('Create Content');
+  });
+
+  it('offers optional Google Ads connection as next step after required steps are done', () => {
+    const result = computeSocialSetup({
+      ...liveLikeOwner,
+      googleAdsConnection: { configured: false, connected: false, oauthClientConfigured: true },
+      integrations: { ...liveLikeOwner.integrations, googleAds: { configured: false, oauthClientConfigured: true } },
+    });
+    expect(result.allRequiredDone).toBe(true);
+    expect(result.nextStep?.id).toBe('google_ads');
+    expect(result.nextStep?.optional).toBe(true);
+  });
+});

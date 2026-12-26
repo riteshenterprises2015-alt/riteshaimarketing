@@ -196,7 +196,7 @@ export async function requestContentApproval(options: {
   if (!to) {
     throw new ApprovalFlowError(
       400,
-      'No WhatsApp number to send the approval request to. Save the owner WhatsApp number in Settings or pass whatsapp_to.'
+      'No WhatsApp number to send the approval request to. Save the owner WhatsApp number in Social → Setup & Keys → WhatsApp Approval Delivery or pass whatsapp_to.'
     );
   }
 
