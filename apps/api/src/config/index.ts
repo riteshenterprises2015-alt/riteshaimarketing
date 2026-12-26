@@ -139,6 +139,9 @@ const envSchema = z.object({
   GOOGLE_ADS_CLIENT_SECRET: z.string().optional(),
   GOOGLE_ADS_REFRESH_TOKEN: z.string().optional(),
   GOOGLE_ADS_LOGIN_CUSTOMER_ID: z.string().optional(),
+  // OAuth callback for the owner "Connect Google Ads" flow. Defaults to
+  // `${API_URL}/api/ads/google/oauth/callback` when not set.
+  GOOGLE_ADS_REDIRECT_URI: z.string().url().optional(),
   GOOGLE_ADS_REQUIRE_OWNER_APPROVAL: boolEnv(true),
 
   META_APP_ID: z.string().optional(),

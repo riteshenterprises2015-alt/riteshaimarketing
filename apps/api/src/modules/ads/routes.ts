@@ -1,6 +1,9 @@
-import { Router, Request, Response, NextFunction } from 'express';
+import { Router, Request, Response } from 'express';
 import { z } from 'zod';
+import jwt from 'jsonwebtoken';
+import { env } from '../../config';
 import { db } from '../../lib/db';
+import { logger } from '../../lib/logger';
 import { authenticate, authorize, AuthenticatedRequest } from '../../middleware/auth';
 import { validateBody } from '../../middleware/validation';
 import {
@@ -21,6 +24,12 @@ import {
 } from '../../shared';
 import { googleAdsService } from '../../services/google-ads';
 import { metaAdsService } from '../../services/meta-ads';
+import {
+  getGoogleAdsIntegrationSummary,
+  readStoredGoogleAdsConfig,
+  resolveGoogleAdsConfig,
+  saveGoogleAdsConfig,
+} from '../../services/integrations';
 
 const router = Router();
 
@@ -30,6 +39,177 @@ function getUser(req: Request): AuthenticatedRequest['user'] {
   return authReq.user;
 }
 
+function webBaseUrl(): string {
+  const cors = (env.CORS_ORIGIN || '').split(',')[0].trim();
+  return (cors || env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
+}
+
+function redirectToWeb(res: Response, pathname: string, params: Record<string, string> = {}) {
+  const qs = new URLSearchParams(params).toString();
+  return res.redirect(`${webBaseUrl()}${pathname}${qs ? `?${qs}` : ''}`);
+}
+
+/** Safe, short OAuth failure detail for the /ads page (never leaks tokens). */
+function safeOAuthDetail(message: unknown): string | null {
+  if (typeof message !== 'string') return null;
+  const cleaned = message
+    .replace(/access_token=[^&\s]+/gi, 'access_token=[redacted]')
+    .replace(/refresh_token=[^&\s]+/gi, 'refresh_token=[redacted]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned ? cleaned.slice(0, 280) : null;
+}
+
+// ============================================================================
+// Google Ads — Connection status + OAuth (owner connects their Google account)
+// ============================================================================
+
+router.get(
+  '/google/connection',
+  authenticate,
+  async (_req: Request, res: Response) => {
+    const summary = await getGoogleAdsIntegrationSummary();
+    res.json({
+      ...summary,
+      message: summary.configured
+        ? 'Google Ads is connected. Read-only account calls are active; campaigns still require owner approval before any change and no spend is launched automatically.'
+        : summary.error ||
+          'Google Ads is not connected yet. Save a Google OAuth client in Settings → Google OAuth setup, add your Google Ads Customer ID and click Connect Google Ads.',
+    });
+  }
+);
+
+// GET /api/ads/google/oauth/start — returns { authUrl } for the owner's Google account.
+router.get(
+  '/google/oauth/start',
+  authenticate,
+  authorize('owner'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const cfg = await resolveGoogleAdsConfig();
+    if (!cfg.clientId || !cfg.clientSecret) {
+      return res.status(400).json({
+        error:
+          'Google OAuth Client ID & Client Secret are not configured yet. Save them in Settings → Google OAuth setup (the same Google OAuth client works for YouTube and Google Ads).',
+        code: 'GOOGLE_OAUTH_NOT_CONFIGURED',
+      });
+    }
+    try {
+      const state = jwt.sign(
+        { typ: 'google_ads_oauth', userId: req.user!.id },
+        env.JWT_SECRET,
+        { expiresIn: '15m' }
+      );
+      const params = new URLSearchParams({
+        client_id: cfg.clientId,
+        redirect_uri: cfg.redirectUri,
+        response_type: 'code',
+        scope: 'https://www.googleapis.com/auth/adwords',
+        access_type: 'offline',
+        prompt: 'consent',
+        state,
+      });
+      res.json({
+        authUrl: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+        redirectUri: cfg.redirectUri,
+      });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Could not start Google Ads OAuth' });
+    }
+  }
+);
+
+// GET /api/ads/google/oauth/callback — Google redirects the browser here (no Bearer token).
+router.get('/google/oauth/callback', async (req: Request, res: Response) => {
+  const { code, error, state, error_description: errorDescription } = req.query as {
+    code?: string;
+    error?: string;
+    state?: string;
+    error_description?: string;
+  };
+
+  if (error) {
+    const detail = safeOAuthDetail(errorDescription);
+    return redirectToWeb(res, '/ads', {
+      google_error: `oauth_${String(error).replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 60)}`,
+      ...(detail ? { detail } : {}),
+    });
+  }
+  if (!code || typeof code !== 'string') {
+    return redirectToWeb(res, '/ads', { google_error: 'no_code' });
+  }
+  if (!state || typeof state !== 'string') {
+    return redirectToWeb(res, '/ads', { google_error: 'missing_state' });
+  }
+
+  let userId = '';
+  try {
+    const decoded = jwt.verify(state, env.JWT_SECRET) as { typ?: string; userId?: string };
+    if (decoded.typ !== 'google_ads_oauth' || !decoded.userId) throw new Error('state mismatch');
+    userId = decoded.userId;
+  } catch {
+    return redirectToWeb(res, '/ads', { google_error: 'invalid_state' });
+  }
+
+  const user = await db.user.findUnique({ where: { id: userId } });
+  if (!user || !user.isActive || user.deletedAt) {
+    return redirectToWeb(res, '/ads', { google_error: 'invalid_user' });
+  }
+
+  try {
+    const cfg = await resolveGoogleAdsConfig();
+    if (!cfg.clientId || !cfg.clientSecret) {
+      throw new Error('Google OAuth Client ID & Client Secret are not configured.');
+    }
+    const resp = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: cfg.clientId,
+        client_secret: cfg.clientSecret,
+        redirect_uri: cfg.redirectUri,
+        grant_type: 'authorization_code',
+      }),
+    });
+    const data = (await resp.json().catch(() => null)) as {
+      access_token?: string;
+      refresh_token?: string;
+      error?: string;
+      error_description?: string;
+    } | null;
+    if (!resp.ok || !data?.access_token) {
+      throw new Error(
+        `Google token exchange failed: ${data?.error_description || data?.error || `HTTP ${resp.status}`}`
+      );
+    }
+    const existing = await readStoredGoogleAdsConfig();
+    const refreshToken = data.refresh_token || existing?.refreshToken || cfg.refreshToken;
+    if (!refreshToken) {
+      throw new Error(
+        'Google did not return a refresh token. Remove this app from myaccount.google.com/permissions and click Connect Google Ads again (offline consent is required).'
+      );
+    }
+    const saved = await saveGoogleAdsConfig({ refreshToken }, user.id);
+    await db.auditLog.create({
+      data: {
+        userId: user.id,
+        action: 'google_ads_oauth_connect',
+        resourceType: 'integration_config',
+        resourceId: saved.id,
+        details: { provider: 'google_ads', connected: true },
+      },
+    });
+    return redirectToWeb(res, '/ads', { google: 'connected' });
+  } catch (err: any) {
+    logger.error({ error: err?.message, userId: user.id }, 'Google Ads OAuth callback failed');
+    const detail = safeOAuthDetail(err?.message);
+    return redirectToWeb(res, '/ads', {
+      google_error: 'exchange_failed',
+      ...(detail ? { detail } : {}),
+    });
+  }
+});
+
 // ============================================================================
 // Google Ads — Account & Info
 // ============================================================================
@@ -38,16 +218,23 @@ router.get(
   '/google/account',
   authenticate,
   async (_req: Request, res: Response) => {
+    const summary = await getGoogleAdsIntegrationSummary();
+    if (!summary.configured) {
+      // Unconfigured is an expected state, not a server error.
+      return res.json({
+        configured: false,
+        info: null,
+        error: summary.error || 'Google Ads is not configured yet.',
+      });
+    }
     try {
       const info = await googleAdsService.getAccountInfo();
       res.json({ info, configured: true });
     } catch (err: any) {
-      // An unconfigured Ads integration is an expected state, not a client
-      // error. Return 200 with configured:false so the UI can label it
-      // truthfully without logging failed network requests.
-      res.json({
-        configured: false,
-        error: err.message || 'Google Ads not configured',
+      res.status(502).json({
+        configured: true,
+        info: null,
+        error: err?.message || 'Google Ads account request failed',
       });
     }
   }

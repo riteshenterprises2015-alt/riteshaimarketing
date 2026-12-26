@@ -10,6 +10,8 @@ import {
   ShieldCheck,
   IndianRupee,
   Megaphone,
+  Link2,
+  ExternalLink,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { isOwner } from '@/lib/auth';
@@ -49,9 +51,43 @@ function formatBudget(cents?: number | null, currency?: string) {
   return `₹${(cents / 100).toLocaleString('en-IN')}`;
 }
 
+interface GoogleAdsConnection {
+  configured: boolean;
+  connected: boolean;
+  source: 'database' | 'environment' | 'none';
+  oauthClientConfigured: boolean;
+  developerTokenSaved: boolean;
+  refreshTokenSaved: boolean;
+  clientId: string | null;
+  loginCustomerId: string | null;
+  customerId: string | null;
+  redirectUri: string;
+  updatedAt: string | null;
+  error: string | null;
+  message?: string;
+}
+
+const GOOGLE_OAUTH_ERRORS: Record<string, string> = {
+  oauth_access_denied: 'Google authorization was cancelled or denied. Click Connect Google Ads and approve access to continue.',
+  no_code: 'Google did not return an authorization code. Please try Connect Google Ads again.',
+  missing_state: 'The Google sign-in response was missing its security state. Please try again.',
+  invalid_state: 'The Google sign-in link expired or was invalid. Please click Connect Google Ads again.',
+  invalid_user: 'Your user account is not active, so Google Ads could not be connected.',
+  exchange_failed: 'Google Ads connection failed while exchanging the authorization code.',
+};
+
+function googleOAuthErrorMessage(code: string, detail?: string | null): string {
+  const base =
+    GOOGLE_OAUTH_ERRORS[code] ||
+    `Google Ads connection failed (${code.replace(/^oauth_/, '').replace(/_/g, ' ')}).`;
+  return detail ? `${base} Details: ${detail}` : base;
+}
+
 export default function AdsPage() {
   const [google, setGoogle] = useState<PlatformState | null>(null);
   const [meta, setMeta] = useState<PlatformState | null>(null);
+  const [googleConnection, setGoogleConnection] = useState<GoogleAdsConnection | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -62,12 +98,14 @@ export default function AdsPage() {
     setLoading(true);
     setError('');
     try {
-      const [gCamp, mCamp, gAcc, mAcc] = await Promise.all([
+      const [gCamp, mCamp, gAcc, mAcc, gConn] = await Promise.all([
         api.get<{ campaigns: Campaign[] }>('/api/ads/google/campaigns').catch(() => ({ campaigns: [] })),
         api.get<{ campaigns: Campaign[] }>('/api/ads/meta/campaigns').catch(() => ({ campaigns: [] })),
         api.get<any>('/api/ads/google/account').catch((e: any) => ({ configured: false, error: e.message })),
         api.get<any>('/api/ads/meta/account').catch((e: any) => ({ configured: false, error: e.message })),
+        api.get<GoogleAdsConnection>('/api/ads/google/connection').catch(() => null),
       ]);
+      setGoogleConnection(gConn);
       setGoogle({
         configured: !!gAcc?.configured,
         note: gAcc?.configured ? 'Google Ads account reached through the backend.' : gAcc?.error || 'Google Ads API is not configured on the server.',
@@ -88,7 +126,44 @@ export default function AdsPage() {
   useEffect(() => {
     setOwner(isOwner());
     load();
+    // Handle the Google Ads OAuth callback redirect flags (?google=connected / ?google_error=...).
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const connected = params.get('google');
+      const errCode = params.get('google_error');
+      const detail = params.get('detail');
+      if (connected === 'connected') {
+        setNotice(
+          'Google Ads connected. Read-only account checks are active; campaign changes still need your explicit approval and no spend is launched automatically.'
+        );
+      } else if (errCode) {
+        setError(googleOAuthErrorMessage(errCode, detail));
+      }
+      if (connected || errCode) {
+        params.delete('google');
+        params.delete('google_error');
+        params.delete('detail');
+        const qs = params.toString();
+        window.history.replaceState({}, '', `/ads${qs ? `?${qs}` : ''}`);
+      }
+    } catch {
+      /* ignore malformed query strings */
+    }
   }, [load]);
+
+  const connectGoogleAds = async () => {
+    setConnecting(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await api.get<{ authUrl?: string }>('/api/ads/google/oauth/start');
+      if (!res?.authUrl) throw new Error('Google Ads authorization URL was not returned.');
+      window.location.href = res.authUrl;
+    } catch (err: any) {
+      setError(err.message || 'Could not start Google Ads connection');
+      setConnecting(false);
+    }
+  };
 
   const approve = async (platform: 'google' | 'meta', id: string) => {
     setError('');
@@ -225,6 +300,93 @@ export default function AdsPage() {
             </p>
           </div>
         </div>
+
+        {googleConnection && (
+          <div id="google-ads-connection" className="mb-5 bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+                  <Link2 className="w-4 h-4 text-blue-600" /> Google Ads Connection
+                </h2>
+                <p className="text-sm text-slate-600 mt-1 max-w-3xl">
+                  {googleConnection.message ||
+                    (googleConnection.configured
+                      ? 'Google Ads is connected. Read-only account checks are active; no campaign is changed or spend launched without owner approval.'
+                      : 'Google Ads is not connected yet. The owner can connect it from Settings → Google Ads setup.')}
+                </p>
+                {googleConnection.error && (
+                  <p className="text-xs text-red-700 mt-1.5">{googleConnection.error}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className={`px-2.5 py-1 rounded-full text-xs font-medium border ${
+                    googleConnection.configured
+                      ? 'bg-green-50 text-green-700 border-green-200'
+                      : googleConnection.connected || googleConnection.updatedAt
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                  }`}
+                >
+                  {googleConnection.configured
+                    ? 'Connected'
+                    : googleConnection.updatedAt
+                      ? 'Setup incomplete'
+                      : 'Not configured'}
+                </span>
+                {owner ? (
+                  <>
+                    <button
+                      id="google-ads-connect-btn"
+                      type="button"
+                      onClick={connectGoogleAds}
+                      disabled={connecting || !googleConnection.oauthClientConfigured}
+                      title={
+                        googleConnection.oauthClientConfigured
+                          ? 'Authorize Google Ads with your Google account'
+                          : 'Save Google OAuth Client ID & Client Secret in Settings first'
+                      }
+                      className="px-3.5 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {connecting ? (
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Link2 className="w-4 h-4" />
+                      )}
+                      {connecting
+                        ? 'Opening Google...'
+                        : googleConnection.connected
+                          ? 'Reconnect Google Ads'
+                          : 'Connect Google Ads'}
+                    </button>
+                    <Link
+                      href="/settings#google-ads-card"
+                      className="px-3.5 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium inline-flex items-center gap-1.5"
+                    >
+                      Settings setup <ExternalLink className="w-3.5 h-3.5" />
+                    </Link>
+                  </>
+                ) : (
+                  <Link
+                    href="/settings#google-ads-card"
+                    className="px-3.5 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium inline-flex items-center gap-1.5"
+                  >
+                    View setup steps <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                )}
+              </div>
+            </div>
+            {!googleConnection.configured && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2 mt-3">
+                {!googleConnection.oauthClientConfigured
+                  ? 'Next: owner saves Google OAuth Client ID & Client Secret in Settings → Google OAuth setup (the same client works for YouTube and Google Ads).'
+                  : !googleConnection.connected
+                    ? 'Next: save your 10-digit Google Ads Customer ID in Settings → Google Ads setup, then click Connect Google Ads here.'
+                    : 'Almost done: save your 10-digit Google Ads Customer ID in Settings → Google Ads setup.'}
+              </p>
+            )}
+          </div>
+        )}
 
         {notice && (
           <div className="mb-4 p-3 rounded-md bg-green-50 border border-green-200 text-green-800 text-sm flex items-start gap-2">

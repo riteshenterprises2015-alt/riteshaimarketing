@@ -12,7 +12,8 @@ vi.mock('../src/config', () => ({
   },
 }));
 
-import { googleAdsService } from '../src/services/google-ads';
+import { googleAdsService, GOOGLE_ADS_API_VERSION, describeGoogleAdsApiError, googleAdsNotConfiguredMessage } from '../src/services/google-ads';
+import { normalizeGoogleAdsCustomerId } from '../src/services/integrations';
 
 describe('Google Ads Service', () => {
   it('googleAdsService is initialized', () => {
@@ -116,5 +117,87 @@ describe('Google Ads Service', () => {
     // The mocked config has values, so this would try to call the API
     // We just verify the method exists and is a function
     expect(typeof googleAdsService.getAccountInfo).toBe('function');
+  });
+});
+
+describe('Google Ads connection + honest errors', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const jsonResponse = (body: unknown, status = 200) =>
+    ({
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => body,
+      text: async () => JSON.stringify(body),
+    }) as any;
+
+  it('uses the current v26 REST API version and normalizes customer ids', () => {
+    expect(GOOGLE_ADS_API_VERSION).toBe('v26');
+    expect(normalizeGoogleAdsCustomerId('123-456-7890')).toBe('1234567890');
+    expect(normalizeGoogleAdsCustomerId(' 987 654 3210 ')).toBe('9876543210');
+  });
+
+  it('explains missing Google Ads settings with the exact next step', () => {
+    const msg = googleAdsNotConfiguredMessage({ configured: false, source: 'none', redirectUri: 'x' });
+    expect(msg).toContain('Google OAuth Client ID & Client Secret');
+    expect(msg).toContain('Connect Google Ads');
+    expect(msg).toContain('Customer ID');
+  });
+
+  it('maps Google Ads API failures to actionable messages', () => {
+    const devToken = describeGoogleAdsApiError(
+      403,
+      JSON.stringify({
+        error: {
+          message: 'The developer token is not approved.',
+          details: [{ errors: [{ errorCode: { developerTokenError: 'DEVELOPER_TOKEN_NOT_APPROVED' } }] }],
+        },
+      })
+    );
+    expect(devToken).toContain('not approved');
+    const permission = describeGoogleAdsApiError(
+      403,
+      JSON.stringify({ error: { message: 'User does not have permission to access this customer.' } })
+    );
+    expect(permission).toContain('Google Ads denied access');
+    const generic = describeGoogleAdsApiError(400, JSON.stringify({ error: { message: 'bad field' } }));
+    expect(generic).toContain('bad field');
+  });
+
+  it('refreshes the OAuth token and queries the customer through v26 search with login-customer-id', async () => {
+    const calls: Array<{ url: string; init: any }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: any, init: any) => {
+        calls.push({ url: String(url), init });
+        if (String(url) === 'https://oauth2.googleapis.com/token') {
+          return jsonResponse({ access_token: 'tok-123' });
+        }
+        return jsonResponse({
+          results: [
+            {
+              customer: {
+                id: '1234567890',
+                descriptiveName: 'Ritesh Enterprises',
+                currencyCode: 'INR',
+                timeZone: 'Asia/Kolkata',
+                manager: false,
+              },
+            },
+          ],
+        });
+      })
+    );
+
+    const info = await googleAdsService.getAccountInfo();
+    expect(info.customerId).toBe('1234567890');
+    expect(info.currency).toBe('INR');
+    expect(calls.length).toBe(2);
+    expect(calls[1].url).toBe('https://googleads.googleapis.com/v26/customers/1234567890/googleAds:search');
+    expect(calls[1].init.headers['login-customer-id']).toBe('1234567890');
+    expect(calls[1].init.headers['developer-token']).toBe('test-dev-token');
+    expect(String(calls[1].init.body)).toContain('SELECT customer.id');
   });
 });

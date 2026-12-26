@@ -36,9 +36,12 @@ export {
   getOAuthConfigStatus,
   isMetaEnvManaged,
   resolveOAuthCredentials,
+  verifyGoogleSetup,
   verifyMetaSetup,
 } from './oauth-config';
 export type {
+  GoogleSetupCheck,
+  GoogleSetupVerifyResult,
   MetaIntegrationSummary,
   MetaSetupCheck,
   MetaSetupVerifyResult,
@@ -206,14 +209,48 @@ async function exchangeYouTubeToken(code: string, creds: OAuthCredentials) {
       grant_type: 'authorization_code',
     }),
   });
-  if (!resp.ok) throw new Error(`YouTube token exchange failed: ${resp.status}`);
-  const data = (await resp.json()) as { access_token?: string; refresh_token?: string; expires_in?: number };
+  const data = (await resp.json().catch(() => null)) as {
+    access_token?: string;
+    refresh_token?: string;
+    expires_in?: number;
+    error?: string;
+    error_description?: string;
+  } | null;
+  if (!resp.ok || !data?.access_token) {
+    const reason = data?.error_description || data?.error || `HTTP ${resp.status}`;
+    throw new Error(`YouTube token exchange failed: ${reason}`);
+  }
+
+  // Resolve the real YouTube channel (name + channel id) for the connected Google account.
+  const channelResp = await fetch(
+    'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',
+    { headers: { Authorization: `Bearer ${data.access_token}` } }
+  );
+  const channelData = (await channelResp.json().catch(() => null)) as {
+    items?: Array<{
+      id?: string;
+      snippet?: { title?: string; thumbnails?: { default?: { url?: string } } };
+    }>;
+    error?: { message?: string };
+  } | null;
+  if (!channelResp.ok) {
+    const reason = channelData?.error?.message || `HTTP ${channelResp.status}`;
+    throw new Error(`YouTube channel lookup failed: ${reason}`);
+  }
+  const channel = channelData?.items?.[0];
+  if (!channel?.id) {
+    throw new Error(
+      'No YouTube channel found for this Google account. Create a YouTube channel first, then click Connect YouTube again.'
+    );
+  }
+
   return {
-    accessToken: data.access_token || '',
+    accessToken: data.access_token,
     refreshToken: data.refresh_token,
     expiresIn: data.expires_in,
-    accountName: 'YouTube Channel',
-    accountId: '',
+    accountName: channel.snippet?.title || 'YouTube Channel',
+    accountId: channel.id,
+    accountPictureUrl: channel.snippet?.thumbnails?.default?.url,
   };
 }
 
@@ -437,43 +474,133 @@ type PublisherFn = (
   ctx: PublisherContext
 ) => Promise<PublishResult>;
 
+function youtubeErrorMessage(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw);
+    const err = parsed?.error;
+    if (typeof err === 'string') return parsed.error_description || err;
+    if (err && typeof err === 'object') {
+      const msg = typeof err.message === 'string' ? err.message : '';
+      const reasons = Array.isArray(err.errors)
+        ? err.errors
+            .map((e: any) => e?.reason)
+            .filter(Boolean)
+            .slice(0, 2)
+            .join(', ')
+        : '';
+      const combined = [msg, reasons ? `(${reasons})` : ''].filter(Boolean).join(' ');
+      if (combined) return combined;
+    }
+  } catch {
+    /* fall through to raw text */
+  }
+  return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+
 async function publishToYouTube(
   accessToken: string,
   input: PublishInput,
   version: any,
   ctx: PublisherContext
 ): Promise<PublishResult> {
-  const requestBody: any = {
-    snippet: {
-      title: version.youtubeTitle || version.caption || 'Untitled',
-      description: withTargetUrl(version.youtubeDescription || version.caption || '', ctx.targetUrl),
-      tags: version.hashtags || [],
-    },
-    status: {
-      privacyStatus: 'public',
-      selfDeclaredMadeForKids: false,
-    },
-  };
-
-  const resp = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?part=snippet,status', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(requestBody),
-  });
-
-  if (!resp.ok) {
-    const text = await resp.text().catch(() => '');
-    return { success: false, error: `YouTube publish failed: ${resp.status} ${text}` };
+  const media = ctx.media;
+  if (!media || media.type !== 'video') {
+    return {
+      success: false,
+      error:
+        'YouTube upload requires an approved video. Generate or attach a video to the content item and get a fresh owner approval first.',
+    };
   }
 
-  const data = (await resp.json()) as { id?: string };
+  // Download the exact approved media file from its public URL before uploading.
+  let videoBytes: Buffer;
+  try {
+    const mediaResp = await fetch(media.url);
+    if (!mediaResp.ok) {
+      return {
+        success: false,
+        error: `Could not download the approved video for YouTube (HTTP ${mediaResp.status}).`,
+      };
+    }
+    videoBytes = Buffer.from(await mediaResp.arrayBuffer());
+  } catch (err: any) {
+    return {
+      success: false,
+      error: `Could not download the approved video for YouTube: ${err?.message || 'network error'}`,
+    };
+  }
+  if (videoBytes.byteLength === 0) {
+    return { success: false, error: 'Approved video file is empty; nothing was uploaded to YouTube.' };
+  }
+
+  const title = String(version.youtubeTitle || version.caption || 'Untitled').trim().slice(0, 100) || 'Untitled';
+  const description = withTargetUrl(version.youtubeDescription || version.caption || '', ctx.targetUrl).slice(0, 4900);
+  const tags = Array.isArray(version.hashtags)
+    ? version.hashtags
+        .map((t: any) => String(t).replace(/^#/, '').trim())
+        .filter(Boolean)
+        .slice(0, 15)
+    : [];
+
+  // Step 1: open a resumable upload session for the approved video.
+  const initResp = await fetch(
+    'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json; charset=UTF-8',
+        'X-Upload-Content-Type': 'video/*',
+        'X-Upload-Content-Length': String(videoBytes.byteLength),
+      },
+      body: JSON.stringify({
+        snippet: { title, description, tags, categoryId: '22' },
+        status: { privacyStatus: 'public', selfDeclaredMadeForKids: false },
+      }),
+    }
+  );
+  if (!initResp.ok) {
+    const text = await initResp.text().catch(() => '');
+    return {
+      success: false,
+      error: `YouTube publish failed: ${youtubeErrorMessage(text) || `HTTP ${initResp.status}`}`,
+    };
+  }
+  const uploadUrl = initResp.headers.get('location');
+  if (!uploadUrl || !/^https:\/\/www\.googleapis\.com\//i.test(uploadUrl)) {
+    return { success: false, error: 'YouTube did not return a valid resumable upload URL.' };
+  }
+
+  // Step 2: upload the video bytes to the returned session URL.
+  const uploadResp = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'video/*',
+    },
+    body: videoBytes,
+  });
+  const uploadText = await uploadResp.text().catch(() => '');
+  if (!uploadResp.ok) {
+    return {
+      success: false,
+      error: `YouTube publish failed: ${youtubeErrorMessage(uploadText) || `HTTP ${uploadResp.status}`}`,
+    };
+  }
+
+  let data: { id?: string } = {};
+  try {
+    data = JSON.parse(uploadText) as { id?: string };
+  } catch {
+    /* handled below */
+  }
+  if (!data.id) {
+    return { success: false, error: 'YouTube upload finished but returned no video ID.' };
+  }
   return {
     success: true,
     externalPostId: data.id,
-    externalUrl: data.id ? `https://www.youtube.com/watch?v=${data.id}` : undefined,
+    externalUrl: `https://www.youtube.com/watch?v=${data.id}`,
     scheduledFor: input.scheduledFor,
   };
 }
@@ -1038,6 +1165,32 @@ export class SocialPublishingService {
             name: data.username,
             username: data.username,
             picture: data.profile_picture_url,
+          },
+        };
+      }
+
+      if (account.platform === 'youtube') {
+        if (!account.accountId) {
+          return { success: false, error: 'YouTube channel id is missing. Reconnect YouTube from /social.' };
+        }
+        const resp = await fetch(
+          `https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${encodeURIComponent(account.accountId)}`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        const data = (await resp.json().catch(() => null)) as {
+          items?: Array<{ snippet?: { title?: string; thumbnails?: { default?: { url?: string } } } }>;
+          error?: { message?: string };
+        } | null;
+        if (!resp.ok) {
+          return { success: false, error: `YouTube API error: ${data?.error?.message || resp.status}` };
+        }
+        const item = data?.items?.[0];
+        if (!item) return { success: false, error: 'YouTube channel not found for this connected account.' };
+        return {
+          success: true,
+          accountInfo: {
+            name: item.snippet?.title || account.accountName,
+            picture: item.snippet?.thumbnails?.default?.url,
           },
         };
       }

@@ -13,6 +13,18 @@ import { logger } from '../../lib/logger';
 import { db } from '../../lib/db';
 import { encrypt, decrypt } from '../../lib/encryption';
 import { aiService } from '../ai';
+import {
+  normalizeGoogleAdsCustomerId,
+  resolveGoogleAdsConfig,
+  type ResolvedGoogleAdsConfig,
+} from '../integrations';
+
+/**
+ * Google Ads API version. v16 was sunset; v26 is the current version
+ * (see https://developers.google.com/google-ads/api/docs/release-notes).
+ */
+export const GOOGLE_ADS_API_VERSION = 'v26';
+const GOOGLE_ADS_API_BASE = `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}`;
 
 export type GoogleAdsCampaignStatus =
   | 'draft'
@@ -25,9 +37,12 @@ export type GoogleAdsCampaignStatus =
 
 export interface GoogleAdsAccountInfo {
   customerId: string;
+  descriptiveName?: string;
   currency: string;
   timeZone: string;
+  /** Legacy flag kept for callers: true when the customer is a manager (MCC) account. */
   canManageCustomers: boolean;
+  isManager?: boolean;
 }
 
 export interface KeywordIdea {
@@ -70,24 +85,25 @@ export interface CampaignPerformance {
   cplCents: number;
 }
 
-interface GoogleAdsCustomerResponse {
-  results: Array<{
-    customer: {
-      id: string;
-      currencyCode: string;
-      timeZone: string;
-      canManageCustomers: boolean;
+interface GoogleAdsCustomerSearchResponse {
+  results?: Array<{
+    customer?: {
+      id?: string;
+      descriptiveName?: string;
+      currencyCode?: string;
+      timeZone?: string;
+      manager?: boolean;
     };
   }>;
 }
 
 interface GoogleAdsCampaignSearchResponse {
-  results: Array<{
-    campaign: {
-      id: string;
-      name: string;
-      status: string;
-      advertisingChannelType: string;
+  results?: Array<{
+    campaign?: {
+      id?: string;
+      name?: string;
+      status?: string;
+      advertisingChannelType?: string;
     };
   }>;
 }
@@ -96,77 +112,139 @@ interface GoogleAdsCampaignSearchResponse {
 // Google Ads API Client (read-only + approval-gated writes)
 // ============================================================================
 
+/** Honest, actionable explanation of what is still missing for Google Ads. */
+export function googleAdsNotConfiguredMessage(cfg?: ResolvedGoogleAdsConfig | null): string {
+  const missing: string[] = [];
+  if (!cfg?.clientId || !cfg?.clientSecret) {
+    missing.push('Google OAuth Client ID & Client Secret (Settings → Google OAuth setup)');
+  }
+  if (!cfg?.refreshToken) missing.push('Google account connection (click Connect Google Ads)');
+  if (!cfg?.customerId) missing.push('Google Ads Customer ID (Settings → Google Ads)');
+  return `Google Ads is not configured yet. Missing: ${missing.join('; ')}.`;
+}
+
+function describeGoogleOAuthError(status: number, rawText: string): string {
+  let error = '';
+  let desc = '';
+  try {
+    const parsed = JSON.parse(rawText) as { error?: string; error_description?: string };
+    error = String(parsed?.error || '');
+    desc = String(parsed?.error_description || '');
+  } catch {
+    /* non-JSON response */
+  }
+  if (error === 'invalid_grant') {
+    return 'Google Ads refresh token is expired or was revoked. Click Connect Google Ads in Settings to reconnect.';
+  }
+  if (error === 'invalid_client') {
+    return 'Google rejected the Google OAuth Client ID / Client Secret. Save them again in Settings → Google OAuth setup.';
+  }
+  return `Google Ads token refresh failed (${desc || error || `HTTP ${status}`}). Reconnect Google Ads from Settings.`;
+}
+
+/** Turn a Google Ads API error payload into a safe, actionable message. */
+export function describeGoogleAdsApiError(status: number, rawText: string): string {
+  let message = '';
+  const codes: string[] = [];
+  try {
+    const parsed = JSON.parse(rawText) as {
+      error?: {
+        message?: string;
+        status?: string;
+        details?: Array<{ errors?: Array<{ message?: string; errorCode?: Record<string, string> }> }>;
+      };
+    };
+    const err = parsed?.error;
+    if (err) {
+      message = String(err.message || '').trim();
+      for (const detail of err.details || []) {
+        for (const item of detail?.errors || []) {
+          if (!message && item?.message) message = String(item.message);
+          if (item?.errorCode) codes.push(...Object.values(item.errorCode).map(String));
+        }
+      }
+    }
+  } catch {
+    /* non-JSON response */
+  }
+  const haystack = `${codes.join(' ')} ${message} ${rawText}`;
+  const trimmed = (message || rawText || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+
+  if (/DEVELOPER_TOKEN_NOT_APPROVED|not approved.*developer token|developer token.*not approved/i.test(haystack)) {
+    return `Google Ads developer token is not approved for production API access (${trimmed}). Request Basic access or use a test account.`;
+  }
+  if (/DEVELOPER_TOKEN_INVALID|invalid developer token/i.test(haystack)) {
+    return `Google Ads developer token is invalid (${trimmed}). Update it in Settings → Google Ads.`;
+  }
+  if (/USER_PERMISSION_DENIED|PERMISSION_DENIED|does not have permission|not authorized to access/i.test(haystack) || status === 403) {
+    return `Google Ads denied access (${trimmed || `HTTP ${status}`}). Make sure the Google account connected to Google Ads can access this Customer ID and the Login Customer ID (MCC) is correct.`;
+  }
+  if (status === 401) {
+    return `Google Ads authentication failed (${trimmed || `HTTP ${status}`}). Reconnect Google Ads from Settings.`;
+  }
+  if (/CUSTOMER_NOT_ENABLED|account.*not enabled/i.test(haystack)) {
+    return `Google Ads customer account is not enabled or was cancelled (${trimmed}).`;
+  }
+  return `Google Ads API error${status ? ` (HTTP ${status})` : ''}: ${trimmed || 'unknown error'}`;
+}
+
 class GoogleAdsClient {
-  private developerToken: string | undefined;
-  private clientId: string | undefined;
-  private clientSecret: string | undefined;
-  private refreshToken: string | undefined;
-  private loginCustomerId: string | undefined;
+  private readonly config: ResolvedGoogleAdsConfig;
   private accessToken: string | undefined;
 
-  constructor() {
-    this.developerToken = env.GOOGLE_ADS_DEVELOPER_TOKEN;
-    this.clientId = env.GOOGLE_ADS_CLIENT_ID;
-    this.clientSecret = env.GOOGLE_ADS_CLIENT_SECRET;
-    this.refreshToken = env.GOOGLE_ADS_REFRESH_TOKEN;
-    this.loginCustomerId = env.GOOGLE_ADS_LOGIN_CUSTOMER_ID;
+  constructor(config: ResolvedGoogleAdsConfig) {
+    this.config = config;
     this.accessToken = undefined; // refreshed lazily
   }
 
   isConfigured(): boolean {
-    return !!(
-      this.developerToken &&
-      this.clientId &&
-      this.clientSecret &&
-      this.refreshToken &&
-      this.loginCustomerId
-    );
+    return !!this.config.configured;
   }
 
   async ensureAccessToken(): Promise<string> {
     if (this.accessToken) return this.accessToken;
 
-    if (!this.clientId || !this.clientSecret || !this.refreshToken) {
-      throw new Error('Google Ads OAuth not configured');
+    if (!this.config.clientId || !this.config.clientSecret || !this.config.refreshToken) {
+      throw new Error(googleAdsNotConfiguredMessage(this.config));
     }
 
     const resp = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
-        client_id: this.clientId,
-        client_secret: this.clientSecret,
-        refresh_token: this.refreshToken,
+        client_id: this.config.clientId,
+        client_secret: this.config.clientSecret,
+        refresh_token: this.config.refreshToken,
         grant_type: 'refresh_token',
       }),
     });
 
     if (!resp.ok) {
       const text = await resp.text().catch(() => '');
-      throw new Error(`Google Ads token refresh failed: ${resp.status} ${text}`);
+      const message = describeGoogleOAuthError(resp.status, text);
+      logger.error({ status: resp.status, message }, 'Google Ads token refresh failed');
+      throw new Error(message);
     }
 
     const data = (await resp.json()) as { access_token?: string };
     this.accessToken = data.access_token;
-    if (!this.accessToken) throw new Error('No access token from Google Ads');
+    if (!this.accessToken) throw new Error('Google returned no access token for Google Ads.');
     return this.accessToken;
   }
 
-  async request<T>(
-    method: 'GET' | 'POST',
-    path: string,
-    body?: any,
-    customerId?: string
-  ): Promise<T> {
+  async request<T>(method: 'GET' | 'POST', path: string, body?: any): Promise<T> {
     const token = await this.ensureAccessToken();
-    const url = `https://googleads.googleapis.com/v16/${path}`;
+    const url = `${GOOGLE_ADS_API_BASE}/${path.replace(/^\//, '')}`;
     const headers: Record<string, string> = {
       Authorization: `Bearer ${token}`,
-      'developer-token': this.developerToken || '',
       'Content-Type': 'application/json',
     };
-    if (customerId) {
-      headers['login-customer-id'] = customerId;
+    // Developer tokens were sunset by Google in Sept 2026; only send one when saved/configured.
+    if (this.config.developerToken) {
+      headers['developer-token'] = this.config.developerToken;
+    }
+    if (this.config.loginCustomerId) {
+      headers['login-customer-id'] = this.config.loginCustomerId;
     }
 
     const resp = await fetch(url, {
@@ -177,15 +255,14 @@ class GoogleAdsClient {
 
     if (!resp.ok) {
       const text = await resp.text().catch(() => '');
-      logger.error({ status: resp.status, path, body, error: text }, 'Google Ads API error');
-      throw new Error(`Google Ads API error: ${resp.status} ${text}`);
+      const message = describeGoogleAdsApiError(resp.status, text);
+      logger.error({ status: resp.status, path, message }, 'Google Ads API error');
+      throw new Error(message);
     }
 
     return (await resp.json()) as T;
   }
 }
-
-const googleAds = new GoogleAdsClient();
 
 // ============================================================================
 // Google Ads Service
@@ -196,26 +273,35 @@ export class GoogleAdsService {
    * Get Google Ads account info (read-only).
    */
   async getAccountInfo(): Promise<GoogleAdsAccountInfo> {
-    if (!googleAds.isConfigured()) {
-      throw new Error('Google Ads not configured. Set GOOGLE_ADS_* env vars.');
+    const cfg = await resolveGoogleAdsConfig();
+    if (!cfg.configured || !cfg.customerId) {
+      throw new Error(googleAdsNotConfiguredMessage(cfg));
     }
 
-    const customerId = env.GOOGLE_ADS_LOGIN_CUSTOMER_ID!;
-    const data = await googleAds.request<GoogleAdsCustomerResponse>(
-      'GET',
-      `customers/${customerId}`,
-      undefined,
-      customerId
+    const client = new GoogleAdsClient(cfg);
+    const data = await client.request<GoogleAdsCustomerSearchResponse>(
+      'POST',
+      `customers/${cfg.customerId}/googleAds:search`,
+      {
+        query:
+          'SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.time_zone, customer.manager FROM customer LIMIT 1',
+      }
     );
 
     const customer = data.results?.[0]?.customer;
-    if (!customer) throw new Error('No Google Ads customer found');
+    if (!customer) {
+      throw new Error(
+        `Google Ads returned no customer for Customer ID ${cfg.customerId}. Check the Customer ID in Settings → Google Ads.`
+      );
+    }
 
     return {
-      customerId: customer.id,
-      currency: customer.currencyCode,
-      timeZone: customer.timeZone,
-      canManageCustomers: customer.canManageCustomers,
+      customerId: customer.id || cfg.customerId,
+      descriptiveName: customer.descriptiveName || undefined,
+      currency: customer.currencyCode || 'INR',
+      timeZone: customer.timeZone || 'Asia/Kolkata',
+      canManageCustomers: !!customer.manager,
+      isManager: !!customer.manager,
     };
   }
 
@@ -361,38 +447,43 @@ export class GoogleAdsService {
     campaignType: string;
     budgetCents?: number;
   }>> {
-    if (!googleAds.isConfigured()) {
-      throw new Error('Google Ads not configured');
+    const cfg = await resolveGoogleAdsConfig();
+    const cid = normalizeGoogleAdsCustomerId(customerId) || cfg.customerId;
+    if (!cfg.configured || !cid) {
+      throw new Error(googleAdsNotConfiguredMessage(cfg));
     }
 
-    const cid = customerId || env.GOOGLE_ADS_LOGIN_CUSTOMER_ID!;
-    const data = await googleAds.request<GoogleAdsCampaignSearchResponse>(
-      'GET',
-      'googleAds:search',
-      undefined,
-      cid
+    const client = new GoogleAdsClient(cfg);
+    const data = await client.request<GoogleAdsCampaignSearchResponse>(
+      'POST',
+      `customers/${cid}/googleAds:search`,
+      {
+        query:
+          'SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type FROM campaign ORDER BY campaign.id LIMIT 100',
+      }
     );
 
-    // Note: Real implementation would use GoogleAdsService.Search with a GAQL query.
-    // This is a placeholder structure.
-    return (data.results || []).map((r) => ({
-      id: r.campaign.id,
-      name: r.campaign.name,
-      status: r.campaign.status,
-      campaignType: r.campaign.advertisingChannelType,
-    }));
+    return (data.results || [])
+      .map((r) => ({
+        id: String(r.campaign?.id || ''),
+        name: r.campaign?.name || '',
+        status: r.campaign?.status || '',
+        campaignType: r.campaign?.advertisingChannelType || '',
+      }))
+      .filter((campaign) => !!campaign.id);
   }
 
   /**
    * Get campaign performance metrics (read-only).
    */
-  async getCampaignPerformance(customerId?: string): Promise<CampaignPerformance[]> {
-    if (!googleAds.isConfigured()) {
-      throw new Error('Google Ads not configured');
+  async getCampaignPerformance(_customerId?: string): Promise<CampaignPerformance[]> {
+    const cfg = await resolveGoogleAdsConfig();
+    if (!cfg.configured) {
+      throw new Error(googleAdsNotConfiguredMessage(cfg));
     }
 
-    // In production, this would query Google Ads API for metrics.
-    // For now, return empty array — real data comes from metrics_sync jobs.
+    // Read-only performance metrics are not synced yet; return an honest empty
+    // list instead of fabricated numbers. No spend or write API is called here.
     return [];
   }
 

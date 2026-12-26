@@ -157,11 +157,27 @@ export function buildFalInput(params: FalGenerationParams): Record<string, unkno
 
 export type FalErrorCode =
   | 'FAL_AUTH'
+  | 'FAL_ACCOUNT_LOCKED'
   | 'FAL_RATE_LIMIT'
   | 'FAL_PROVIDER'
   | 'FAL_TRANSIENT'
   | 'FAL_NOT_FOUND'
   | 'FAL_BAD_RESPONSE';
+
+/** Where the owner unlocks / tops up a fal.ai account whose balance is exhausted. */
+export const FAL_BILLING_URL = 'https://fal.ai/dashboard/billing';
+
+const FAL_ACCOUNT_LOCKED_RE =
+  /user is locked|account (?:is )?locked|exhausted balance|insufficient (?:balance|credits?|funds)|top up your balance|balance (?:is )?(?:exhausted|empty|zero|too low)/i;
+
+/**
+ * fal.ai returns HTTP 403 {"detail":"User is locked. Reason: Exhausted balance."}
+ * when the API key is valid but the account has no balance. That is NOT an
+ * invalid key, so callers must show a billing action instead of "bad key".
+ */
+export function isFalAccountLockedError(rawText: string): boolean {
+  return FAL_ACCOUNT_LOCKED_RE.test(String(rawText || ''));
+}
 
 export class FalApiError extends Error {
   code: FalErrorCode;
@@ -197,6 +213,16 @@ export function describeFalError(status: number, rawText: string): string {
     detail = rawText;
   }
   const trimmed = String(detail || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+  if (
+    status === 402 ||
+    ((status === 401 || status === 403) && isFalAccountLockedError(`${trimmed} ${rawText}`))
+  ) {
+    return (
+      `fal.ai account is locked because the fal.ai balance is exhausted — your API key itself is valid. ` +
+      `Top up the fal.ai account at ${FAL_BILLING_URL} and try again.` +
+      (trimmed ? ` (fal.ai says: ${trimmed})` : '')
+    );
+  }
   if (status === 401 || status === 403) {
     return 'fal.ai API key is invalid or unauthorized. Update the key in Settings → AI Image & Video.';
   }
@@ -212,7 +238,13 @@ export function describeFalError(status: number, rawText: string): string {
   return `fal.ai error (HTTP ${status}): ${trimmed || 'unknown error'}`;
 }
 
-function classifyHttpError(status: number): { httpStatus: number; code: FalErrorCode } {
+export function classifyHttpError(
+  status: number,
+  rawText = ''
+): { httpStatus: number; code: FalErrorCode } {
+  if (status === 402 || ((status === 401 || status === 403) && isFalAccountLockedError(rawText))) {
+    return { httpStatus: 402, code: 'FAL_ACCOUNT_LOCKED' };
+  }
   if (status === 401 || status === 403) return { httpStatus: 502, code: 'FAL_AUTH' };
   if (status === 429) return { httpStatus: 429, code: 'FAL_RATE_LIMIT' };
   if (status === 404) return { httpStatus: 404, code: 'FAL_NOT_FOUND' };
@@ -304,7 +336,7 @@ export async function submitFalJob(
 
   const text = await resp.text();
   if (!resp.ok) {
-    const { httpStatus, code } = classifyHttpError(resp.status);
+    const { httpStatus, code } = classifyHttpError(resp.status, text);
     throw new FalApiError(describeFalError(resp.status, text), httpStatus, code, resp.status);
   }
 
@@ -344,7 +376,7 @@ export async function getFalJobStatus(apiKey: string, statusUrl: string): Promis
   const resp = await fetchFal(statusUrl, apiKey, { method: 'GET' }, 25000);
   const text = await resp.text();
   if (!resp.ok) {
-    const { httpStatus, code } = classifyHttpError(resp.status);
+    const { httpStatus, code } = classifyHttpError(resp.status, text);
     throw new FalApiError(describeFalError(resp.status, text), httpStatus, code, resp.status);
   }
   let data: any;
@@ -377,7 +409,7 @@ export async function getFalJobResponse(apiKey: string, responseUrl: string): Pr
   const resp = await fetchFal(responseUrl, apiKey, { method: 'GET' }, 30000);
   const text = await resp.text();
   if (!resp.ok) {
-    const { httpStatus, code } = classifyHttpError(resp.status);
+    const { httpStatus, code } = classifyHttpError(resp.status, text);
     throw new FalApiError(describeFalError(resp.status, text), httpStatus, code, resp.status);
   }
   try {

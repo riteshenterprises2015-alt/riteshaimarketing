@@ -64,6 +64,23 @@ describe('Social Publishing OAuth URLs', () => {
     expect(url).toContain('oauth/v2/authorization');
     expect(url).toContain('w_member_social');
   });
+
+  it('builds a YouTube OAuth URL from owner-saved Google credentials (when env keys are absent)', () => {
+    const url = getOAuthUrl('youtube', 'signed-state', {
+      clientId: 'saved-google-client.apps.googleusercontent.com',
+      clientSecret: 'saved-google-secret',
+      redirectUri: 'https://riteshe-api.vercel.app/api/social/oauth/youtube/callback',
+    });
+    expect(url).toContain('accounts.google.com/o/oauth2/v2/auth');
+    expect(url).toContain('client_id=saved-google-client.apps.googleusercontent.com');
+    expect(url).toContain(
+      'redirect_uri=https%3A%2F%2Friteshe-api.vercel.app%2Fapi%2Fsocial%2Foauth%2Fyoutube%2Fcallback'
+    );
+    expect(url).toContain('state=signed-state');
+    expect(url).toContain('access_type=offline');
+    expect(url).toContain('prompt=consent');
+    expect(decodeURIComponent(url)).toContain('https://www.googleapis.com/auth/youtube.upload');
+  });
 });
 
 describe('Social Publishing platform coverage', () => {

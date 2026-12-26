@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
+  FAL_BILLING_URL,
   FAL_MODELS,
   FalApiError,
   buildFalInput,
+  classifyHttpError,
   describeFalError,
   extractFalOutput,
   getFalModel,
@@ -138,6 +140,28 @@ describe('fal error mapping + queue URL safety', () => {
     expect(describeFalError(401, '{"detail":"bad key"}')).toContain('invalid or unauthorized');
     expect(describeFalError(422, '{"detail":[{"msg":"bad aspect"}]}')).toContain('bad aspect');
     expect(describeFalError(500, 'oops')).toContain('temporarily unavailable');
+  });
+
+  it('reports a locked/exhausted-balance account as billing, not an invalid key', () => {
+    const lockedBody = JSON.stringify({
+      detail: 'User is locked. Reason: Exhausted balance. Top up your balance at fal.ai/dashboard/billing.',
+    });
+    const message = describeFalError(403, lockedBody);
+    expect(message).toContain('balance is exhausted');
+    expect(message).toContain(FAL_BILLING_URL);
+    expect(message).not.toContain('invalid or unauthorized');
+    expect(classifyHttpError(403, lockedBody)).toEqual({
+      httpStatus: 402,
+      code: 'FAL_ACCOUNT_LOCKED',
+    });
+    // A plain 403 (no locked/balance detail) is still treated as an auth problem.
+    expect(classifyHttpError(403, '{"detail":"Forbidden"}')).toEqual({
+      httpStatus: 502,
+      code: 'FAL_AUTH',
+    });
+    expect(classifyHttpError(401, '{"detail":"bad key"}').code).toBe('FAL_AUTH');
+    expect(classifyHttpError(429, '').code).toBe('FAL_RATE_LIMIT');
+    expect(classifyHttpError(503, '').code).toBe('FAL_TRANSIENT');
   });
 
   it('only trusts fal.run URLs and otherwise builds queue fallback URLs', () => {

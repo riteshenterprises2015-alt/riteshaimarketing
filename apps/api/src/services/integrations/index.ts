@@ -5,6 +5,8 @@
  * env vars so the owner can go live from Settings without a redeploy:
  * - provider "whatsapp": Twilio WhatsApp or Meta WhatsApp Cloud API settings
  * - provider "fal": fal.ai API key for Wan 2.2 / LTX / Nano Banana models
+ * - provider "google": Google Cloud OAuth client used by YouTube + Google Ads
+ * - provider "google_ads": Google Ads account/customer ids + OAuth refresh token
  *
  * Secret values are stored encrypted via lib/encryption and are never returned
  * by summary helpers.
@@ -16,6 +18,8 @@ import { logger } from '../../lib/logger';
 
 export const WHATSAPP_INTEGRATION_PROVIDER = 'whatsapp';
 export const FAL_INTEGRATION_PROVIDER = 'fal';
+export const GOOGLE_INTEGRATION_PROVIDER = 'google';
+export const GOOGLE_ADS_INTEGRATION_PROVIDER = 'google_ads';
 
 export type WhatsAppProviderId = 'twilio' | 'meta-whatsapp-business';
 
@@ -370,4 +374,306 @@ export async function deleteIntegrationConfig(provider: string): Promise<boolean
   if (!existing) return false;
   await db.integrationConfig.delete({ where: { provider } });
   return true;
+}
+
+// ============================================================================
+// Google OAuth client (shared by YouTube login and the Google Ads connection)
+// ============================================================================
+
+export interface StoredGoogleConfig {
+  clientId: string;
+  clientSecret: string;
+  savedAt?: string;
+}
+
+export interface ResolvedGoogleOAuthConfig {
+  configured: boolean;
+  source: 'database' | 'environment' | 'none';
+  clientId?: string;
+  clientSecret?: string;
+  updatedAt?: string | null;
+  error?: string;
+}
+
+export interface GoogleIntegrationSummary {
+  provider: typeof GOOGLE_INTEGRATION_PROVIDER;
+  name: string;
+  configured: boolean;
+  source: 'database' | 'environment' | 'none';
+  envManaged: boolean;
+  clientId: string | null;
+  clientSecretSaved: boolean;
+  redirectUris: { youtube: string; googleAds: string };
+  platforms: { youtube: boolean; googleAds: boolean };
+  updatedAt: string | null;
+  error: string | null;
+}
+
+function apiBaseUrl(): string {
+  return String(env.API_URL || '').replace(/\/$/, '');
+}
+
+/** OAuth redirect URIs that must be whitelisted in the owner's Google Cloud OAuth client. */
+export function getGoogleRedirectUris(): { youtube: string; googleAds: string } {
+  const base = apiBaseUrl();
+  return {
+    youtube:
+      env.YOUTUBE_REDIRECT_URI || `${base}/api/social/oauth/youtube/callback`,
+    googleAds:
+      env.GOOGLE_ADS_REDIRECT_URI || `${base}/api/ads/google/oauth/callback`,
+  };
+}
+
+export function getGoogleAdsRedirectUri(): string {
+  return getGoogleRedirectUris().googleAds;
+}
+
+/** Normalize a Google Ads customer id (accepts 123-456-7890 and returns 1234567890). */
+export function normalizeGoogleAdsCustomerId(raw: unknown): string {
+  return String(raw ?? '').replace(/\D/g, '');
+}
+
+/** Decrypted stored Google OAuth client (used for merging updates + tests). */
+export async function readStoredGoogleConfig(): Promise<StoredGoogleConfig | null> {
+  const stored = await readStoredConfig<StoredGoogleConfig>(GOOGLE_INTEGRATION_PROVIDER);
+  return stored.data;
+}
+
+/**
+ * Effective Google OAuth client for YouTube: server env vars first
+ * (YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET), then the owner-saved encrypted
+ * "google" config from Settings.
+ */
+export async function resolveGoogleOAuthConfig(): Promise<ResolvedGoogleOAuthConfig> {
+  const stored = await readStoredConfig<StoredGoogleConfig>(GOOGLE_INTEGRATION_PROVIDER);
+  const envClientId = (env.YOUTUBE_CLIENT_ID || '').trim();
+  const envClientSecret = (env.YOUTUBE_CLIENT_SECRET || '').trim();
+  const updatedAt = stored.updatedAt ? stored.updatedAt.toISOString() : null;
+
+  if (envClientId && envClientSecret) {
+    return {
+      configured: true,
+      source: 'environment',
+      clientId: envClientId,
+      clientSecret: envClientSecret,
+      updatedAt,
+    };
+  }
+  if (stored.data?.clientId && stored.data?.clientSecret) {
+    return {
+      configured: true,
+      source: 'database',
+      clientId: stored.data.clientId.trim(),
+      clientSecret: stored.data.clientSecret.trim(),
+      updatedAt,
+    };
+  }
+  if (stored.error) {
+    return { configured: false, source: 'database', updatedAt, error: stored.error };
+  }
+  return { configured: false, source: 'none', updatedAt };
+}
+
+export async function saveGoogleConfig(clientId: string, clientSecret: string, userId: string) {
+  const payload: StoredGoogleConfig = {
+    clientId: clientId.trim(),
+    clientSecret: clientSecret.trim(),
+    savedAt: new Date().toISOString(),
+  };
+  return db.integrationConfig.upsert({
+    where: { provider: GOOGLE_INTEGRATION_PROVIDER },
+    update: {
+      appId: payload.clientId,
+      appSecretEncrypted: encrypt(JSON.stringify(payload)),
+      updatedBy: userId,
+    },
+    create: {
+      provider: GOOGLE_INTEGRATION_PROVIDER,
+      appId: payload.clientId,
+      appSecretEncrypted: encrypt(JSON.stringify(payload)),
+      updatedBy: userId,
+    },
+  });
+}
+
+/** Safe Google OAuth setup summary for Settings UI (no secret returned). */
+export async function getGoogleIntegrationSummary(): Promise<GoogleIntegrationSummary> {
+  const cfg = await resolveGoogleOAuthConfig();
+  return {
+    provider: GOOGLE_INTEGRATION_PROVIDER,
+    name: 'Google OAuth — YouTube + Google Ads',
+    configured: cfg.configured,
+    source: cfg.source,
+    envManaged: cfg.source === 'environment',
+    clientId: cfg.clientId ?? null,
+    clientSecretSaved: !!cfg.clientSecret,
+    redirectUris: getGoogleRedirectUris(),
+    platforms: { youtube: cfg.configured, googleAds: cfg.configured },
+    updatedAt: cfg.updatedAt ?? null,
+    error: cfg.error ?? null,
+  };
+}
+
+// ============================================================================
+// Google Ads account connection (shared Google OAuth client + Ads specifics)
+// ============================================================================
+
+export interface StoredGoogleAdsConfig {
+  developerToken?: string;
+  /** Manager (MCC) account id used for the login-customer-id header. */
+  loginCustomerId?: string;
+  /** Google Ads customer account id to read/manage. Defaults to loginCustomerId. */
+  customerId?: string;
+  /** OAuth refresh token obtained from the Connect Google Ads flow. */
+  refreshToken?: string;
+  savedAt?: string;
+}
+
+export interface ResolvedGoogleAdsConfig {
+  configured: boolean;
+  source: 'database' | 'environment' | 'none';
+  developerToken?: string;
+  clientId?: string;
+  clientSecret?: string;
+  refreshToken?: string;
+  loginCustomerId?: string;
+  customerId?: string;
+  redirectUri: string;
+  updatedAt?: string | null;
+  error?: string;
+}
+
+export interface GoogleAdsIntegrationSummary {
+  configured: boolean;
+  connected: boolean;
+  source: 'database' | 'environment' | 'none';
+  oauthClientConfigured: boolean;
+  developerTokenSaved: boolean;
+  refreshTokenSaved: boolean;
+  clientId: string | null;
+  loginCustomerId: string | null;
+  customerId: string | null;
+  redirectUri: string;
+  updatedAt: string | null;
+  error: string | null;
+}
+
+export async function readStoredGoogleAdsConfig(): Promise<StoredGoogleAdsConfig | null> {
+  const stored = await readStoredConfig<StoredGoogleAdsConfig>(GOOGLE_ADS_INTEGRATION_PROVIDER);
+  return stored.data;
+}
+
+/**
+ * Resolve the active Google Ads credentials at call time.
+ * Precedence: explicit GOOGLE_ADS_* env vars for the OAuth client, else the
+ * shared Google OAuth client (env YOUTUBE_* or saved "google" config). Saved
+ * "google_ads" values (developer token, ids, refresh token) win over env.
+ */
+export async function resolveGoogleAdsConfig(): Promise<ResolvedGoogleAdsConfig> {
+  const stored = await readStoredConfig<StoredGoogleAdsConfig>(GOOGLE_ADS_INTEGRATION_PROVIDER);
+  const saved = stored.data || {};
+  const redirectUri = getGoogleAdsRedirectUri();
+
+  let clientId = '';
+  let clientSecret = '';
+  let oauthSource: 'database' | 'environment' | 'none' = 'none';
+  let oauthError: string | undefined;
+
+  const adsEnvId = (env.GOOGLE_ADS_CLIENT_ID || '').trim();
+  const adsEnvSecret = (env.GOOGLE_ADS_CLIENT_SECRET || '').trim();
+  if (adsEnvId && adsEnvSecret) {
+    clientId = adsEnvId;
+    clientSecret = adsEnvSecret;
+    oauthSource = 'environment';
+  } else {
+    const google = await resolveGoogleOAuthConfig();
+    clientId = google.clientId || '';
+    clientSecret = google.clientSecret || '';
+    oauthSource = google.source;
+    oauthError = google.error;
+  }
+
+  const developerToken = (saved.developerToken || env.GOOGLE_ADS_DEVELOPER_TOKEN || '').trim() || undefined;
+  const refreshToken = (saved.refreshToken || env.GOOGLE_ADS_REFRESH_TOKEN || '').trim() || undefined;
+  const loginCustomerId = normalizeGoogleAdsCustomerId(saved.loginCustomerId || env.GOOGLE_ADS_LOGIN_CUSTOMER_ID) || undefined;
+  const customerId = normalizeGoogleAdsCustomerId(saved.customerId) || loginCustomerId;
+
+  const usedSaved =
+    oauthSource === 'database' ||
+    !!(saved.developerToken || saved.refreshToken || saved.loginCustomerId || saved.customerId);
+  const anyValue = !!(clientId || clientSecret || developerToken || refreshToken || customerId);
+  const source: ResolvedGoogleAdsConfig['source'] = usedSaved
+    ? 'database'
+    : anyValue
+      ? 'environment'
+      : 'none';
+
+  const configured = !!(clientId && clientSecret && refreshToken && customerId);
+  const error = stored.error || oauthError;
+
+  return {
+    configured,
+    source,
+    developerToken,
+    clientId: clientId || undefined,
+    clientSecret: clientSecret || undefined,
+    refreshToken,
+    loginCustomerId,
+    customerId,
+    redirectUri,
+    updatedAt: stored.updatedAt ? stored.updatedAt.toISOString() : null,
+    ...(error ? { error } : {}),
+  };
+}
+
+export async function getGoogleAdsIntegrationSummary(): Promise<GoogleAdsIntegrationSummary> {
+  const cfg = await resolveGoogleAdsConfig();
+  return {
+    configured: cfg.configured,
+    connected: !!cfg.refreshToken,
+    source: cfg.source,
+    oauthClientConfigured: !!(cfg.clientId && cfg.clientSecret),
+    developerTokenSaved: !!cfg.developerToken,
+    refreshTokenSaved: !!cfg.refreshToken,
+    clientId: cfg.clientId ?? null,
+    loginCustomerId: cfg.loginCustomerId ?? null,
+    customerId: cfg.customerId ?? null,
+    redirectUri: cfg.redirectUri,
+    updatedAt: cfg.updatedAt ?? null,
+    error: cfg.error ?? null,
+  };
+}
+
+/** Merge-save Google Ads settings (keeps earlier fields that are not provided). */
+export async function saveGoogleAdsConfig(patch: Partial<StoredGoogleAdsConfig>, userId: string) {
+  const stored = await readStoredConfig<StoredGoogleAdsConfig>(GOOGLE_ADS_INTEGRATION_PROVIDER);
+  const base = stored.data || {};
+  const next: StoredGoogleAdsConfig = {
+    ...base,
+    ...(patch.developerToken !== undefined
+      ? { developerToken: patch.developerToken.trim() || undefined }
+      : {}),
+    ...(patch.loginCustomerId !== undefined
+      ? { loginCustomerId: normalizeGoogleAdsCustomerId(patch.loginCustomerId) || undefined }
+      : {}),
+    ...(patch.customerId !== undefined
+      ? { customerId: normalizeGoogleAdsCustomerId(patch.customerId) || undefined }
+      : {}),
+    ...(patch.refreshToken !== undefined
+      ? { refreshToken: patch.refreshToken.trim() || undefined }
+      : {}),
+    savedAt: new Date().toISOString(),
+  };
+  const appId = next.customerId || next.loginCustomerId || 'google-ads';
+  const encrypted = encrypt(JSON.stringify(next));
+  return db.integrationConfig.upsert({
+    where: { provider: GOOGLE_ADS_INTEGRATION_PROVIDER },
+    update: { appId, appSecretEncrypted: encrypted, updatedBy: userId },
+    create: {
+      provider: GOOGLE_ADS_INTEGRATION_PROVIDER,
+      appId,
+      appSecretEncrypted: encrypted,
+      updatedBy: userId,
+    },
+  });
 }

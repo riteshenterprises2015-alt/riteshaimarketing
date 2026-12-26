@@ -395,6 +395,14 @@ export default function SocialPage() {
                             </Link>
                             ; Connect becomes active immediately.
                           </>
+                        ) : platform === 'youtube' ? (
+                          <>
+                            Google OAuth Client ID &amp; Client Secret are not configured yet. The owner can add them in{' '}
+                            <Link href="/settings" className="font-medium underline">
+                              Settings → Google OAuth setup
+                            </Link>
+                            ; YouTube Connect becomes active immediately after saving.
+                          </>
                         ) : (
                           <>
                             OAuth keys are not set in server <code>.env</code> for {info.label}. Add the app credentials
@@ -425,7 +433,7 @@ export default function SocialPage() {
               <p className="text-slate-600 max-w-lg mx-auto">
                 {PLATFORM_ORDER.some((p) => configured[p])
                   ? 'Use the Connect buttons above to link your own Facebook Page, Instagram, YouTube or LinkedIn account.'
-                  : 'No platform OAuth apps are configured yet. For Facebook & Instagram the owner can add the Meta App ID & Secret in Settings → Social setup. For YouTube & LinkedIn, add the server OAuth keys — Connect buttons then become active here and on the dashboard.'}
+                  : 'No platform OAuth apps are configured yet. For Facebook & Instagram the owner can add the Meta App ID & Secret in Settings → Social setup. For YouTube the owner can add the Google OAuth Client ID & Secret in Settings → Google OAuth setup. For LinkedIn, add the server OAuth keys — Connect buttons then become active here and on the dashboard.'}
               </p>
             </div>
           ) : (

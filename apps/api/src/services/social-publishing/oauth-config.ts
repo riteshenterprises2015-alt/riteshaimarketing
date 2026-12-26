@@ -3,14 +3,16 @@
  *
  * Precedence:
  *   1. Server environment variables (Vercel env / .env) — always win.
- *   2. Owner-managed Meta app credentials saved from Settings → Social setup,
- *      encrypted at rest, used for Facebook Page + Instagram (one Meta app).
+ *   2. Owner-managed credentials saved from Settings, encrypted at rest:
+ *      - "meta" app for Facebook Page + Instagram
+ *      - "google" OAuth client shared by YouTube + Google Ads
  */
 import { env } from '../../config';
 import { db } from '../../lib/db';
 import { decrypt } from '../../lib/encryption';
 import { logger } from '../../lib/logger';
 import { META_GRAPH_VERSION } from '../../lib/meta-graph';
+import { getGoogleRedirectUris, resolveGoogleOAuthConfig } from '../integrations';
 
 export type OAuthPlatform = 'youtube' | 'facebook' | 'instagram' | 'linkedin';
 
@@ -152,11 +154,23 @@ async function resolveMetaFromDatabase(platform: 'facebook' | 'instagram'): Prom
 
 /**
  * Effective OAuth credentials for a platform: env first, then the owner-saved
- * Meta app config for Facebook/Instagram. Returns null when unavailable.
+ * encrypted config (Meta app for Facebook/Instagram, Google OAuth client for
+ * YouTube). Returns null when unavailable.
  */
 export async function resolveOAuthCredentials(platform: OAuthPlatform): Promise<OAuthCredentials | null> {
   const envCreds = getEnvOAuthCredentials(platform);
   if (envCreds) return envCreds;
+  if (platform === 'youtube') {
+    const google = await resolveGoogleOAuthConfig();
+    if (google.configured && google.clientId && google.clientSecret) {
+      return {
+        clientId: google.clientId,
+        clientSecret: google.clientSecret,
+        redirectUri: getGoogleRedirectUris().youtube,
+      };
+    }
+    return null;
+  }
   if (platform === 'facebook' || platform === 'instagram') {
     return resolveMetaFromDatabase(platform);
   }
@@ -365,4 +379,124 @@ export async function verifyMetaSetup(): Promise<MetaSetupVerifyResult> {
   }
 
   return { ok: checks.every((check) => check.ok), appName, checks };
+}
+
+export interface GoogleSetupCheck {
+  id: 'youtube_redirect' | 'google_ads_redirect';
+  label: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface GoogleSetupVerifyResult {
+  ok: boolean;
+  clientId: string | null;
+  checks: GoogleSetupCheck[];
+}
+
+/**
+ * Live diagnostic for the saved Google OAuth client (owner-only "Check Google
+ * setup" button). Sends a dummy authorization-code exchange to Google's token
+ * endpoint for each redirect URI we use:
+ *  - `invalid_grant`  => client id/secret AND redirect URI are accepted (only the dummy code is rejected).
+ *  - `redirect_uri_mismatch` => that exact URI is missing from Authorized redirect URIs.
+ *  - `invalid_client` => Client ID / Client Secret are wrong.
+ * Never returns or logs the Client Secret.
+ */
+export async function verifyGoogleSetup(): Promise<GoogleSetupVerifyResult> {
+  const cfg = await resolveGoogleOAuthConfig();
+  if (!cfg.configured || !cfg.clientId || !cfg.clientSecret) {
+    return {
+      ok: false,
+      clientId: cfg.clientId ?? null,
+      checks: [
+        {
+          id: 'youtube_redirect',
+          label: 'Google OAuth credentials',
+          ok: false,
+          message:
+            cfg.error ||
+            'Google OAuth Client ID & Client Secret are not configured yet. Save them first.',
+        },
+      ],
+    };
+  }
+
+  const redirectUris = getGoogleRedirectUris();
+  const targets: Array<{ id: GoogleSetupCheck['id']; label: string; uri: string }> = [
+    { id: 'youtube_redirect', label: 'YouTube redirect URI', uri: redirectUris.youtube },
+    { id: 'google_ads_redirect', label: 'Google Ads redirect URI', uri: redirectUris.googleAds },
+  ];
+  const checks: GoogleSetupCheck[] = [];
+
+  for (const target of targets) {
+    try {
+      const resp = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code: 'riteshe-setup-check-invalid-code',
+          client_id: cfg.clientId,
+          client_secret: cfg.clientSecret,
+          redirect_uri: target.uri,
+          grant_type: 'authorization_code',
+        }),
+      });
+      const data = (await resp.json().catch(() => null)) as {
+        error?: string;
+        error_description?: string;
+      } | null;
+      const error = String(data?.error || '');
+      const desc = String(data?.error_description || '');
+
+      if (resp.ok) {
+        checks.push({
+          id: target.id,
+          label: target.label,
+          ok: true,
+          message: 'Google accepted the OAuth client and redirect URI.',
+        });
+      } else if (error === 'invalid_grant') {
+        checks.push({
+          id: target.id,
+          label: target.label,
+          ok: true,
+          message:
+            'Client ID, Client Secret and this redirect URI are accepted by Google (only the dummy test code was rejected, as expected).',
+        });
+      } else if (error === 'redirect_uri_mismatch') {
+        checks.push({
+          id: target.id,
+          label: target.label,
+          ok: false,
+          message:
+            `Not whitelisted in your Google Cloud OAuth client yet. Add this exact URI under "Authorized redirect URIs": ${target.uri}` +
+            (desc ? ` (Google says: ${desc})` : ''),
+        });
+      } else if (error === 'invalid_client') {
+        checks.push({
+          id: target.id,
+          label: target.label,
+          ok: false,
+          message: `Google rejected the OAuth Client ID / Client Secret: ${desc || error}`,
+        });
+      } else {
+        checks.push({
+          id: target.id,
+          label: target.label,
+          ok: false,
+          message: `Google returned an unexpected response for this redirect URI: ${desc || error || `HTTP ${resp.status}`}`,
+        });
+      }
+    } catch (err: any) {
+      checks.push({
+        id: target.id,
+        label: target.label,
+        ok: false,
+        message: `Could not reach Google to verify this redirect URI (${err?.message || 'network error'}).`,
+      });
+    }
+  }
+
+  return { ok: checks.every((check) => check.ok), clientId: cfg.clientId, checks };
 }

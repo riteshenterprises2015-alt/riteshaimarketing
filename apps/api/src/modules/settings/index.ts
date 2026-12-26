@@ -7,17 +7,27 @@ import {
   META_PROVIDER,
   getMetaIntegrationSummary,
   isMetaEnvManaged,
+  verifyGoogleSetup,
   verifyMetaSetup,
 } from '../../services/social-publishing';
 import {
   deleteIntegrationConfig,
   FAL_INTEGRATION_PROVIDER,
   getFalIntegrationSummary,
+  getGoogleAdsIntegrationSummary,
+  getGoogleIntegrationSummary,
   getWhatsAppIntegrationSummary,
+  GOOGLE_ADS_INTEGRATION_PROVIDER,
+  GOOGLE_INTEGRATION_PROVIDER,
+  normalizeGoogleAdsCustomerId,
+  readStoredGoogleConfig,
   readStoredWhatsAppConfig,
   resolveWhatsAppConfig,
   saveFalConfig,
+  saveGoogleAdsConfig,
+  saveGoogleConfig,
   saveWhatsAppConfig,
+  StoredGoogleAdsConfig,
   StoredWhatsAppConfig,
   WHATSAPP_INTEGRATION_PROVIDER,
   WhatsAppProviderId,
@@ -52,14 +62,18 @@ router.get(
   authorize('owner'),
   async (_req: Request, res: Response) => {
     const meta = await getMetaIntegrationSummary();
-    const [whatsapp, fal] = await Promise.all([
+    const [whatsapp, fal, google, googleAds] = await Promise.all([
       getWhatsAppIntegrationSummary(),
       getFalIntegrationSummary(),
+      getGoogleIntegrationSummary(),
+      getGoogleAdsIntegrationSummary(),
     ]);
     res.json({
       meta,
       whatsapp,
       fal,
+      google,
+      googleAds,
       docsUrl: META_DOCS_URL,
       message: 'Integration secrets are stored encrypted and are never returned by the API.',
     });
@@ -484,6 +498,240 @@ router.delete(
           : 'Saved fal.ai API key removed. AI image/video generation is now disabled until a key is saved.'
         : 'No saved fal.ai API key was found.',
       fal,
+    });
+  }
+);
+
+// ============================================================================
+// Google OAuth client (owner-only, encrypted). Shared by YouTube Connect on
+// /social and the Google Ads "Connect Google Ads" flow on /ads.
+// ============================================================================
+
+const GoogleSetupSchema = z.object({
+  clientId: z
+    .string()
+    .trim()
+    .min(8, 'Google OAuth Client ID looks too short. Copy it from Google Cloud Console → Credentials → OAuth 2.0 Client IDs.')
+    .max(300, 'Google OAuth Client ID is too long.'),
+  clientSecret: z
+    .string()
+    .trim()
+    .max(500, 'Google OAuth Client Secret is too long.')
+    .optional()
+    .or(z.literal('')),
+});
+
+router.put(
+  '/settings/integrations/google',
+  authenticate,
+  authorize('owner'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const parsed = GoogleSetupSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid Google OAuth credentials',
+        details: parsed.error.issues,
+      });
+    }
+    const clientId = parsed.data.clientId;
+    if (/\s/.test(clientId)) {
+      return res.status(400).json({ error: 'Google OAuth Client ID must not contain spaces.' });
+    }
+    const existing = await readStoredGoogleConfig();
+    const newSecret = (parsed.data.clientSecret || '').trim();
+    if (!newSecret && !existing?.clientSecret) {
+      return res.status(400).json({
+        error: 'Google OAuth Client Secret is required the first time you save credentials.',
+      });
+    }
+    const saved = await saveGoogleConfig(clientId, newSecret || existing!.clientSecret, req.user!.id);
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'integration_config_updated',
+        resourceType: 'integration_config',
+        resourceId: saved.id,
+        details: { provider: GOOGLE_INTEGRATION_PROVIDER, appId: saved.appId, secretUpdated: !!newSecret },
+      },
+    });
+    const google = await getGoogleIntegrationSummary();
+    const googleAds = await getGoogleAdsIntegrationSummary();
+    res.json({
+      message: google.configured
+        ? 'Google OAuth credentials saved (encrypted). YouTube Connect is now active on /social, and Google Ads can be connected from /ads.'
+        : 'Google OAuth credentials saved, but they are incomplete. Please review and save again.',
+      google,
+      googleAds,
+    });
+  }
+);
+
+router.post(
+  '/settings/integrations/google/verify',
+  authenticate,
+  authorize('owner'),
+  async (_req: Request, res: Response) => {
+    try {
+      const result = await verifyGoogleSetup();
+      res.json(result);
+    } catch (err: any) {
+      res.status(502).json({
+        ok: false,
+        clientId: null,
+        checks: [],
+        error: err?.message || 'Could not verify Google setup right now',
+      });
+    }
+  }
+);
+
+router.delete(
+  '/settings/integrations/google',
+  authenticate,
+  authorize('owner'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const existing = await db.integrationConfig.findUnique({
+      where: { provider: GOOGLE_INTEGRATION_PROVIDER },
+    });
+    if (existing) {
+      await deleteIntegrationConfig(GOOGLE_INTEGRATION_PROVIDER);
+      await db.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'integration_config_deleted',
+          resourceType: 'integration_config',
+          resourceId: existing.id,
+          details: { provider: GOOGLE_INTEGRATION_PROVIDER },
+        },
+      });
+    }
+    const google = await getGoogleIntegrationSummary();
+    const googleAds = await getGoogleAdsIntegrationSummary();
+    res.json({
+      message: existing
+        ? google.configured
+          ? 'Saved Google OAuth credentials removed. Server env Google credentials are still active.'
+          : 'Saved Google OAuth credentials removed. YouTube and Google Ads connection stay disabled until credentials are saved again.'
+        : 'No saved Google OAuth credentials were found.',
+      google,
+      googleAds,
+    });
+  }
+);
+
+// ============================================================================
+// Google Ads account settings (owner-only, encrypted): customer id, optional
+// manager (MCC) login-customer-id and optional legacy developer token. The
+// OAuth refresh token is added by the Connect Google Ads flow (GET
+// /api/ads/google/oauth/start → callback). No campaign is created or changed.
+// ============================================================================
+
+const GoogleAdsSetupSchema = z.object({
+  developerToken: z.string().trim().max(200, 'Google Ads developer token is too long.').optional(),
+  loginCustomerId: z.string().trim().max(30, 'Login Customer ID is too long.').optional(),
+  customerId: z.string().trim().max(30, 'Customer ID is too long.').optional(),
+});
+
+function nextGoogleAdsStep(summary: Awaited<ReturnType<typeof getGoogleAdsIntegrationSummary>>): string {
+  if (!summary.oauthClientConfigured) {
+    return 'Next: save a Google OAuth Client ID & Client Secret in Settings → Google OAuth setup.';
+  }
+  if (!summary.connected) {
+    return 'Next: click "Connect Google Ads" on the /ads page to authorize your Google account.';
+  }
+  if (!summary.customerId) {
+    return 'Next: enter your 10-digit Google Ads Customer ID here.';
+  }
+  return '';
+}
+
+router.put(
+  '/settings/integrations/google-ads',
+  authenticate,
+  authorize('owner'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const body = req.body || {};
+    const parsed = GoogleAdsSetupSchema.safeParse(body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid Google Ads settings',
+        details: parsed.error.issues,
+      });
+    }
+
+    const patch: Partial<StoredGoogleAdsConfig> = {};
+    for (const key of ['developerToken', 'loginCustomerId', 'customerId'] as const) {
+      if (!Object.prototype.hasOwnProperty.call(body, key)) continue;
+      const value = String(parsed.data[key] ?? '').trim();
+      if ((key === 'loginCustomerId' || key === 'customerId') && value) {
+        const digits = normalizeGoogleAdsCustomerId(value);
+        if (!/^\d{10}$/.test(digits)) {
+          return res.status(400).json({
+            error: `${key === 'customerId' ? 'Google Ads Customer ID' : 'Login Customer ID (MCC)'} must be 10 digits, e.g. 123-456-7890.`,
+          });
+        }
+        patch[key] = digits;
+      } else {
+        patch[key] = value;
+      }
+    }
+
+    if (Object.keys(patch).length === 0) {
+      return res.status(400).json({
+        error: 'Enter your 10-digit Google Ads Customer ID (and optionally a Manager account Login Customer ID) to save.',
+      });
+    }
+
+    const saved = await saveGoogleAdsConfig(patch, req.user!.id);
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'integration_config_updated',
+        resourceType: 'integration_config',
+        resourceId: saved.id,
+        details: { provider: GOOGLE_ADS_INTEGRATION_PROVIDER, fields: Object.keys(patch) },
+      },
+    });
+
+    const googleAds = await getGoogleAdsIntegrationSummary();
+    const step = nextGoogleAdsStep(googleAds);
+    res.json({
+      message: googleAds.configured
+        ? 'Google Ads settings saved (encrypted). Read-only account checks are active; campaigns still need explicit owner approval and no spend is launched automatically.'
+        : `Google Ads settings saved (encrypted). ${step}`.trim(),
+      googleAds,
+    });
+  }
+);
+
+router.delete(
+  '/settings/integrations/google-ads',
+  authenticate,
+  authorize('owner'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const existing = await db.integrationConfig.findUnique({
+      where: { provider: GOOGLE_ADS_INTEGRATION_PROVIDER },
+    });
+    if (existing) {
+      await deleteIntegrationConfig(GOOGLE_ADS_INTEGRATION_PROVIDER);
+      await db.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'integration_config_deleted',
+          resourceType: 'integration_config',
+          resourceId: existing.id,
+          details: { provider: GOOGLE_ADS_INTEGRATION_PROVIDER },
+        },
+      });
+    }
+    const googleAds = await getGoogleAdsIntegrationSummary();
+    res.json({
+      message: existing
+        ? googleAds.configured
+          ? 'Saved Google Ads settings removed. Server env GOOGLE_ADS_* settings are still active.'
+          : 'Saved Google Ads settings and connection removed. No campaigns were changed and no spend occurred.'
+        : 'No saved Google Ads settings were found.',
+      googleAds,
     });
   }
 );

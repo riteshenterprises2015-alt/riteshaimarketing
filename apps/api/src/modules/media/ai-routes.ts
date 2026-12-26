@@ -486,7 +486,7 @@ router.get('/jobs/:id', authenticate, async (req: AuthenticatedRequest, res: Res
     statusRes = await getFalJobStatus(fal.apiKey, statusUrl);
   } catch (err: any) {
     if (err instanceof FalApiError) {
-      if (err.code === 'FAL_AUTH' || err.code === 'FAL_NOT_FOUND') {
+      if (err.code === 'FAL_AUTH' || err.code === 'FAL_NOT_FOUND' || err.code === 'FAL_ACCOUNT_LOCKED') {
         const failed = await markJobFailed(media.id, err.message, meta, req.user!.id);
         return res.json({ media: failed });
       }
@@ -518,6 +518,7 @@ router.get('/jobs/:id', authenticate, async (req: AuthenticatedRequest, res: Res
       if (err instanceof FalApiError) {
         if (
           err.code === 'FAL_AUTH' ||
+          err.code === 'FAL_ACCOUNT_LOCKED' ||
           err.code === 'FAL_NOT_FOUND' ||
           err.code === 'FAL_PROVIDER' ||
           err.code === 'FAL_BAD_RESPONSE'
