@@ -15,10 +15,13 @@ import {
   BookOpen,
   FileDown,
   LayoutDashboard,
+  CalendarClock,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useQueryParams } from '@/lib/useQueryParams';
 import { CONTENT_FORMATS, STATUS_FILTERS, formatLabel, segmentLabel, statusInfo } from '@/lib/content-options';
+import { formatDateTime, type PreviewMedia } from '@/lib/content-preview';
+import ContentMedia from '@/components/content/ContentMedia';
 
 interface ContentItem {
   id: string;
@@ -29,10 +32,12 @@ interface ContentItem {
   status: string;
   priority: number;
   scheduledFor?: string | null;
+  publishedAt?: string | null;
   createdAt: string;
   topic?: { id: string; title: string } | null;
   versions: Array<{ versionNumber: number; createdAt: string }>;
   approvals: Array<{ decision: string; createdAt: string }>;
+  media?: PreviewMedia[];
 }
 
 const FORMAT_ICONS: Record<string, any> = {
@@ -105,7 +110,13 @@ export default function ContentItemsPage() {
               FMCG &amp; Medical content library — image, text, WhatsApp message, reel, video, PDF and blog.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Link
+              href="/schedule"
+              className="px-3 py-2 text-sm font-medium border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+            >
+              <CalendarClock className="w-4 h-4" /> Schedule
+            </Link>
             <button
               onClick={load}
               className="px-3 py-2 text-sm font-medium border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
@@ -225,14 +236,42 @@ export default function ContentItemsPage() {
                   const st = statusInfo(item.status);
                   const Icon = FORMAT_ICONS[item.format] || FileText;
                   const latestVersion = item.versions?.[0]?.versionNumber || 0;
+                  const thumb = (item.media || []).find(
+                    (m) =>
+                      ['IMAGE', 'VIDEO'].includes(String(m.mediaType || '').toUpperCase()) &&
+                      String(m.status || 'READY').toUpperCase() === 'READY'
+                  );
                   return (
                     <tr key={item.id} className="hover:bg-slate-50 transition align-top">
-                      <td className="px-5 py-4 max-w-[360px]">
-                        <Link href={`/content/items/${item.id}`} className="font-medium text-slate-900 hover:text-blue-600">
-                          {item.title}
-                        </Link>
-                        <div className="text-xs text-slate-500 mt-0.5">
-                          {item.topic?.title ? `Topic: ${item.topic.title}` : 'Standalone content'}
+                      <td className="px-5 py-4 max-w-[400px]">
+                        <div className="flex items-center gap-3">
+                          {thumb ? (
+                            <Link href={`/content/items/${item.id}`} className="shrink-0" title="Open content">
+                              <ContentMedia media={thumb} variant="thumb" />
+                            </Link>
+                          ) : (
+                            <span className="h-16 w-16 shrink-0 rounded-md border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-400">
+                              <Icon className="w-5 h-5" />
+                            </span>
+                          )}
+                          <div className="min-w-0">
+                            <Link href={`/content/items/${item.id}`} className="font-medium text-slate-900 hover:text-blue-600 break-words">
+                              {item.title}
+                            </Link>
+                            <div className="text-xs text-slate-500 mt-0.5">
+                              {item.topic?.title ? `Topic: ${item.topic.title}` : 'Standalone content'}
+                            </div>
+                            {item.scheduledFor && (
+                              <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
+                                <CalendarClock className="w-3 h-3" /> {formatDateTime(item.scheduledFor)}
+                              </div>
+                            )}
+                            {!item.scheduledFor && item.publishedAt && (
+                              <div className="text-[11px] text-green-700 mt-1">
+                                Published {formatDateTime(item.publishedAt)}
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </td>
                       <td className="px-5 py-4">
@@ -256,12 +295,20 @@ export default function ContentItemsPage() {
                         {latestVersion > 0 ? `v${latestVersion}` : 'No version'}
                       </td>
                       <td className="px-5 py-4 text-right">
-                        <Link
-                          href={`/content/items/${item.id}`}
-                          className="text-sm font-medium text-blue-600 hover:text-blue-800 whitespace-nowrap"
-                        >
-                          Open →
-                        </Link>
+                        <div className="flex flex-col items-end gap-1.5">
+                          <Link
+                            href={`/content/items/${item.id}`}
+                            className="text-sm font-medium text-blue-600 hover:text-blue-800 whitespace-nowrap"
+                          >
+                            Live preview →
+                          </Link>
+                          <Link
+                            href={`/content/items/${item.id}?tab=edit`}
+                            className="text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap"
+                          >
+                            Edit
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   );

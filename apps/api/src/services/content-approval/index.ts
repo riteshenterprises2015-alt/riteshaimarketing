@@ -279,6 +279,93 @@ export async function requestContentApproval(options: {
 }
 
 /**
+ * Editing already-published (or archived) content must never silently change
+ * what is live. Create a new DRAFT revision copied from the latest version,
+ * clear approval state and expire pending requests. Returns the version that
+ * subsequent edits / media should attach to (null when no version exists).
+ */
+export async function ensureDraftRevisionForEdit(
+  contentItemId: string,
+  actorUserId: string | null | undefined,
+  reason: string
+): Promise<{ createdRevision: boolean; versionId: string | null; versionNumber: number | null }> {
+  const item = await db.contentItem.findUnique({
+    where: { id: contentItemId },
+    include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
+  });
+  if (!item) throw new ApprovalFlowError(404, 'Content item not found');
+  const latest = item.versions[0] || null;
+  const isLiveLike = item.status === 'PUBLISHED' || item.status === 'ARCHIVED';
+  if (!isLiveLike) {
+    return {
+      createdRevision: false,
+      versionId: latest?.id ?? null,
+      versionNumber: latest?.versionNumber ?? null,
+    };
+  }
+
+  let revisionId: string | null = latest?.id ?? null;
+  let revisionNumber: number | null = latest?.versionNumber ?? null;
+  if (latest) {
+    const created = await db.contentVersion.create({
+      data: {
+        contentItemId,
+        versionNumber: latest.versionNumber + 1,
+        hook: latest.hook,
+        script: latest.script,
+        imagePrompt: latest.imagePrompt,
+        caption: latest.caption,
+        hashtags: latest.hashtags ?? undefined,
+        youtubeTitle: latest.youtubeTitle,
+        youtubeDescription: latest.youtubeDescription,
+        facebookCaption: latest.facebookCaption,
+        instagramCaption: latest.instagramCaption,
+        linkedinPost: latest.linkedinPost,
+        cta: latest.cta,
+        platformMetadata: latest.platformMetadata ?? undefined,
+        createdBy: actorUserId || latest.createdBy,
+      },
+    });
+    revisionId = created.id;
+    revisionNumber = created.versionNumber;
+  }
+
+  await db.approval.updateMany({
+    where: { contentItemId, decision: 'PENDING' },
+    data: { decision: 'EXPIRED' },
+  });
+  await db.contentItem.update({
+    where: { id: contentItemId },
+    data: {
+      status: 'DRAFT',
+      approvedVersionId: null,
+      approvedAt: null,
+      approvedBy: null,
+      approvalExpiresAt: null,
+      rejectionReason: null,
+      ...(item.scheduledFor && item.scheduledFor.getTime() <= Date.now()
+        ? { scheduledFor: null }
+        : {}),
+    },
+  });
+  await db.auditLog.create({
+    data: {
+      userId: actorUserId || undefined,
+      action: 'content_revision_created',
+      resourceType: 'content_item',
+      resourceId: contentItemId,
+      details: {
+        reason,
+        fromVersion: latest?.versionNumber ?? null,
+        toVersion: revisionNumber,
+        previousStatus: item.status,
+      },
+    },
+  });
+  return { createdRevision: true, versionId: revisionId, versionNumber: revisionNumber };
+}
+
+/**
  * Invalidate any approval state because the content/media/URL/schedule changed.
  * Pending requests are expired so they can never be approved later.
  */

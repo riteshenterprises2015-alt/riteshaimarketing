@@ -92,6 +92,48 @@ export const ContentItemUpdateSchema = z.object({
   media_type: z.enum(['image', 'video']).optional(),
 });
 
+const NullableEditText = (max: number) => z.string().trim().max(max).nullable().optional();
+
+/**
+ * Full content edit (post settings + latest version text + optional per-platform
+ * captions). Any edit that changes what would be published invalidates earlier
+ * approvals. Editing already PUBLISHED content creates a new DRAFT revision so
+ * the live post is never silently changed.
+ */
+export const ContentItemEditSchema = z
+  .object({
+    title: z.string().trim().min(1).max(300).optional(),
+    format: z.enum(CONTENT_FORMAT_VALUES).optional(),
+    target_platforms: z
+      .array(z.enum(['youtube', 'facebook', 'instagram', 'linkedin', 'google_ads', 'meta_ads']))
+      .min(1)
+      .optional(),
+    business_segment: z.enum(CONTENT_SEGMENT_VALUES).optional(),
+    priority: z.number().int().min(0).max(10).optional(),
+    target_url: HttpUrlSchema.nullable().optional(),
+    scheduled_for: z.string().datetime().nullable().optional(),
+    // Version text (applied to the latest version)
+    caption: NullableEditText(5000),
+    hook: NullableEditText(500),
+    script: NullableEditText(10000),
+    cta: NullableEditText(500),
+    hashtags: z.array(z.string().trim().min(1).max(80)).max(40).optional(),
+    image_prompt: NullableEditText(2000),
+    youtube_title: NullableEditText(300),
+    youtube_description: NullableEditText(5000),
+    facebook_caption: NullableEditText(5000),
+    instagram_caption: NullableEditText(5000),
+    linkedin_post: NullableEditText(5000),
+  })
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+    message: 'Provide at least one field to update',
+  });
+
+export const ContentScheduleQuerySchema = z.object({
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+});
+
 export const ContentScheduleSchema = z.object({
   content_item_id: z.string().uuid(),
   scheduled_for: z.string().datetime().nullable().optional(),

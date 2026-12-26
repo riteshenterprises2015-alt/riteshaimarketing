@@ -8,7 +8,10 @@ import { authenticate, authorize, AuthenticatedRequest } from '../../middleware/
 import { validateBody } from '../../middleware/validation';
 import { mediaService, MediaGenerationInput } from '../../services/media';
 import { mediaKey } from '../../services/storage';
-import { invalidateContentApproval } from '../../services/content-approval';
+import {
+  ensureDraftRevisionForEdit,
+  invalidateContentApproval,
+} from '../../services/content-approval';
 import aiMediaRouter from './ai-routes';
 
 const router = Router();
@@ -164,20 +167,21 @@ router.post(
     const item = await db.contentItem.findUnique({ where: { id: fields.data.content_item_id } });
     if (!item) return res.status(404).json({ error: 'Content item not found' });
 
-    let versionId = fields.data.content_version_id;
-    if (versionId) {
+    let versionId: string | undefined = fields.data.content_version_id;
+    // Uploading new media to already-published content creates a DRAFT revision
+    // so the live post is never changed silently.
+    const revision = await ensureDraftRevisionForEdit(item.id, req.user!.id, 'media uploaded');
+    if (revision.createdRevision) {
+      // The item was live — always attach the new media to the fresh revision.
+      versionId = revision.versionId ?? undefined;
+    } else if (versionId) {
       const version = await db.contentVersion.findFirst({
         where: { id: versionId, contentItemId: item.id },
         select: { id: true },
       });
       if (!version) return res.status(400).json({ error: 'Content version does not belong to this content item' });
     } else {
-      const latest = await db.contentVersion.findFirst({
-        where: { contentItemId: item.id },
-        orderBy: { versionNumber: 'desc' },
-        select: { id: true },
-      });
-      versionId = latest?.id;
+      versionId = revision.versionId ?? undefined;
     }
 
     const mediaId = randomUUID();
@@ -394,22 +398,25 @@ router.post(
     const item = await db.contentItem.findUnique({ where: { id: parsed.data.content_item_id } });
     if (!item) return res.status(404).json({ error: 'Content item not found' });
 
-    let versionId = parsed.data.content_version_id;
-    if (versionId) {
-      const version = await db.contentVersion.findFirst({
-        where: { id: versionId, contentItemId: item.id },
-        select: { id: true },
-      });
-      if (!version) {
-        return res.status(400).json({ error: 'Content version does not belong to this content item.' });
-      }
+    // Changing media on already-published content creates a DRAFT revision.
+    const revision = await ensureDraftRevisionForEdit(item.id, req.user!.id, 'generated media attached');
+    let versionId: string | undefined;
+    if (revision.createdRevision) {
+      // Live content was reset to a new draft revision — always attach there.
+      versionId = revision.versionId ?? undefined;
     } else {
-      const latest = await db.contentVersion.findFirst({
-        where: { contentItemId: item.id },
-        orderBy: { versionNumber: 'desc' },
-        select: { id: true },
-      });
-      versionId = latest?.id;
+      versionId = parsed.data.content_version_id;
+      if (versionId) {
+        const version = await db.contentVersion.findFirst({
+          where: { id: versionId, contentItemId: item.id },
+          select: { id: true },
+        });
+        if (!version) {
+          return res.status(400).json({ error: 'Content version does not belong to this content item.' });
+        }
+      } else {
+        versionId = revision.versionId ?? undefined;
+      }
     }
 
     const previousItemId = media.contentItemId;

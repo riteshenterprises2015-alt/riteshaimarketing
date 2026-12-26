@@ -16,6 +16,7 @@ import {
   Share2,
   Users,
   Mail,
+  CalendarClock,
 } from 'lucide-react';
 import { removeToken, getUser, isAuthenticated, AuthUser } from '@/lib/auth';
 
@@ -23,6 +24,7 @@ const NAV_ITEMS = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { name: 'Leads', href: '/leads', icon: Users },
   { name: 'Content', href: '/content', icon: Mail },
+  { name: 'Schedule', href: '/schedule', icon: CalendarClock },
   { name: 'AI Generator', href: '/content/generate', icon: Film },
   { name: 'Social', href: '/social', icon: Share2 },
   { name: 'Approvals', href: '/approvals', icon: MessageCircle },
