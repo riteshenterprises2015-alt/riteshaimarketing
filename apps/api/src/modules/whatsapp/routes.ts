@@ -8,6 +8,10 @@ import { env } from '../../config';
 import { logger } from '../../lib/logger';
 import { whatsAppService, WhatsAppInbound } from '../../services/whatsapp';
 import { ApprovalFlowError, requestContentApproval } from '../../services/content-approval';
+import {
+  getWhatsAppIntegrationSummary,
+  ResolvedWhatsAppConfig,
+} from '../../services/integrations';
 
 const router = Router();
 
@@ -116,16 +120,24 @@ router.get(
   '/status',
   authenticate,
   async (_req, res) => {
-    const mock = whatsAppService.isMock();
+    const summary = await getWhatsAppIntegrationSummary();
+    const providerLabel =
+      summary.provider === 'meta-whatsapp-business' ? 'Meta WhatsApp Cloud API' : summary.provider === 'twilio' ? 'Twilio WhatsApp' : 'mock';
     res.json({
-      provider: whatsAppService.getProviderName(),
-      configured: whatsAppService.isConfigured() && !mock,
-      mock,
-      message: mock
-        ? 'MOCK WhatsApp mode: messages are simulated and NOT delivered. Set MOCK_WHATSAPP=false and real Twilio/Meta credentials to send.'
-        : whatsAppService.isConfigured()
-          ? 'WhatsApp service connected'
-          : 'WhatsApp not configured. Set WHATSAPP_PROVIDER, TWILIO_* or META_WHATSAPP_* env vars.',
+      provider: summary.provider,
+      configured: summary.configured,
+      mock: summary.mock,
+      source: summary.source,
+      ownerWhatsAppNumber: summary.ownerWhatsAppNumber,
+      webhookUrl: summary.webhookUrl,
+      updatedAt: summary.updatedAt,
+      error: summary.error,
+      message: summary.mock
+        ? 'MOCK WhatsApp mode: messages are simulated and NOT delivered. Save live Twilio or Meta credentials in Settings → WhatsApp Approval to go live.'
+        : summary.configured
+          ? `Live WhatsApp delivery connected via ${providerLabel}. Approval requests are sent to ${summary.ownerWhatsAppNumber || 'the owner number'}.`
+          : summary.error ||
+            'WhatsApp is not configured. Owner can save Twilio or Meta WhatsApp credentials in Settings → WhatsApp Approval.',
     });
   }
 );
@@ -213,31 +225,34 @@ export function extractWebhookMessage(payload: any): ParsedWebhookMessage | { ki
 
 /**
  * Verify webhook authenticity.
- * - When WHATSAPP_WEBHOOK_SECRET is set, generic/simulated callers must pass it
- *   via `x-webhook-secret` header or `?secret=` query (required in production
- *   mock mode so random internet callers cannot approve content).
- * - Twilio requests are verified with X-Twilio-Signature when TWILIO_AUTH_TOKEN
- *   is configured and the header is present.
- * - Meta requests are verified with X-Hub-Signature-256 when an app secret is
- *   configured and the header is present.
+ * - When MOCK mode / generic webhooks are active, WHATSAPP_WEBHOOK_SECRET must
+ *   be passed via `x-webhook-secret` header or `?secret=` query (required in
+ *   production mock mode so random internet callers cannot approve content).
+ * - Twilio requests are verified with X-Twilio-Signature using the resolved
+ *   Twilio Auth Token (Settings DB first, then env).
+ * - Meta requests are verified with X-Hub-Signature-256 using the resolved
+ *   Meta App Secret (Settings DB first, then env).
+ * - Live providers never accept unsigned callbacks.
  */
-export function verifyWebhookRequest(req: Request): { ok: boolean; reason?: string } {
-  const provider = whatsAppService.getProviderName();
+export async function verifyWebhookRequest(
+  req: Request,
+  resolvedConfig?: ResolvedWhatsAppConfig
+): Promise<{ ok: boolean; reason?: string }> {
+  const cfg = resolvedConfig || (await whatsAppService.getResolvedConfig());
+  const provider = cfg.provider;
   const twilioSig = req.headers['x-twilio-signature'];
   const metaSig = req.headers['x-hub-signature-256'];
-  const metaSecret = env.FACEBOOK_APP_SECRET || env.META_APP_SECRET;
 
-  // Twilio signature verification (when a token is configured and header present).
+  // Twilio signature verification using the resolved account auth token.
   if (typeof twilioSig === 'string') {
-    if (!env.TWILIO_AUTH_TOKEN) {
+    const twilioToken = cfg.twilioAuthToken || '';
+    if (!twilioToken) {
       if (provider === 'twilio') return { ok: false, reason: 'Twilio auth token not configured' };
     } else {
       const base = (env.API_URL || '').replace(/\/$/, '');
       const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
       const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
-      const url = base
-        ? `${base}/api/whatsapp/webhook`
-        : `${proto}://${host}${req.originalUrl}`;
+      const url = base ? `${base}/api/whatsapp/webhook` : `${proto}://${host}${req.originalUrl}`;
       const params = (req.body || {}) as Record<string, any>;
       const data =
         url +
@@ -245,7 +260,7 @@ export function verifyWebhookRequest(req: Request): { ok: boolean; reason?: stri
           .sort()
           .map((key) => `${key}${typeof params[key] === 'string' ? params[key] : JSON.stringify(params[key])}`)
           .join('');
-      const expected = createHmac('sha1', env.TWILIO_AUTH_TOKEN).update(Buffer.from(data, 'utf8')).digest('base64');
+      const expected = createHmac('sha1', twilioToken).update(Buffer.from(data, 'utf8')).digest('base64');
       if (!safeEqual(twilioSig, expected)) return { ok: false, reason: 'Invalid Twilio signature' };
       return { ok: true };
     }
@@ -254,9 +269,10 @@ export function verifyWebhookRequest(req: Request): { ok: boolean; reason?: stri
   // Meta Cloud API signature verification over the exact raw request body.
   if (typeof metaSig === 'string') {
     const raw = (req as any).rawBody as Buffer | undefined;
+    const metaSecret = cfg.metaAppSecret || '';
     if (!metaSecret) {
       if (provider === 'meta-whatsapp-business') {
-        return { ok: false, reason: 'Meta app secret not configured' };
+        return { ok: false, reason: 'Meta app secret not configured. Save it in Settings → WhatsApp Approval or Meta App Setup.' };
       }
     } else if (!raw) {
       return { ok: false, reason: 'Raw body unavailable for Meta signature verification' };
@@ -298,17 +314,16 @@ export function verifyWebhookRequest(req: Request): { ok: boolean; reason?: stri
 
 /**
  * GET /api/whatsapp/webhook
- * Meta WhatsApp Cloud API webhook verification handshake.
+ * Meta WhatsApp Cloud API webhook verification handshake. Uses the verify
+ * token saved in Settings first, then falls back to env.
  */
-router.get('/webhook', (req: Request, res: Response) => {
+router.get('/webhook', async (req: Request, res: Response) => {
   const mode = req.query['hub.mode'];
-  const token = req.query['hub.verify_token'];
+  const token = String(req.query['hub.verify_token'] ?? '');
   const challenge = req.query['hub.challenge'];
-  if (
-    mode === 'subscribe' &&
-    env.WHATSAPP_WEBHOOK_VERIFY_TOKEN &&
-    token === env.WHATSAPP_WEBHOOK_VERIFY_TOKEN
-  ) {
+  const cfg = await whatsAppService.getResolvedConfig();
+  const expected = cfg.metaVerifyToken || env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '';
+  if (mode === 'subscribe' && expected && token && safeEqual(token, expected)) {
     return res.status(200).send(String(challenge ?? ''));
   }
   return res.status(403).json({ error: 'Webhook verification failed' });
@@ -320,7 +335,7 @@ router.get('/webhook', (req: Request, res: Response) => {
  * Processes APPROVE / REJECT / MODIFY replies. Idempotent per message SID.
  */
 router.post('/webhook', async (req: Request, res: Response) => {
-  const auth = verifyWebhookRequest(req);
+  const auth = await verifyWebhookRequest(req);
   if (!auth.ok) {
     logger.warn({ reason: auth.reason, ip: req.ip }, 'Rejected WhatsApp webhook');
     return res.status(401).json({ error: auth.reason || 'Unauthorized webhook' });

@@ -253,6 +253,8 @@ model GeneratedMedia {
   height         Int?
   status         MediaStatus @default(QUEUED)
   errorMessage   String?
+  // Provider job metadata for async generations (model, prompt, queue URLs, etc.).
+  metadata       Json?
   isUploaded     Boolean     @default(false)
   originalName   String?
   createdAt      DateTime    @default(now())

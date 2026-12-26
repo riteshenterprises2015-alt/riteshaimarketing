@@ -998,7 +998,12 @@ export default function ContentDetailPage() {
                               />
                             </a>
                           )}
-                          <p className="text-xs text-slate-500 break-all">{m.originalName || m.filePath || m.fileUrl}</p>
+                          <p className="text-xs text-slate-500 break-all">
+                            {m.originalName ||
+                              m.filePath ||
+                              m.fileUrl ||
+                              (m.provider === 'fal' ? `AI ${String(m.mediaType).toLowerCase()} generation` : m.id)}
+                          </p>
                           <div className="mt-3 flex items-center justify-between">
                             <span className="text-xs text-slate-600">{m.status}</span>
                             {mediaUrl && (

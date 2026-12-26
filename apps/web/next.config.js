@@ -12,6 +12,17 @@ const nextConfig = {
       },
     ];
   },
+  async redirects() {
+    return [
+      {
+        // Standalone Media library page is retired. Media is managed per content
+        // item and AI image/video generation lives in /content/generate?tab=media.
+        source: '/media',
+        destination: '/content/items',
+        permanent: false,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

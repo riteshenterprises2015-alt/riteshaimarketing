@@ -179,11 +179,14 @@ export async function requestContentApproval(options: {
     );
   }
 
-  const to = String(options.whatsappTo || env.OWNER_WHATSAPP_NUMBER || '').trim();
+  const resolvedWhatsApp = await whatsAppService.getResolvedConfig();
+  const to = String(
+    options.whatsappTo || resolvedWhatsApp.ownerWhatsAppNumber || env.OWNER_WHATSAPP_NUMBER || ''
+  ).trim();
   if (!to) {
     throw new ApprovalFlowError(
       400,
-      'No WhatsApp number to send the approval request to. Set OWNER_WHATSAPP_NUMBER or pass whatsapp_to.'
+      'No WhatsApp number to send the approval request to. Save the owner WhatsApp number in Settings or pass whatsapp_to.'
     );
   }
 
@@ -244,8 +247,8 @@ export async function requestContentApproval(options: {
       approvalId: result.approvalId,
       expiresAt: result.expiresAt,
       sendResult: result.sendResult,
-      mock: result.sendResult.mock === true || whatsAppService.isMock(),
-      provider: whatsAppService.getProviderName(),
+      mock: result.sendResult.mock === true || result.mock,
+      provider: result.provider,
       contentItemId: item.id,
       contentVersionId: latestVersion.id,
     };
@@ -268,8 +271,8 @@ export async function requestContentApproval(options: {
     approvalId: result.approvalId,
     expiresAt: result.expiresAt,
     sendResult: result.sendResult,
-    mock: result.sendResult.mock === true || whatsAppService.isMock(),
-    provider: whatsAppService.getProviderName(),
+    mock: result.sendResult.mock === true || result.mock,
+    provider: result.provider,
     contentItemId: item.id,
     contentVersionId: latestVersion.id,
   };

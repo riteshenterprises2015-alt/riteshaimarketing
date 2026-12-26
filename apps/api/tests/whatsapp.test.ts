@@ -29,8 +29,8 @@ describe.skipIf(!canConnectToDb)('WhatsApp Approval Service (requires DB)', () =
     expect(typeof whatsAppService.expireStaleApprovals).toBe('function');
   });
 
-  it('provider name is twilio, meta-whatsapp-business or mock', () => {
-    const provider = whatsAppService.getProviderName();
+  it('provider name is twilio, meta-whatsapp-business or mock', async () => {
+    const provider = await whatsAppService.getProviderName();
     expect(['twilio', 'meta-whatsapp-business', 'mock']).toContain(provider);
   });
 
@@ -95,12 +95,12 @@ describe('WhatsApp Service (no DB)', () => {
     expect(whatsAppService).toBeDefined();
   });
 
-  it('provider name is valid', () => {
-    const provider = whatsAppService.getProviderName();
+  it('provider name is valid', async () => {
+    const provider = await whatsAppService.getProviderName();
     expect(['twilio', 'meta-whatsapp-business', 'mock']).toContain(provider);
   });
 
-  it('isConfigured returns boolean', () => {
-    expect(typeof whatsAppService.isConfigured()).toBe('boolean');
+  it('isConfigured returns boolean', async () => {
+    expect(typeof (await whatsAppService.isConfigured())).toBe('boolean');
   });
 });

@@ -81,6 +81,10 @@ const envSchema = z.object({
   IMAGE_BASE_URL: z.string().url().optional(),
   MOCK_IMAGE: boolEnv(true),
 
+  // fal.ai multi-model image/video generation (Wan 2.2, LTX, Nano Banana).
+  // Can also be saved encrypted from Settings → AI Image & Video.
+  FAL_KEY: z.string().optional(),
+
   VIDEO_PROVIDER: z.string().optional(),
   VIDEO_API_KEY: z.string().optional(),
   VIDEO_BASE_URL: z.string().url().optional(),

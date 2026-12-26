@@ -121,8 +121,8 @@ afterAll(async () => {
 });
 
 describe.skipIf(!dbOk)('Approval-gated publishing flow (real local DB, mock WhatsApp)', () => {
-  beforeAll(() => {
-    expect(whatsAppService.isMock()).toBe(true);
+  beforeAll(async () => {
+    expect(await whatsAppService.isMock()).toBe(true);
   });
 
   it('creates a pending approval with an exact snapshot of message, URL, media and platforms', async () => {

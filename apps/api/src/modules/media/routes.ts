@@ -9,8 +9,12 @@ import { validateBody } from '../../middleware/validation';
 import { mediaService, MediaGenerationInput } from '../../services/media';
 import { mediaKey } from '../../services/storage';
 import { invalidateContentApproval } from '../../services/content-approval';
+import aiMediaRouter from './ai-routes';
 
 const router = Router();
+
+// fal.ai multi-model Image & Video Studio endpoints (/api/media/ai/*).
+router.use('/ai', aiMediaRouter);
 
 // Allowed uploads: real image/video files only. Served back with the same
 // Content-Type + X-Content-Type-Options: nosniff, never as HTML/SVG.
@@ -353,6 +357,92 @@ router.get(
       },
     });
     res.json({ media });
+  }
+);
+
+const AttachMediaSchema = z.object({
+  content_item_id: z.string().uuid(),
+  content_version_id: z.string().uuid().optional(),
+});
+
+/**
+ * POST /api/media/:id/attach
+ * Attach a ready generated/uploaded media row to a content item (and latest or
+ * specified version). New media invalidates any earlier approval.
+ */
+router.post(
+  '/:id/attach',
+  authenticate,
+  authorize('owner', 'admin', 'marketer'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const parsed = AttachMediaSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'content_item_id (uuid) is required',
+        details: parsed.error.flatten().fieldErrors,
+      });
+    }
+    const media = await db.generatedMedia.findUnique({ where: { id: req.params.id } });
+    if (!media) return res.status(404).json({ error: 'Media not found' });
+    if (!['IMAGE', 'VIDEO'].includes(media.mediaType)) {
+      return res.status(400).json({ error: 'Only image or video media can be attached to a content item.' });
+    }
+    if (media.status !== 'READY' || !media.fileUrl) {
+      return res.status(400).json({ error: 'Only ready media with a valid file can be attached.' });
+    }
+
+    const item = await db.contentItem.findUnique({ where: { id: parsed.data.content_item_id } });
+    if (!item) return res.status(404).json({ error: 'Content item not found' });
+
+    let versionId = parsed.data.content_version_id;
+    if (versionId) {
+      const version = await db.contentVersion.findFirst({
+        where: { id: versionId, contentItemId: item.id },
+        select: { id: true },
+      });
+      if (!version) {
+        return res.status(400).json({ error: 'Content version does not belong to this content item.' });
+      }
+    } else {
+      const latest = await db.contentVersion.findFirst({
+        where: { contentItemId: item.id },
+        orderBy: { versionNumber: 'desc' },
+        select: { id: true },
+      });
+      versionId = latest?.id;
+    }
+
+    const previousItemId = media.contentItemId;
+    const updated = await db.generatedMedia.update({
+      where: { id: media.id },
+      data: { contentItemId: item.id, contentVersionId: versionId || null },
+      include: { contentItem: { select: { id: true, title: true, status: true } } },
+    });
+
+    if (previousItemId && previousItemId !== item.id) {
+      await invalidateContentApproval(previousItemId, 'media moved to another content item', req.user!.id);
+    }
+    await invalidateContentApproval(item.id, 'new media attached', req.user!.id);
+
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'media_attach',
+        resourceType: 'generated_media',
+        resourceId: media.id,
+        details: {
+          contentItemId: item.id,
+          contentVersionId: versionId || null,
+          previousContentItemId: previousItemId || null,
+          provider: media.provider,
+        },
+      },
+    });
+
+    res.json({
+      media: updated,
+      message: 'Media attached to the content item. Earlier approval was cleared — send for WhatsApp approval again before publishing.',
+    });
   }
 );
 

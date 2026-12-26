@@ -2,7 +2,9 @@
  * WhatsApp Approval Service
  * Sends content previews to the owner's WhatsApp for approval/reject/modify.
  *
- * Supports Twilio WhatsApp API and Meta WhatsApp Business API.
+ * Supports Twilio WhatsApp, Meta WhatsApp Cloud API and an explicit MOCK mode.
+ * Credentials are resolved on every send: saved Settings credentials win over
+ * env vars, so the owner can go live from Settings without a redeploy.
  * Approval decisions are versioned and expire — expired approvals cannot be reused.
  */
 
@@ -12,6 +14,7 @@ import { logger } from '../../lib/logger';
 import { db } from '../../lib/db';
 import { META_GRAPH_VERSION } from '../../lib/meta-graph';
 import { computeApprovalAuthorizationExpiry } from '../content-approval/expiry';
+import { resolveWhatsAppConfig, ResolvedWhatsAppConfig } from '../integrations';
 
 export type WhatsAppDecision = 'approved' | 'rejected' | 'modification_requested' | 'pending' | 'expired';
 
@@ -163,165 +166,247 @@ export function toMetaAddress(raw: string): string {
 }
 
 // ============================================================================
-// WhatsApp Providers
+// Provider calls (config passed in, never cached from env)
 // ============================================================================
 
-class TwilioWhatsAppProvider {
-  private accountSid: string | undefined;
-  private authToken: string | undefined;
-  private from: string | undefined;
-
-  constructor() {
-    this.accountSid = env.TWILIO_ACCOUNT_SID;
-    this.authToken = env.TWILIO_AUTH_TOKEN;
-    this.from = env.TWILIO_FROM;
+async function sendTwilioPreview(
+  cfg: ResolvedWhatsAppConfig,
+  preview: WhatsAppPreview
+): Promise<WhatsAppSendResult> {
+  const accountSid = cfg.twilioAccountSid;
+  const authToken = cfg.twilioAuthToken;
+  const from = cfg.twilioFrom;
+  if (!accountSid || !authToken || !from) {
+    return {
+      messageSid: null,
+      success: false,
+      error: cfg.error || 'Twilio WhatsApp is not configured. Save Account SID, Auth Token and From number in Settings.',
+    };
   }
 
-  isConfigured(): boolean {
-    return !!this.accountSid && !!this.authToken && !!this.from;
-  }
+  const auth = Buffer.from(`${accountSid}:${authToken}`).toString('base64');
+  const body = buildApprovalMessageBody(preview);
+  const mediaUrl = preview.mediaUrl && /^https?:\/\//i.test(preview.mediaUrl) ? preview.mediaUrl : undefined;
+  const endpoint = `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`;
 
-  async sendPreview(preview: WhatsAppPreview): Promise<WhatsAppSendResult> {
-    if (!this.isConfigured()) {
-      return { messageSid: null, success: false, error: 'Twilio not configured' };
+  const post = async (withMedia: boolean) => {
+    const params = new URLSearchParams({
+      From: toTwilioAddress(from),
+      To: toTwilioAddress(preview.whatsappTo),
+      Body: body,
+    });
+    if (withMedia && mediaUrl) params.set('MediaUrl', mediaUrl);
+    return fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${auth}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: params,
+    });
+  };
+
+  try {
+    let resp = await post(!!mediaUrl);
+    // Body already contains the media preview link. If Twilio rejects the media
+    // attachment, still deliver the approval text so the owner can decide.
+    if (!resp.ok && mediaUrl) {
+      const firstText = await resp.text().catch(() => '');
+      logger.warn({ status: resp.status, error: firstText.slice(0, 300) }, 'Twilio media approval failed; retrying text-only');
+      resp = await post(false);
+      if (resp.ok) {
+        const data = (await resp.json()) as { sid?: string };
+        return { messageSid: data.sid || null, success: true };
+      }
     }
 
-    const auth = Buffer.from(`${this.accountSid}:${this.authToken}`).toString('base64');
-    const body = buildApprovalMessageBody(preview);
-    const mediaUrl = preview.mediaUrl && /^https?:\/\//i.test(preview.mediaUrl) ? preview.mediaUrl : undefined;
+    if (!resp.ok) {
+      const text = await resp.text().catch(() => '');
+      return { messageSid: null, success: false, error: `Twilio error: ${resp.status} ${text.slice(0, 500)}` };
+    }
 
+    const data = (await resp.json()) as { sid?: string };
+    return { messageSid: data.sid || null, success: true };
+  } catch (err: any) {
+    return { messageSid: null, success: false, error: err.message };
+  }
+}
+
+async function sendMetaPreview(
+  cfg: ResolvedWhatsAppConfig,
+  preview: WhatsAppPreview
+): Promise<WhatsAppSendResult> {
+  const token = cfg.metaAccessToken;
+  const phoneNumberId = cfg.metaPhoneNumberId;
+  if (!token || !phoneNumberId) {
+    return {
+      messageSid: null,
+      success: false,
+      error: cfg.error || 'Meta WhatsApp is not configured. Save Phone Number ID and Access Token in Settings.',
+    };
+  }
+
+  const body = buildApprovalMessageBody(preview);
+  const url = `https://graph.facebook.com/${META_GRAPH_VERSION}/${phoneNumberId}/messages`;
+  const to = toMetaAddress(preview.whatsappTo);
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
+  };
+
+  try {
+    // 1) Text message with full preview + reply instructions.
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to,
+        type: 'text',
+        text: { body, preview_url: !!preview.targetUrl },
+      }),
+    });
+
+    if (!resp.ok) {
+      const text = await resp.text().catch(() => '');
+      return { messageSid: null, success: false, error: `Meta WhatsApp error: ${resp.status} ${text.slice(0, 500)}` };
+    }
+
+    const data = (await resp.json()) as { messages?: Array<{ id?: string }>; contacts?: Array<{ wa_id?: string }>; errors?: any };
+    const messageSid = data.messages?.[0]?.id || null;
+
+    // 2) Optional native image/video message (kept separate because WhatsApp media messages don't take a body).
+    if (preview.mediaUrl && /^https?:\/\//i.test(preview.mediaUrl)) {
+      const mediaType = preview.mediaType === 'video' ? 'video' : 'image';
+      try {
+        const mediaResp = await fetch(url, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to,
+            type: mediaType,
+            [mediaType]: { link: preview.mediaUrl },
+          }),
+        });
+        if (!mediaResp.ok) {
+          logger.warn({ status: mediaResp.status, mediaType }, 'Meta WhatsApp media preview failed (text approval still sent)');
+        }
+      } catch (mediaErr: any) {
+        logger.warn({ error: mediaErr?.message, mediaType }, 'Meta WhatsApp media preview failed (text approval still sent)');
+      }
+    }
+
+    return { messageSid, success: true };
+  } catch (err: any) {
+    return { messageSid: null, success: false, error: err.message };
+  }
+}
+
+function sendMockPreview(preview: WhatsAppPreview): WhatsAppSendResult {
+  const messageSid = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  logger.info(
+    {
+      mock: true,
+      to: preview.whatsappTo,
+      contentItemId: preview.contentItemId,
+      messageSid,
+      targetUrl: preview.targetUrl,
+      mediaType: preview.mediaType,
+      mediaUrl: preview.mediaUrl,
+    },
+    `[MOCK WhatsApp] Approval preview simulated (NOT delivered): ${buildApprovalMessageBody(preview).slice(0, 500)}`
+  );
+  return { messageSid, success: true, mock: true };
+}
+
+async function sendPreviewWithConfig(
+  cfg: ResolvedWhatsAppConfig,
+  preview: WhatsAppPreview
+): Promise<WhatsAppSendResult> {
+  if (cfg.mock) return sendMockPreview(preview);
+  if (cfg.provider === 'meta-whatsapp-business') return sendMetaPreview(cfg, preview);
+  return sendTwilioPreview(cfg, preview);
+}
+
+async function sendTextWithConfig(
+  cfg: ResolvedWhatsAppConfig,
+  to: string,
+  body: string
+): Promise<WhatsAppSendResult> {
+  if (cfg.mock) {
+    const messageSid = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    logger.info({ mock: true, to, messageSid, body: body.slice(0, 120) }, '[MOCK WhatsApp] Text message simulated (NOT delivered)');
+    return { messageSid, success: true, mock: true };
+  }
+
+  if (cfg.provider === 'meta-whatsapp-business') {
+    if (!cfg.configured || !cfg.metaAccessToken || !cfg.metaPhoneNumberId) {
+      return {
+        messageSid: null,
+        success: false,
+        error: cfg.error || 'Meta WhatsApp is not configured. Save credentials in Settings.',
+      };
+    }
     try {
       const resp = await fetch(
-        `https://api.twilio.com/2010-04-01/Accounts/${this.accountSid}/Messages.json`,
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${cfg.metaPhoneNumberId}/messages`,
         {
           method: 'POST',
           headers: {
-            Authorization: `Basic ${auth}`,
-            'Content-Type': 'application/x-www-form-urlencoded',
+            Authorization: `Bearer ${cfg.metaAccessToken}`,
+            'Content-Type': 'application/json',
           },
-          body: new URLSearchParams({
-            From: toTwilioAddress(this.from!),
-            To: toTwilioAddress(preview.whatsappTo),
-            Body: body,
-            ...(mediaUrl ? { MediaUrl: mediaUrl } : {}),
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to: toMetaAddress(to),
+            type: 'text',
+            text: { body },
           }),
         }
       );
-
       if (!resp.ok) {
         const text = await resp.text().catch(() => '');
-        return { messageSid: null, success: false, error: `Twilio error: ${resp.status} ${text}` };
+        return { messageSid: null, success: false, error: `Meta WhatsApp error: ${resp.status} ${text.slice(0, 500)}` };
       }
-
-      const data = (await resp.json()) as { sid?: string };
-      return { messageSid: data.sid || null, success: true };
+      const data = (await resp.json()) as { messages?: Array<{ id?: string }> };
+      return { messageSid: data.messages?.[0]?.id || null, success: true };
     } catch (err: any) {
       return { messageSid: null, success: false, error: err.message };
     }
   }
-}
 
-class MetaWhatsAppProvider {
-  private token: string | undefined;
-  private phoneNumberId: string | undefined;
-
-  constructor() {
-    this.token = env.META_WHATSAPP_TOKEN;
-    this.phoneNumberId = env.META_WHATSAPP_PHONE_NUMBER_ID;
-  }
-
-  isConfigured(): boolean {
-    return !!this.token && !!this.phoneNumberId;
-  }
-
-  async sendPreview(preview: WhatsAppPreview): Promise<WhatsAppSendResult> {
-    if (!this.isConfigured()) {
-      return { messageSid: null, success: false, error: 'Meta WhatsApp not configured' };
-    }
-
-    const body = buildApprovalMessageBody(preview);
-    const url = `https://graph.facebook.com/${META_GRAPH_VERSION}/${this.phoneNumberId}/messages`;
-    const to = toMetaAddress(preview.whatsappTo);
-    const headers = {
-      Authorization: `Bearer ${this.token}`,
-      'Content-Type': 'application/json',
+  if (!cfg.configured || !cfg.twilioAccountSid || !cfg.twilioAuthToken || !cfg.twilioFrom) {
+    return {
+      messageSid: null,
+      success: false,
+      error: cfg.error || 'Twilio WhatsApp is not configured. Save credentials in Settings.',
     };
-
-    try {
-      // 1) Text message with full preview + reply instructions.
-      const resp = await fetch(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          messaging_product: 'whatsapp',
-          to,
-          type: 'text',
-          text: { body, preview_url: !!preview.targetUrl },
-        }),
-      });
-
-      if (!resp.ok) {
-        const text = await resp.text().catch(() => '');
-        return { messageSid: null, success: false, error: `Meta WhatsApp error: ${resp.status} ${text}` };
-      }
-
-      const data = (await resp.json()) as { messages?: Array<{ id?: string }>; contacts?: Array<{ wa_id?: string }>; errors?: any };
-      const messageSid = data.messages?.[0]?.id || null;
-
-      // 2) Optional native image/video message (kept separate because WhatsApp media messages don't take a body).
-      if (preview.mediaUrl && /^https?:\/\//i.test(preview.mediaUrl)) {
-        const mediaType = preview.mediaType === 'video' ? 'video' : 'image';
-        try {
-          if (!this.token) throw new Error('token missing');
-          const mediaResp = await fetch(url, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              messaging_product: 'whatsapp',
-              to,
-              type: mediaType,
-              [mediaType]: { link: preview.mediaUrl },
-            }),
-          });
-          if (!mediaResp.ok) {
-            logger.warn({ status: mediaResp.status, mediaType }, 'Meta WhatsApp media preview failed (text approval still sent)');
-          }
-        } catch (mediaErr: any) {
-          logger.warn({ error: mediaErr?.message, mediaType }, 'Meta WhatsApp media preview failed (text approval still sent)');
-        }
-      }
-
-      return { messageSid, success: true };
-    } catch (err: any) {
-      return { messageSid: null, success: false, error: err.message };
-    }
   }
-}
-
-/**
- * MOCK provider for local development (MOCK_WHATSAPP=true).
- * Messages are logged, NOT delivered. Responses carry mock:true so the UI can label them.
- */
-class MockWhatsAppProvider {
-  isConfigured(): boolean {
-    return true;
-  }
-
-  async sendPreview(preview: WhatsAppPreview): Promise<WhatsAppSendResult> {
-    const messageSid = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    logger.info(
+  try {
+    const resp = await fetch(
+      `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(cfg.twilioAccountSid)}/Messages.json`,
       {
-        mock: true,
-        to: preview.whatsappTo,
-        contentItemId: preview.contentItemId,
-        messageSid,
-        targetUrl: preview.targetUrl,
-        mediaType: preview.mediaType,
-        mediaUrl: preview.mediaUrl,
-      },
-      `[MOCK WhatsApp] Approval preview simulated (NOT delivered): ${buildApprovalMessageBody(preview).slice(0, 500)}`
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${Buffer.from(`${cfg.twilioAccountSid}:${cfg.twilioAuthToken}`).toString('base64')}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          From: toTwilioAddress(cfg.twilioFrom),
+          To: toTwilioAddress(to),
+          Body: body,
+        }),
+      }
     );
-    return { messageSid, success: true, mock: true };
+    if (!resp.ok) {
+      const text = await resp.text().catch(() => '');
+      return { messageSid: null, success: false, error: `Twilio error: ${resp.status} ${text.slice(0, 500)}` };
+    }
+    const data = (await resp.json()) as { sid?: string };
+    return { messageSid: data.sid || null, success: true };
+  } catch (err: any) {
+    return { messageSid: null, success: false, error: err.message };
   }
 }
 
@@ -330,33 +415,29 @@ class MockWhatsAppProvider {
 // ============================================================================
 
 export class WhatsAppService {
-  private provider: TwilioWhatsAppProvider | MetaWhatsAppProvider | MockWhatsAppProvider;
-  private providerName: string;
-
   constructor() {
-    if (env.MOCK_WHATSAPP) {
-      this.provider = new MockWhatsAppProvider();
-      this.providerName = 'mock';
-    } else if (env.WHATSAPP_PROVIDER === 'meta-whatsapp-business') {
-      this.provider = new MetaWhatsAppProvider();
-      this.providerName = 'meta-whatsapp-business';
-    } else {
-      this.provider = new TwilioWhatsAppProvider();
-      this.providerName = 'twilio';
-    }
-    logger.info({ provider: this.providerName, configured: this.provider.isConfigured(), mock: env.MOCK_WHATSAPP }, 'WhatsAppService initialized');
+    logger.info(
+      { envMock: env.MOCK_WHATSAPP, envProvider: env.WHATSAPP_PROVIDER },
+      'WhatsAppService initialized (credentials resolved from Settings/DB, env fallback)'
+    );
   }
 
-  isConfigured(): boolean {
-    return this.provider.isConfigured();
+  async isConfigured(): Promise<boolean> {
+    const cfg = await resolveWhatsAppConfig();
+    return cfg.mock || cfg.configured;
   }
 
-  isMock(): boolean {
-    return this.providerName === 'mock';
+  async isMock(): Promise<boolean> {
+    return (await resolveWhatsAppConfig()).mock;
   }
 
-  getProviderName(): string {
-    return this.providerName;
+  async getProviderName(): Promise<string> {
+    return (await resolveWhatsAppConfig()).provider;
+  }
+
+  /** Current resolved config (used by status/webhook routes). */
+  async getResolvedConfig(): Promise<ResolvedWhatsAppConfig> {
+    return resolveWhatsAppConfig();
   }
 
   /**
@@ -364,64 +445,8 @@ export class WhatsAppService {
    * In MOCK mode the message is logged only and marked mock:true.
    */
   async sendTextMessage(to: string, body: string): Promise<WhatsAppSendResult> {
-    if (this.isMock()) {
-      const messageSid = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      logger.info({ mock: true, to, messageSid, body: body.slice(0, 120) }, '[MOCK WhatsApp] Text message simulated (NOT delivered)');
-      return { messageSid, success: true, mock: true };
-    }
-    if (!this.isConfigured()) {
-      return { messageSid: null, success: false, error: `${this.providerName} is not configured` };
-    }
-    try {
-      if (this.providerName === 'meta-whatsapp-business') {
-        const resp = await fetch(
-          `https://graph.facebook.com/${META_GRAPH_VERSION}/${env.META_WHATSAPP_PHONE_NUMBER_ID}/messages`,
-          {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${env.META_WHATSAPP_TOKEN}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              messaging_product: 'whatsapp',
-              to: toMetaAddress(to),
-              type: 'text',
-              text: { body },
-            }),
-          }
-        );
-        if (!resp.ok) {
-          const text = await resp.text().catch(() => '');
-          return { messageSid: null, success: false, error: `Meta WhatsApp error: ${resp.status} ${text}` };
-        }
-        const data = (await resp.json()) as { messages?: Array<{ id?: string }> };
-        return { messageSid: data.messages?.[0]?.id || null, success: true };
-      }
-
-      const resp = await fetch(
-        `https://api.twilio.com/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Messages.json`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Basic ${Buffer.from(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`).toString('base64')}`,
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
-          body: new URLSearchParams({
-            From: toTwilioAddress(env.TWILIO_FROM!),
-            To: toTwilioAddress(to),
-            Body: body,
-          }),
-        }
-      );
-      if (!resp.ok) {
-        const text = await resp.text().catch(() => '');
-        return { messageSid: null, success: false, error: `Twilio error: ${resp.status} ${text}` };
-      }
-      const data = (await resp.json()) as { sid?: string };
-      return { messageSid: data.sid || null, success: true };
-    } catch (err: any) {
-      return { messageSid: null, success: false, error: err.message };
-    }
+    const cfg = await resolveWhatsAppConfig();
+    return sendTextWithConfig(cfg, to, body);
   }
 
   /**
@@ -432,7 +457,10 @@ export class WhatsAppService {
     approvalId: string;
     sendResult: WhatsAppSendResult;
     expiresAt: Date;
+    mock: boolean;
+    provider: string;
   }> {
+    const cfg = await resolveWhatsAppConfig();
     const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000); // 48 hours
     const approvalId = randomUUID();
     const approvalCode = approvalId.replace(/-/g, '').slice(0, 8);
@@ -458,7 +486,7 @@ export class WhatsAppService {
     });
 
     // Send WhatsApp message (preview includes approval code + media link).
-    const sendResult = await this.provider.sendPreview(previewWithCode);
+    const sendResult = await sendPreviewWithConfig(cfg, previewWithCode);
 
     // Update approval with message SID if sent
     if (sendResult.success && sendResult.messageSid) {
@@ -476,7 +504,8 @@ export class WhatsAppService {
           details: {
             contentItemId: preview.contentItemId,
             contentVersionId: preview.contentVersionId,
-            provider: this.providerName,
+            provider: cfg.provider,
+            configSource: cfg.source,
             messageSid: sendResult.messageSid,
             mock: sendResult.mock === true,
             approvalCode,
@@ -491,17 +520,25 @@ export class WhatsAppService {
       logger.info({
         approvalId: approval.id,
         contentItemId: preview.contentItemId,
+        provider: cfg.provider,
         messageSid: sendResult.messageSid,
         expiresAt,
       }, 'WhatsApp approval sent');
     } else {
       logger.error({
         approvalId: approval.id,
+        provider: cfg.provider,
         error: sendResult.error,
       }, 'WhatsApp approval send failed');
     }
 
-    return { approvalId: approval.id, sendResult, expiresAt };
+    return {
+      approvalId: approval.id,
+      sendResult,
+      expiresAt,
+      mock: cfg.mock,
+      provider: cfg.provider,
+    };
   }
 
   /**

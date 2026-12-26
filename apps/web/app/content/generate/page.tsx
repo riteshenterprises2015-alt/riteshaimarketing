@@ -15,10 +15,12 @@ import {
   Bot,
   RefreshCw,
   AlertCircle,
+  Film,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useQueryParams } from '@/lib/useQueryParams';
 import { SEGMENTS } from '@/lib/content-options';
+import MediaStudio from './MediaStudio';
 
 const CONTENT_TYPES = [
   { value: 'all', label: 'Complete Package', icon: Sparkles },
@@ -46,6 +48,28 @@ export default function AIGeneratorPage() {
   const router = useRouter();
   const query = useQueryParams();
   const queryItemId = query?.get('contentItemId') || query?.get('content_item_id') || '';
+
+  const [mode, setModeState] = useState<'text' | 'media'>('text');
+  const tabParam = (query?.get('tab') || '').toLowerCase();
+
+  useEffect(() => {
+    if (tabParam === 'media' || tabParam === 'image-video' || tabParam === 'video' || tabParam === 'image') {
+      setModeState('media');
+    } else {
+      setModeState('text');
+    }
+  }, [tabParam]);
+
+  const switchMode = (next: 'text' | 'media') => {
+    setModeState(next);
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (next === 'media') params.set('tab', 'media');
+      else params.delete('tab');
+      const qs = params.toString();
+      window.history.replaceState(null, '', `/content/generate${qs ? `?${qs}` : ''}`);
+    }
+  };
 
   const [contentType, setContentType] = useState('all');
   const [topic, setTopic] = useState('');
@@ -211,14 +235,76 @@ export default function AIGeneratorPage() {
     </div>
   );
 
+  const modeTabs = (
+    <div
+      role="tablist"
+      aria-label="Generator mode"
+      className="inline-flex rounded-lg border border-slate-200 bg-white p-1 shadow-sm"
+    >
+      <button
+        type="button"
+        id="tab-text-generator"
+        role="tab"
+        aria-selected={mode === 'text'}
+        onClick={() => switchMode('text')}
+        className={`px-3 py-1.5 rounded-md text-sm font-medium inline-flex items-center gap-1.5 transition ${
+          mode === 'text' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        <FileText className="w-4 h-4" /> Text Generator
+      </button>
+      <button
+        type="button"
+        id="tab-media-studio"
+        role="tab"
+        aria-selected={mode === 'media'}
+        onClick={() => switchMode('media')}
+        className={`px-3 py-1.5 rounded-md text-sm font-medium inline-flex items-center gap-1.5 transition ${
+          mode === 'media' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        <Film className="w-4 h-4" /> Image &amp; Video
+      </button>
+    </div>
+  );
+
+  // ---------- Image & Video Studio view ----------
+  if (mode === 'media') {
+    return (
+      <div className="min-h-screen bg-slate-50 py-8">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between gap-3 flex-wrap mb-5">
+            <Link
+              href="/content"
+              className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900"
+            >
+              <ArrowLeft className="w-4 h-4" /> Content
+            </Link>
+            {modeTabs}
+          </div>
+          {queryItemId && (
+            <div className="mb-5 p-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-900 text-sm">
+              Studio output content item <span className="font-mono text-xs">{queryItemId}</span> ke saath attach hoga
+              (READY hone par). Purani approval clear ho jayegi — phir WhatsApp approval bhejein.
+            </div>
+          )}
+          <MediaStudio initialItemId={queryItemId} />
+        </div>
+      </div>
+    );
+  }
+
   // ---------- Form view ----------
   if (!result) {
     return (
       <div className="min-h-screen bg-slate-50 py-8">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-          <Link href="/content" className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 mb-5">
-            <ArrowLeft className="w-4 h-4" /> Content
-          </Link>
+          <div className="flex items-center justify-between gap-3 flex-wrap mb-5">
+            <Link href="/content" className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900">
+              <ArrowLeft className="w-4 h-4" /> Content
+            </Link>
+            {modeTabs}
+          </div>
 
           {statusBanner}
 
@@ -452,8 +538,9 @@ export default function AIGeneratorPage() {
           >
             <ArrowLeft className="w-4 h-4" /> Generate another
           </button>
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <Link href="/content/items" className="text-blue-600 hover:underline">Content Items</Link>
+          <div className="flex items-center gap-3 flex-wrap">
+            {modeTabs}
+            <Link href="/content/items" className="text-xs text-slate-500 hover:text-blue-600">Content Items</Link>
           </div>
         </div>
 
