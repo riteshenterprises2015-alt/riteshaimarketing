@@ -36,6 +36,7 @@ export default function WhatsAppSetupCard({
   const [metaBusinessAccountId, setMetaBusinessAccountId] = useState(whatsapp.metaBusinessAccountId || '');
   const [ownerNumber, setOwnerNumber] = useState(whatsapp.ownerWhatsAppNumber || '');
   const [busy, setBusy] = useState(false);
+  const [modeBusy, setModeBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [err, setErr] = useState('');
@@ -119,6 +120,35 @@ export default function WhatsAppSetupCard({
     }
   };
 
+  const isManual = whatsapp.manual === true || whatsapp.approvalMode === 'manual';
+
+  const handleModeChange = async (mode: 'auto' | 'manual') => {
+    if (mode === (isManual ? 'manual' : 'auto')) return;
+    setErr('');
+    setOk('');
+    setTestOk('');
+    setModeBusy(true);
+    try {
+      const res = await api.put<{
+        message: string;
+        approvalMode: 'auto' | 'manual';
+        manual: boolean;
+        whatsapp: WhatsAppIntegration;
+      }>('/api/settings/integrations/whatsapp/approval-mode', { approvalMode: mode });
+      setOk(
+        res.message ||
+          (mode === 'manual'
+            ? 'Manual WhatsApp mode saved. No automatic WhatsApp message will be sent.'
+            : 'Automatic WhatsApp mode saved.')
+      );
+      onUpdated(res.whatsapp);
+    } catch (e: any) {
+      setErr(e.message || 'Could not update WhatsApp approval mode');
+    } finally {
+      setModeBusy(false);
+    }
+  };
+
   const handleTest = async () => {
     setErr('');
     setOk('');
@@ -177,7 +207,7 @@ export default function WhatsAppSetupCard({
 
   const providerLabel =
     whatsapp.provider === 'meta-whatsapp-business' ? 'Meta WhatsApp Cloud API' : 'Twilio WhatsApp';
-  const liveDisabled = busy || removing || testing || whatsapp.mock || !whatsapp.configured;
+  const liveDisabled = busy || modeBusy || removing || testing || whatsapp.mock || !whatsapp.configured;
   const inactiveCls =
     'bg-white border-slate-200 text-slate-600 hover:border-blue-300 hover:text-slate-900';
   const activeCls = 'bg-blue-100 border-blue-300 text-blue-800';
@@ -186,7 +216,7 @@ export default function WhatsAppSetupCard({
     <div id="whatsapp-delivery-card" className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
       <div className="flex items-start justify-between gap-3 flex-wrap mb-2">
         <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-          <Send className="w-4 h-4 text-green-600" /> WhatsApp Approval Delivery — Go Live (Twilio / Meta)
+          <Send className="w-4 h-4 text-green-600" /> WhatsApp Approval Delivery — Auto (Twilio / Meta) or Manual
         </h2>
         <div className="flex items-center gap-2">
           <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
@@ -194,14 +224,22 @@ export default function WhatsAppSetupCard({
           </span>
           <span
             className={`px-2.5 py-1 rounded-full text-xs font-medium border ${
-              whatsapp.mock
-                ? 'bg-amber-50 text-amber-800 border-amber-200'
-                : whatsapp.configured
-                  ? 'bg-green-50 text-green-700 border-green-200'
-                  : 'bg-amber-50 text-amber-900 border-amber-200'
+              isManual
+                ? 'bg-blue-50 text-blue-800 border-blue-200'
+                : whatsapp.mock
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : whatsapp.configured
+                    ? 'bg-green-50 text-green-700 border-green-200'
+                    : 'bg-amber-50 text-amber-900 border-amber-200'
             }`}
           >
-            {whatsapp.mock ? 'MOCK — not delivered' : whatsapp.configured ? 'Live connected' : 'Not configured'}
+            {isManual
+              ? 'Manual mode'
+              : whatsapp.mock
+                ? 'MOCK — not delivered'
+                : whatsapp.configured
+                  ? 'Live connected'
+                  : 'Not configured'}
           </span>
         </div>
       </div>
@@ -210,7 +248,56 @@ export default function WhatsAppSetupCard({
         approval message + inbound webhook verification me use hote hain — bina redeploy ke live.
       </p>
 
-      {whatsapp.mock ? (
+      <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="max-w-xl">
+            <p className="text-sm font-semibold text-slate-900">Approval delivery mode</p>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Automatic = Twilio/Meta API approval message bhejta hai. Manual = app koi automatic message nahi bhejta;
+              aap apne WhatsApp Business App se message bhejte hain aur website par Approve/Reject karte hain.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              id="wa-mode-auto"
+              type="button"
+              aria-pressed={!isManual}
+              disabled={modeBusy || busy || removing}
+              onClick={() => handleModeChange('auto')}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition disabled:opacity-50 ${
+                !isManual ? activeCls : inactiveCls
+              }`}
+            >
+              Automatic (Twilio / Meta)
+            </button>
+            <button
+              id="wa-mode-manual"
+              type="button"
+              aria-pressed={isManual}
+              disabled={modeBusy || busy || removing}
+              onClick={() => handleModeChange('manual')}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition disabled:opacity-50 ${
+                isManual ? activeCls : inactiveCls
+              }`}
+            >
+              {modeBusy ? 'Saving mode...' : 'Manual (WhatsApp Business App)'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {isManual ? (
+        <div className="p-3 rounded-md bg-blue-50 border border-blue-200 text-blue-900 text-sm flex items-start gap-2">
+          <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
+          <span>
+            <span className="font-medium">Manual WhatsApp mode active hai</span> — app koi automatic WhatsApp API message
+            nahi bhejta aur cron/schedule automatic approval request nahi banata. Content item ya Approvals page par{' '}
+            <span className="font-medium">Open WhatsApp</span> / <span className="font-medium">Copy message</span> use
+            karein, apne WhatsApp se message bhejein, phir website par Approve / Reject karein. Approved scheduled content
+            apne due time par auto-publish hoga. Neeche Twilio/Meta credentials sirf Automatic mode ke liye hain.
+          </span>
+        </div>
+      ) : whatsapp.mock ? (
         <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-sm flex items-start gap-2">
           <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
           <span>

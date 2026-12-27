@@ -189,14 +189,17 @@ export default function CreateContentPage() {
         });
         const requested = !!sched.approvalRequested;
         const mock = !!sched.approval?.mock;
+        const manual = !!sched.approval?.manual;
         const notice = encodeURIComponent(
           requested
-            ? mock
-              ? 'Approval request created in MOCK WhatsApp mode (simulated, not delivered to a real phone). Approve it on the Approvals page.'
-              : 'WhatsApp approval request sent to the owner. Post only after approval.'
+            ? manual
+              ? 'Manual WhatsApp approval request created. No automatic message was sent — open the item, copy/send the message from your own WhatsApp, then Approve it on the website.'
+              : mock
+                ? 'Approval request created in MOCK WhatsApp mode (simulated, not delivered to a real phone). Approve it on the Approvals page.'
+                : 'WhatsApp approval request sent to the owner. Post only after approval.'
             : sched.message || 'Saved. Send the content for WhatsApp approval before it can be published.'
         );
-        router.push(`/content/items/${itemId}?approval=${requested ? 'requested' : 'pending'}&mock=${mock ? '1' : '0'}&notice=${notice}`);
+        router.push(`/content/items/${itemId}?approval=${requested ? 'requested' : 'pending'}&mock=${mock ? '1' : '0'}&manual=${manual ? '1' : '0'}&notice=${notice}`);
         return;
       }
 

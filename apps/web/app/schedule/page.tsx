@@ -93,6 +93,7 @@ export default function SchedulePage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [manualMode, setManualMode] = useState(false);
 
   const [monthCursor, setMonthCursor] = useState<Date>(() => startOfMonth(new Date()));
   const [selectedKey, setSelectedKey] = useState<string>(() => toLocalDateKey(new Date()));
@@ -113,6 +114,16 @@ export default function SchedulePage() {
 
   useEffect(() => {
     load();
+    let active = true;
+    api
+      .get<{ manual?: boolean; approvalMode?: string }>('/api/whatsapp/status')
+      .then((s) => {
+        if (active) setManualMode(s.manual === true || s.approvalMode === 'manual');
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, [load]);
 
   // Item lists keyed by local calendar day.
@@ -582,7 +593,7 @@ export default function SchedulePage() {
                             <p className="text-xs text-slate-600">
                               Live look for every target platform. Use <strong>Correct here</strong> on a card to fix the
                               text inline — saving clears earlier approval (and on a live post creates a new DRAFT version)
-                              so the corrected post is approved again on WhatsApp before publishing.
+                              so the corrected post is approved again before publishing.
                             </p>
                             <PlatformPreviewGrid
                               item={item}
@@ -606,9 +617,9 @@ export default function SchedulePage() {
             <div>
               <h2 className="text-base font-semibold text-slate-900">Unscheduled drafts ({unscheduled.length})</h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                Pick a date and time to put a draft on the calendar. Scheduling automatically sends a WhatsApp approval
-                request to the owner. Once the owner approves, the post goes live automatically at the scheduled
-                date/time — no second approval is needed.
+                {manualMode
+                  ? 'Pick a date and time to put a draft on the calendar. Manual WhatsApp approval mode active hai — schedule karne par koi automatic approval request nahi jayegi. Content item kholkar manual approval request banayein; approve hone ke baad post scheduled date/time par auto-publish hoga.'
+                  : 'Pick a date and time to put a draft on the calendar. Scheduling automatically sends a WhatsApp approval request to the owner. Once the owner approves, the post goes live automatically at the scheduled date/time — no second approval is needed.'}
               </p>
             </div>
           </div>
@@ -679,7 +690,7 @@ export default function SchedulePage() {
                         ) : (
                           <CalendarClock className="w-3.5 h-3.5" />
                         )}
-                        Schedule &amp; send for approval
+                        {manualMode ? 'Schedule (manual approval)' : 'Schedule & send for approval'}
                       </button>
                       <Link
                         href={`/content/items/${item.id}`}

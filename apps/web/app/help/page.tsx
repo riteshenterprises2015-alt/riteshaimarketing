@@ -498,9 +498,23 @@ export default function HelpPage() {
                 <MessageCircle className="w-5 h-5 text-green-600" /> 6. WhatsApp approval delivery setup
               </h2>
               <p className="text-sm text-slate-600 mt-1">
-                Owner approval requests isi WhatsApp connection se owner number (+91 96049 19747) par jate hain. Owner:
-                Social → Setup &amp; Keys → WhatsApp Approval Delivery card use karein. Non-owner ko Connect &amp; Setup
-                tab me sirf read-only status dikhta hai.
+                Owner approval requests owner number (+91 96049 19747) par Automatic (Twilio/Meta API) ya Manual (aap
+                khud WhatsApp Business App se bhejein) mode me ho sakti hain. Owner: Social → Setup &amp; Keys → WhatsApp
+                Approval Delivery card me mode choose karein. Non-owner ko Connect &amp; Setup tab me sirf read-only
+                status dikhta hai.
+              </p>
+
+              <h3 className="font-semibold text-slate-900 mt-5 mb-2">Option 1 — Manual WhatsApp mode (no Meta API needed)</h3>
+              <p className="text-sm text-slate-600">
+                Meta/Twilio API billing ya template issue ho to card me <strong>Manual (WhatsApp Business App)</strong>{' '}
+                choose karke save karein. Is mode me app koi automatic WhatsApp API message nahi bhejta aur cron/schedule
+                automatic approval request nahi banata. Content item kholkar{' '}
+                <strong>Create manual approval request</strong> dabayein, phir <strong>Open WhatsApp</strong> ya{' '}
+                <strong>Copy message</strong> se message apne WhatsApp Business App se owner number par bhejein (8-character
+                approval code message me hota hai), aur website ke Approvals page ya content item par{' '}
+                <strong>Approve / Reject / Request modification</strong> dabayein. Approve hone ke baad scheduled post apne
+                due time par auto-publish hota hai; koi bhi post owner approval ke bina publish nahi hota. Twilio/Meta
+                credentials save rehte hain — Automatic mode select karte hi wapas use hone lagte hain.
               </p>
 
               <h3 className="font-semibold text-slate-900 mt-5 mb-2">Connect &amp; Setup status card (sab users)</h3>

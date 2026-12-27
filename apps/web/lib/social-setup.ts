@@ -18,13 +18,15 @@ export interface SetupIntegrationsLike {
   google?: { configured?: boolean } | null;
   googleAds?: { configured?: boolean; oauthClientConfigured?: boolean } | null;
   linkedin?: { configured?: boolean } | null;
-  whatsapp?: { configured?: boolean; mock?: boolean } | null;
+  whatsapp?: { configured?: boolean; mock?: boolean; manual?: boolean; approvalMode?: string } | null;
 }
 
 export interface SetupWhatsAppLike {
   configured?: boolean;
   mock?: boolean;
   provider?: string;
+  manual?: boolean;
+  approvalMode?: string;
 }
 
 export interface SetupGoogleAdsConnectionLike {
@@ -88,6 +90,11 @@ export function computeSocialSetup(input: SocialSetupInput): SocialSetupResult {
   const configured = input.configured || {};
   const integrations = input.integrations || null;
   const wa = input.whatsappStatus || null;
+  const waManual =
+    wa?.manual === true ||
+    wa?.approvalMode === 'manual' ||
+    integrations?.whatsapp?.manual === true ||
+    integrations?.whatsapp?.approvalMode === 'manual';
   const ads = input.googleAdsConnection || null;
 
   const metaReady = integrations?.meta
@@ -99,15 +106,17 @@ export function computeSocialSetup(input: SocialSetupInput): SocialSetupResult {
   const linkedinReady = integrations?.linkedin
     ? integrations.linkedin.configured === true
     : !!configured.linkedin;
-  const waReady = integrations?.whatsapp
+  // Manual mode needs no provider credentials: approvals are sent by the owner
+  // from their own WhatsApp Business App and decided on the website.
+  const waReady = waManual || (integrations?.whatsapp
     ? integrations.whatsapp.configured === true
-    : wa?.configured === true;
+    : wa?.configured === true);
 
   const missingKeys: string[] = [];
   if (!metaReady) missingKeys.push('Meta App (Facebook + Instagram)');
   if (!googleReady) missingKeys.push('Google OAuth (YouTube + Google Ads)');
   if (!linkedinReady) missingKeys.push('LinkedIn OAuth');
-  if (!waReady) missingKeys.push('WhatsApp Cloud API');
+  if (!waReady) missingKeys.push(waManual ? 'WhatsApp approval delivery' : 'WhatsApp Cloud API');
 
   const steps: SetupStep[] = [];
 
@@ -144,15 +153,17 @@ export function computeSocialSetup(input: SocialSetupInput): SocialSetupResult {
 
   steps.push({
     id: 'whatsapp_live',
-    title: 'WhatsApp approval delivery live',
-    description: wa?.configured
-      ? wa.mock
-        ? 'WhatsApp abhi MOCK mode me hai — koi real approval message deliver nahi hota.'
-        : `Live connected${wa.provider ? ` (${wa.provider})` : ''}. Agar message na aaye to Help tab me Meta error fixes dekhein (payment method / display name).`
-      : 'WhatsApp approval delivery live configure nahi hai. Owner ko Meta Cloud API credentials save karni hongi.',
-    done: !!(wa?.configured && !wa?.mock),
+    title: waManual ? 'WhatsApp approval delivery ready (Manual mode)' : 'WhatsApp approval delivery live',
+    description: waManual
+      ? 'Manual WhatsApp approval mode active hai — app koi automatic API message nahi bhejta. Content item se Open WhatsApp / Copy message karke apne WhatsApp Business App se bhejein, phir website par Approve/Reject karein. Approved scheduled posts due time par auto-publish hote hain.'
+      : wa?.configured
+        ? wa.mock
+          ? 'WhatsApp abhi MOCK mode me hai — koi real approval message deliver nahi hota.'
+          : `Live connected${wa.provider ? ` (${wa.provider})` : ''}. Agar message na aaye to Help tab me Meta error fixes dekhein (payment method / display name).`
+        : 'WhatsApp approval delivery live configure nahi hai. Owner ko Meta Cloud API credentials save karni hongi, ya Manual WhatsApp mode choose karna hoga.',
+    done: waManual ? true : !!(wa?.configured && !wa?.mock),
     optional: false,
-    actionLabel: wa?.configured && !wa?.mock ? 'Open WhatsApp setup' : 'Go to WhatsApp setup',
+    actionLabel: waManual || (wa?.configured && !wa?.mock) ? 'Open WhatsApp setup' : 'Go to WhatsApp setup',
     action: '#whatsapp',
   });
 

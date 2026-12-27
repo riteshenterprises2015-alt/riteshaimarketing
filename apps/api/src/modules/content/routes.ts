@@ -23,6 +23,7 @@ import {
   validateApprovalForPublish,
 } from '../../services/content-approval';
 import { runScheduledPublishing } from '../../services/scheduled-publishing';
+import { readWhatsAppApprovalMode } from '../../services/integrations';
 
 const router = Router();
 
@@ -952,7 +953,21 @@ async function scheduleContent(
   let approvalResult: Awaited<ReturnType<typeof requestContentApproval>> | null = null;
   let approvalError: string | null = null;
 
-  if (shouldRequest && !alreadyApproved && !pending) {
+  // Manual WhatsApp approval mode: scheduling never auto-creates/sends a
+  // request. Only an explicit "send for approval" click creates the pending
+  // manual request (via requestContentApproval's manual path, no API call).
+  let manualApprovalSkipped = false;
+  if (shouldRequest && !alreadyApproved && !pending && body.send_for_approval !== true) {
+    let mode: 'auto' | 'manual' = 'manual';
+    try {
+      mode = await readWhatsAppApprovalMode();
+    } catch {
+      mode = 'manual';
+    }
+    manualApprovalSkipped = mode === 'manual';
+  }
+
+  if (shouldRequest && !manualApprovalSkipped && !alreadyApproved && !pending) {
     if (!latestVersion) {
       if (body.send_for_approval === true) {
         return res.status(400).json({
@@ -996,10 +1011,15 @@ async function scheduleContent(
     message = `Schedule saved as a new DRAFT version${revisionVersionNumber ? ` (v${revisionVersionNumber})` : ''} — the earlier live post stays unchanged. Send the new version for a fresh WhatsApp approval before publishing.`;
   } else if (approvalRequested) {
     message = sent
-      ? approvalResult!.mock
-        ? 'Approval request created in MOCK WhatsApp mode (simulated, not delivered to a real phone). Approve it on the Approvals page.'
-        : 'WhatsApp approval request sent to the owner. The post publishes only after approval.'
+      ? approvalResult!.manual
+        ? 'Manual WhatsApp approval request created. No automatic WhatsApp message was sent — open the item to copy the code/message and send it from your own WhatsApp, then Approve it on the website.'
+        : approvalResult!.mock
+          ? 'Approval request created in MOCK WhatsApp mode (simulated, not delivered to a real phone). Approve it on the Approvals page.'
+          : 'WhatsApp approval request sent to the owner. The post publishes only after approval.'
       : `Failed to send WhatsApp approval request: ${approvalResult!.sendResult.error || 'unknown error'}`;
+  } else if (manualApprovalSkipped) {
+    message =
+      'Schedule saved. Manual WhatsApp approval mode is active, so no automatic request was sent — open the content item and use Create manual approval request, send it from your own WhatsApp, then approve it on the website before it can publish.';
   } else if (alreadyApproved) {
     message = 'Schedule saved. Existing owner approval is still valid for this exact content.';
   } else if (latestPending) {
@@ -1025,10 +1045,15 @@ async function scheduleContent(
           expiresAt: approvalResult.expiresAt,
           sent,
           mock: approvalResult.mock,
+          manual: approvalResult.manual,
+          approvalCode: approvalResult.approvalCode,
+          manualMessage: approvalResult.manualMessage,
+          whatsappUrl: approvalResult.whatsappUrl,
           provider: approvalResult.provider,
           error: approvalResult.sendResult.error,
         }
       : null,
+    manualApprovalSkipped,
     pendingApprovalId: latestPending?.id || null,
     alreadyApproved,
     scheduleChanged,

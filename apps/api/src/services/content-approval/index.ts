@@ -6,6 +6,7 @@
  * target URL, media URL and platforms that were shown to the owner. Any change
  * to those invalidates the approval and requires a fresh request.
  */
+import { randomUUID } from 'crypto';
 import { db } from '../../lib/db';
 import { isKnownVideoPageUrl } from '../../lib/video-url';
 import { env } from '../../config';
@@ -71,6 +72,61 @@ export function computeCurrentCaption(
   version: { caption?: string | null; hook?: string | null; script?: string | null }
 ): string {
   return version.caption || version.hook || version.script || item.title || '';
+}
+
+/** Same 8-character approval code shown in the WhatsApp message. */
+export function approvalCodeFor(approvalId: string): string {
+  return String(approvalId || '').replace(/-/g, '').slice(0, 8);
+}
+
+function normalizeManualRecipient(raw: string): string {
+  const trimmed = String(raw || '').trim().replace(/^whatsapp:/i, '');
+  const digits = trimmed.replace(/\D/g, '');
+  if (!digits) return trimmed;
+  if (digits.length === 10) return `+91${digits}`;
+  if (digits.length === 11 && digits.startsWith('0')) return `+91${digits.slice(1)}`;
+  return `+${digits}`;
+}
+
+/**
+ * Plain message the owner copies/sends from their WhatsApp Business App when
+ * Manual approval mode is active (no automatic WhatsApp API call is made).
+ */
+export function buildManualApprovalMessage(input: {
+  approvalCode: string;
+  title?: string | null;
+  caption?: string | null;
+  targetUrl?: string | null;
+  platforms?: string[];
+  mediaUrl?: string | null;
+  expiresAt?: Date | string | null;
+}): string {
+  const lines: string[] = ['*Manual WhatsApp Approval Request*'];
+  if (input.title) lines.push(`Title: ${input.title}`);
+  lines.push('', `Message: ${input.caption || '(empty caption)'}`);
+  if (input.targetUrl) lines.push(`URL: ${input.targetUrl}`);
+  if (input.platforms && input.platforms.length > 0) {
+    lines.push(`Platforms: ${input.platforms.join(', ')}`);
+  }
+  if (input.mediaUrl) lines.push(`Media: ${input.mediaUrl}`);
+  lines.push('', `Approval code: ${input.approvalCode}`);
+  lines.push(`Reply: APPROVE ${input.approvalCode} (publish) or REJECT ${input.approvalCode} (do not publish)`);
+  if (input.expiresAt) {
+    lines.push(
+      `Valid until: ${new Intl.DateTimeFormat('en-IN', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'Asia/Kolkata',
+      }).format(new Date(input.expiresAt))} IST`
+    );
+  }
+  lines.push('', 'After sending this message, mark Approved or Rejected on the website Approvals page.');
+  return lines.join('\n');
+}
+
+export function buildManualWhatsAppLink(whatsappTo: string, message: string): string {
+  const digits = String(whatsappTo || '').replace(/\D/g, '');
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
 /**
@@ -168,6 +224,11 @@ export async function requestContentApproval(options: {
   sendResult: { messageSid: string | null; success: boolean; error?: string; mock?: boolean };
   mock: boolean;
   provider: string;
+  /** True when the request was created for manual WhatsApp Business App delivery (no automatic API send). */
+  manual: boolean;
+  approvalCode: string;
+  manualMessage?: string;
+  whatsappUrl?: string;
   contentItemId: string;
   contentVersionId: string;
   resent?: boolean;
@@ -200,6 +261,7 @@ export async function requestContentApproval(options: {
     );
   }
 
+  const manualMode = resolvedWhatsApp.approvalMode === 'manual';
   const now = new Date();
   const matchingPending = item.approvals.find(
     (pending) => pending.contentVersionId === latestVersion.id && pending.expiresAt > now
@@ -223,6 +285,39 @@ export async function requestContentApproval(options: {
         expiresAt: matchingPending.expiresAt,
         canResend: true,
       });
+    }
+
+    if (manualMode) {
+      // Manual mode never calls the WhatsApp API. Re-open the same pending
+      // request with the same approval code and a fresh copy/Open WhatsApp link.
+      const approvalCode = approvalCodeFor(matchingPending.id);
+      const manualTo = normalizeManualRecipient(matchingPending.whatsappTo || to);
+      const platforms = Array.isArray(matchingPending.previewPlatforms)
+        ? matchingPending.previewPlatforms.map(String)
+        : normalizePlatforms(item.targetPlatforms);
+      const manualMessage = buildManualApprovalMessage({
+        approvalCode,
+        title: item.title,
+        caption: matchingPending.previewCaption ?? computeCurrentCaption(item, latestVersion),
+        targetUrl: matchingPending.previewTargetUrl ?? item.targetUrl,
+        platforms,
+        mediaUrl: matchingPending.previewMediaUrl,
+        expiresAt: matchingPending.expiresAt,
+      });
+      return {
+        approvalId: matchingPending.id,
+        expiresAt: matchingPending.expiresAt,
+        sendResult: { messageSid: null, success: true },
+        mock: false,
+        provider: resolvedWhatsApp.provider,
+        manual: true,
+        approvalCode,
+        manualMessage,
+        whatsappUrl: buildManualWhatsAppLink(manualTo, manualMessage),
+        contentItemId: item.id,
+        contentVersionId: latestVersion.id,
+        resent: true,
+      };
     }
 
     // Re-send the same approval (same ID/code + snapshotted preview) so an
@@ -271,6 +366,8 @@ export async function requestContentApproval(options: {
       sendResult: resend.sendResult,
       mock: resend.sendResult.mock === true || resend.mock,
       provider: resend.provider,
+      manual: false,
+      approvalCode: approvalCodeFor(matchingPending.id),
       contentItemId: item.id,
       contentVersionId: latestVersion.id,
       resent: true,
@@ -291,6 +388,85 @@ export async function requestContentApproval(options: {
     whatsappTo: to,
     scheduledFor: item.scheduledFor,
   };
+
+  if (manualMode) {
+    // Manual approval mode: create the exact same PENDING snapshot, but do NOT
+    // call the WhatsApp API. The owner sends the copied message from their own
+    // WhatsApp Business App and records Approved/Rejected on the website.
+    const approvalId = randomUUID();
+    const expiresAt = new Date(Date.now() + APPROVAL_TTL_MS);
+    const approvalCode = approvalCodeFor(approvalId);
+    const manualTo = normalizeManualRecipient(to);
+    const manualMessage = buildManualApprovalMessage({
+      approvalCode,
+      title: preview.title,
+      caption: preview.caption,
+      targetUrl: preview.targetUrl,
+      platforms: preview.targetPlatforms,
+      mediaUrl: preview.mediaUrl,
+      expiresAt,
+    });
+
+    await db.approval.create({
+      data: {
+        id: approvalId,
+        contentItemId: preview.contentItemId,
+        contentVersionId: preview.contentVersionId,
+        whatsappMessageSid: null,
+        whatsappTo: manualTo,
+        decision: 'PENDING',
+        expiresAt,
+        previewCaption: preview.caption,
+        previewMediaUrl: preview.mediaUrl ?? null,
+        previewMediaType: preview.mediaType ?? null,
+        previewTargetUrl: preview.targetUrl ?? null,
+        previewPlatforms: preview.targetPlatforms ?? [],
+      },
+    });
+
+    await db.contentItem.update({
+      where: { id: item.id },
+      data: {
+        status: 'PENDING_APPROVAL',
+        approvedVersionId: null,
+        approvedAt: null,
+        approvedBy: null,
+        approvalExpiresAt: null,
+        rejectionReason: null,
+      },
+    });
+
+    await db.auditLog.create({
+      data: {
+        userId: options.actorUserId || undefined,
+        action: 'whatsapp_approval_manual_requested',
+        resourceType: 'approval',
+        resourceId: approvalId,
+        details: {
+          contentItemId: item.id,
+          contentVersionId: latestVersion.id,
+          manual: true,
+          approvalCode,
+          whatsappTo: manualTo,
+          scheduledFor: preview.scheduledFor,
+        },
+      },
+    });
+
+    return {
+      approvalId,
+      expiresAt,
+      sendResult: { messageSid: null, success: true },
+      mock: false,
+      provider: resolvedWhatsApp.provider,
+      manual: true,
+      approvalCode,
+      manualMessage,
+      whatsappUrl: buildManualWhatsAppLink(manualTo, manualMessage),
+      contentItemId: item.id,
+      contentVersionId: latestVersion.id,
+    };
+  }
 
   const result = await whatsAppService.sendForApproval(preview);
 
@@ -319,6 +495,8 @@ export async function requestContentApproval(options: {
       sendResult: result.sendResult,
       mock: result.sendResult.mock === true || result.mock,
       provider: result.provider,
+      manual: false,
+      approvalCode: approvalCodeFor(result.approvalId),
       contentItemId: item.id,
       contentVersionId: latestVersion.id,
     };
@@ -343,6 +521,8 @@ export async function requestContentApproval(options: {
     sendResult: result.sendResult,
     mock: result.sendResult.mock === true || result.mock,
     provider: result.provider,
+    manual: false,
+    approvalCode: approvalCodeFor(result.approvalId),
     contentItemId: item.id,
     contentVersionId: latestVersion.id,
   };

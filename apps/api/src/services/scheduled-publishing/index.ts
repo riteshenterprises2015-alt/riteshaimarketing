@@ -18,6 +18,7 @@ import { db } from '../../lib/db';
 import { env } from '../../config';
 import { logger } from '../../lib/logger';
 import { whatsAppService } from '../whatsapp';
+import { readWhatsAppApprovalMode } from '../integrations';
 import {
   ApprovalFlowError,
   invalidateContentApproval,
@@ -169,6 +170,15 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
   }
 
   // 2) Auto-request WhatsApp approval for scheduled drafts coming due.
+  // In Manual WhatsApp approval mode NO automatic request is created or sent:
+  // the owner requests approval from the content item and decides on the website.
+  let approvalMode: 'auto' | 'manual' = 'manual';
+  try {
+    approvalMode = await readWhatsAppApprovalMode();
+  } catch (err: any) {
+    logger.error({ error: err?.message }, 'Cron: could not read WhatsApp approval mode; skipping auto approval requests');
+    approvalMode = 'manual';
+  }
   const leadMs = Math.max(1, leadHours) * HOUR_MS;
   const dueForApproval = await db.contentItem.findMany({
     where: {
@@ -196,6 +206,15 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
       summary.approvalRequests.push({
         ...base,
         skipped: 'No message/version exists for this content item yet.',
+      });
+      continue;
+    }
+
+    if (approvalMode === 'manual') {
+      summary.approvalRequests.push({
+        ...base,
+        skipped:
+          'Manual WhatsApp approval mode is active — no automatic approval request was sent. Request approval manually from the content item.',
       });
       continue;
     }

@@ -478,6 +478,8 @@ export default function SocialPage() {
               configured: whatsappStatus.configured,
               mock: whatsappStatus.mock,
               provider: whatsappStatus.provider,
+              manual: whatsappStatus.manual,
+              approvalMode: whatsappStatus.approvalMode,
             }
           : null,
         googleAdsConnection: googleAdsConn
@@ -778,20 +780,25 @@ export default function SocialPage() {
 
   const handleWhatsAppUpdated = (w: WhatsAppIntegration) => {
     setIntegrations((prev) => (prev ? { ...prev, whatsapp: w } : prev));
+    const manual = w.manual === true || w.approvalMode === 'manual';
     setWhatsappStatus({
       provider: w.provider,
       configured: w.configured,
       mock: w.mock,
+      approvalMode: w.approvalMode,
+      manual,
       source: w.source,
       ownerWhatsAppNumber: w.ownerWhatsAppNumber,
       webhookUrl: w.webhookUrl,
       updatedAt: w.updatedAt,
       error: w.error,
-      message: w.mock
-        ? 'MOCK WhatsApp mode: messages simulate hote hain, real delivery nahi hoti.'
-        : w.configured
-          ? `Live WhatsApp delivery connected via ${w.provider}. Approval requests ${w.ownerWhatsAppNumber || 'owner number'} par jate hain.`
-          : w.error || 'WhatsApp abhi configured nahi hai.',
+      message: manual
+        ? `Manual WhatsApp approval mode active hai: app koi automatic API message nahi bhejta. Open WhatsApp / copy message karke apne WhatsApp se ${w.ownerWhatsAppNumber || 'owner number'} par bhejein, phir website par Approve/Reject karein.`
+        : w.mock
+          ? 'MOCK WhatsApp mode: messages simulate hote hain, real delivery nahi hoti.'
+          : w.configured
+            ? `Live WhatsApp delivery connected via ${w.provider}. Approval requests ${w.ownerWhatsAppNumber || 'owner number'} par jate hain.`
+            : w.error || 'WhatsApp abhi configured nahi hai.',
     });
   };
 
@@ -806,7 +813,8 @@ export default function SocialPage() {
     );
   }
 
-  const waLive = !!(whatsappStatus?.configured && !whatsappStatus?.mock);
+  const waManual = whatsappStatus?.manual === true || whatsappStatus?.approvalMode === 'manual';
+  const waLive = !waManual && !!(whatsappStatus?.configured && !whatsappStatus?.mock);
   const adsConnected = !!googleAdsConn?.configured;
   const adsOAuthReady = !!(
     googleAdsConn?.oauthClientConfigured ??
@@ -1205,8 +1213,9 @@ export default function SocialPage() {
                       <MessageCircle className="w-5 h-5 text-green-600" /> WhatsApp Approval Delivery
                     </h2>
                     <p className="text-sm text-slate-600 mt-1">
-                      Owner approval requests WhatsApp par isi delivery se jate hain. Approval ke bina koi post publish
-                      ya customer message send nahi hota.
+                      Owner approval requests isi delivery se jate hain — Automatic (Twilio/Meta API) ya Manual (aap
+                      apne WhatsApp Business App se bhejte hain). Approval ke bina koi post publish ya customer message
+                      send nahi hota.
                     </p>
                     {whatsappStatus ? (
                       <p className="text-sm text-slate-700 mt-2">
@@ -1227,7 +1236,11 @@ export default function SocialPage() {
                     )}
                   </div>
                   <div className="flex flex-col items-end gap-2">
-                    {waLive ? (
+                    {waManual ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-800 border border-blue-200">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Manual mode
+                      </span>
+                    ) : waLive ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-green-50 text-green-700 border border-green-200">
                         <CheckCircle2 className="w-3.5 h-3.5" /> Live delivery
                       </span>

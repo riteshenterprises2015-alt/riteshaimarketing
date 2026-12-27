@@ -28,6 +28,7 @@ import {
   readStoredGoogleConfig,
   readStoredLinkedInConfig,
   readStoredWhatsAppConfig,
+  readWhatsAppApprovalMode,
   resolveGeminiConfig,
   resolveWhatsAppConfig,
   saveFalConfig,
@@ -35,6 +36,7 @@ import {
   saveGoogleAdsConfig,
   saveGoogleConfig,
   saveLinkedInConfig,
+  saveWhatsAppApprovalMode,
   saveWhatsAppConfig,
   StoredGoogleAdsConfig,
   StoredWhatsAppConfig,
@@ -360,8 +362,57 @@ router.put(
     const label = provider === 'twilio' ? 'Twilio WhatsApp' : 'Meta WhatsApp Cloud API';
     res.json({
       message: summary.configured
-        ? `${label} credentials saved (encrypted). Live WhatsApp delivery is now active — send a test message to confirm.`
+        ? summary.manual
+          ? `${label} credentials saved (encrypted). Approval mode is currently Manual, so no automatic WhatsApp API request is sent until you switch to Automatic mode.`
+          : `${label} credentials saved (encrypted). Live WhatsApp delivery is now active — send a test message to confirm.`
         : `${label} credentials saved, but they are incomplete. Please review and save again.`,
+      whatsapp: summary,
+    });
+  }
+);
+
+const WhatsAppApprovalModeSchema = z.object({
+  approvalMode: z.enum(['auto', 'manual']),
+});
+
+// Owner-only toggle between Automatic (Twilio/Meta API) and Manual WhatsApp
+// Business App approval delivery. Stored in a separate IntegrationConfig row so
+// saved provider credentials are never overwritten or deleted by switching.
+router.put(
+  '/settings/integrations/whatsapp/approval-mode',
+  authenticate,
+  authorize('owner'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const parsed = WhatsAppApprovalModeSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'approvalMode must be "auto" (automatic WhatsApp API) or "manual" (send from your own WhatsApp).',
+      });
+    }
+    const previous = await readWhatsAppApprovalMode();
+    const approvalMode = parsed.data.approvalMode;
+    await saveWhatsAppApprovalMode(approvalMode, req.user!.id);
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'whatsapp_approval_mode_updated',
+        resourceType: 'integration_config',
+        resourceId: WHATSAPP_INTEGRATION_PROVIDER,
+        details: { from: previous, to: approvalMode },
+      },
+    });
+    const summary = await getWhatsAppIntegrationSummary();
+    res.json({
+      message:
+        approvalMode === 'manual'
+          ? 'Manual WhatsApp mode saved. No automatic WhatsApp API messages will be sent; use Open WhatsApp / copy message on the content or Approvals page, then Approve or Reject on the website.'
+          : summary.configured && !summary.mock
+            ? 'Automatic WhatsApp mode saved. Approval requests will be sent via the saved provider.'
+            : summary.mock
+              ? 'Automatic WhatsApp mode saved, but no live provider is configured yet — messages would be MOCK only. Save Twilio/Meta credentials or switch back to Manual.'
+              : 'Automatic WhatsApp mode saved, but WhatsApp credentials are incomplete. Review the provider settings.',
+      approvalMode: summary.approvalMode,
+      manual: summary.manual,
       whatsapp: summary,
     });
   }

@@ -27,9 +27,20 @@ export interface MetaVerifyResult {
   checks: MetaSetupCheck[];
 }
 
+export type WhatsAppApprovalMode = 'auto' | 'manual';
+/** Phone digits for wa.me links (defaults to the owner's number). */
+export const OWNER_WHATSAPP_DIGITS = OWNER_WHATSAPP.replace(/\D/g, '');
+
+export function manualWhatsAppLink(message?: string): string {
+  const base = `https://wa.me/${OWNER_WHATSAPP_DIGITS}`;
+  return message ? `${base}?text=${encodeURIComponent(message)}` : base;
+}
+
 export interface WhatsAppIntegration {
   provider: 'twilio' | 'meta-whatsapp-business' | 'mock';
   source: 'database' | 'environment' | 'none';
+  approvalMode?: WhatsAppApprovalMode;
+  manual?: boolean;
   mock: boolean;
   configured: boolean;
   twilioAccountSid: string | null;
@@ -50,6 +61,8 @@ export interface WhatsAppStatus {
   provider: string;
   configured: boolean;
   mock: boolean;
+  approvalMode?: WhatsAppApprovalMode;
+  manual?: boolean;
   source?: 'database' | 'environment' | 'none';
   ownerWhatsAppNumber?: string;
   webhookUrl?: string;

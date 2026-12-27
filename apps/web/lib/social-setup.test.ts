@@ -99,6 +99,29 @@ describe('computeSocialSetup auto assistant', () => {
     expect(emptyStep?.actionLabel).toBe('Create Content');
   });
 
+  it('treats manual WhatsApp mode as a ready approval workflow without needing provider credentials', () => {
+    const result = computeSocialSetup({
+      ...liveLikeOwner,
+      integrations: {
+        ...liveLikeOwner.integrations,
+        whatsapp: { configured: false, mock: true, manual: true, approvalMode: 'manual' },
+      },
+      whatsappStatus: {
+        configured: false,
+        mock: true,
+        provider: 'mock',
+        manual: true,
+        approvalMode: 'manual',
+      },
+    });
+    const waStep = result.steps.find((s) => s.id === 'whatsapp_live');
+    expect(waStep?.done).toBe(true);
+    expect(waStep?.title).toContain('Manual');
+    expect(waStep?.description).toContain('Open WhatsApp');
+    expect(result.steps.find((s) => s.id === 'owner_keys')?.done).toBe(true);
+    expect(result.allRequiredDone).toBe(true);
+  });
+
   it('offers optional Google Ads connection as next step after required steps are done', () => {
     const result = computeSocialSetup({
       ...liveLikeOwner,

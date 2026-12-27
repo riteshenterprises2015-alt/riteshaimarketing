@@ -71,6 +71,12 @@ export default function DashboardPage() {
   const [error, setError] = useState('');
   const [clock, setClock] = useState('');
   const [leadCount, setLeadCount] = useState<number | null>(null);
+  const [waStatus, setWaStatus] = useState<{
+    manual: boolean;
+    mock: boolean;
+    configured: boolean;
+    error?: string | null;
+  } | null>(null);
 
   useEffect(() => {
     const u = getUser();
@@ -100,13 +106,32 @@ export default function DashboardPage() {
 
     async function loadDashboard() {
       try {
-        const [statsRes, recentRes, leadsRes] = await Promise.all([
+        const [statsRes, recentRes, leadsRes, waRes] = await Promise.all([
           api.get<Array<{ title: string; value: number }>>('/api/content/dashboard-stats'),
           api.get<Array<any>>('/api/content/recent?limit=5'),
           api.get<any>('/api/leads/stats').catch(() => null),
+          api
+            .get<{
+              manual?: boolean;
+              approvalMode?: string;
+              mock?: boolean;
+              configured?: boolean;
+              error?: string | null;
+            }>('/api/whatsapp/status')
+            .catch(() => null),
         ]);
 
         if (!mounted) return;
+        setWaStatus(
+          waRes
+            ? {
+                manual: waRes.manual === true || waRes.approvalMode === 'manual',
+                mock: waRes.mock === true,
+                configured: waRes.configured === true,
+                error: waRes.error || null,
+              }
+            : null
+        );
         const statMap: Record<string, number> = {};
         (statsRes || []).forEach((s) => { statMap[s.title] = s.value; });
         setStats([
@@ -183,6 +208,61 @@ export default function DashboardPage() {
         {error && (
           <div className="mb-6 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-center gap-2">
             <AlertCircle className="w-4 h-4" /> {error}
+          </div>
+        )}
+
+        {/* WhatsApp approval delivery fallback banner (manual mode / auto not live) */}
+        {waStatus && waStatus.manual && (
+          <div
+            id="dashboard-wa-manual-banner"
+            className="mb-6 p-4 rounded-lg border border-blue-200 bg-blue-50 text-blue-900 text-sm flex items-start gap-3 flex-wrap"
+          >
+            <MessageCircle className="w-5 h-5 mt-0.5 shrink-0 text-blue-700" />
+            <div className="flex-1 min-w-[240px]">
+              <p className="font-semibold">Manual WhatsApp approval mode active hai</p>
+              <p className="text-xs text-blue-800 mt-0.5">
+                App koi automatic WhatsApp message nahi bhejta. Content item kholkar{' '}
+                <strong>Open WhatsApp / Copy message</strong> se approval request apne WhatsApp se bhejein, phir Approvals
+                page par Approve / Reject karein. Approved scheduled posts due time par auto-publish hote hain.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link
+                href="/approvals"
+                className="px-3 py-1.5 rounded-md bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium"
+              >
+                Open Approvals
+              </Link>
+              <Link
+                href="/social#whatsapp"
+                className="px-3 py-1.5 rounded-md border border-blue-300 bg-white hover:bg-blue-50 text-blue-800 text-xs font-medium"
+              >
+                WhatsApp setup
+              </Link>
+            </div>
+          </div>
+        )}
+        {waStatus && !waStatus.manual && (waStatus.mock || !waStatus.configured) && (
+          <div
+            id="dashboard-wa-blocked-banner"
+            className="mb-6 p-4 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-sm flex items-start gap-3 flex-wrap"
+          >
+            <AlertCircle className="w-5 h-5 mt-0.5 shrink-0" />
+            <div className="flex-1 min-w-[240px]">
+              <p className="font-semibold">Automatic WhatsApp delivery live nahi hai</p>
+              <p className="text-xs text-amber-800 mt-0.5">
+                {waStatus.error ||
+                  'Twilio/Meta credentials complete nahi hain, isliye approval requests real phone par nahi jayengi. Owner Social → Setup & Keys me credentials save karein, ya Manual WhatsApp mode choose karein — manual mode me aap khud apne WhatsApp se message bhejte hain.'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link
+                href="/social#whatsapp"
+                className="px-3 py-1.5 rounded-md bg-amber-700 hover:bg-amber-800 text-white text-xs font-medium"
+              >
+                Open WhatsApp setup
+              </Link>
+            </div>
           </div>
         )}
 

@@ -52,16 +52,23 @@ router.post(
         resent,
         mock: result.mock,
         provider: result.provider,
+        approvalMode: result.manual ? 'manual' : 'auto',
+        manual: result.manual,
+        approvalCode: result.approvalCode,
+        manualMessage: result.manualMessage,
+        whatsappUrl: result.whatsappUrl,
         contentVersionId: result.contentVersionId,
         error: result.sendResult.error,
         message: sent
-          ? result.mock
-            ? resent
-              ? 'Approval request re-sent in MOCK WhatsApp mode (simulated, not delivered to a real phone). The approval code is unchanged.'
-              : 'Approval request created in MOCK WhatsApp mode. The message was simulated (not delivered to a real phone); review it in the Approvals page.'
-            : resent
-              ? 'WhatsApp approval request re-sent with the same approval code. Nothing will be posted until the owner replies APPROVE.'
-              : 'Approval request sent to WhatsApp. Nothing will be posted until the owner replies APPROVE.'
+          ? result.manual
+            ? 'Manual WhatsApp approval request ready. No automatic WhatsApp message was sent by the app — copy the code/message and send it from your own WhatsApp, then Approve or Reject it on the website.'
+            : result.mock
+              ? resent
+                ? 'Approval request re-sent in MOCK WhatsApp mode (simulated, not delivered to a real phone). The approval code is unchanged.'
+                : 'Approval request created in MOCK WhatsApp mode. The message was simulated (not delivered to a real phone); review it in the Approvals page.'
+              : resent
+                ? 'WhatsApp approval request re-sent with the same approval code. Nothing will be posted until the owner replies APPROVE.'
+                : 'Approval request sent to WhatsApp. Nothing will be posted until the owner replies APPROVE.'
           : `Failed to send WhatsApp approval request: ${result.sendResult.error || 'unknown error'}`,
       });
     } catch (err: any) {
@@ -137,16 +144,20 @@ router.get(
       configured: summary.configured,
       mock: summary.mock,
       source: summary.source,
+      approvalMode: summary.approvalMode,
+      manual: summary.manual,
       ownerWhatsAppNumber: summary.ownerWhatsAppNumber,
       webhookUrl: summary.webhookUrl,
       updatedAt: summary.updatedAt,
       error: summary.error,
-      message: summary.mock
-        ? 'MOCK WhatsApp mode: messages are simulated and NOT delivered. Save live Twilio or Meta credentials in Social → Setup & Keys → WhatsApp Approval Delivery to go live.'
-        : summary.configured
-          ? `Live WhatsApp delivery connected via ${providerLabel}. Approval requests are sent to ${summary.ownerWhatsAppNumber || 'the owner number'}.`
-          : summary.error ||
-            'WhatsApp is not configured. Owner can save Twilio or Meta WhatsApp credentials in Social → Setup & Keys → WhatsApp Approval Delivery.',
+      message: summary.manual
+        ? `Manual WhatsApp approval mode: no automatic WhatsApp API message is sent. Open WhatsApp / copy the approval message from the website, send it yourself to ${summary.ownerWhatsAppNumber || 'the owner number'}, then Approve or Reject on the website. Approved scheduled content still auto-publishes at its due time.`
+        : summary.mock
+          ? 'MOCK WhatsApp mode: messages are simulated and NOT delivered. Save live Twilio or Meta credentials in Social → Setup & Keys → WhatsApp Approval Delivery to go live, or switch to Manual WhatsApp mode.'
+          : summary.configured
+            ? `Live WhatsApp delivery connected via ${providerLabel}. Approval requests are sent to ${summary.ownerWhatsAppNumber || 'the owner number'}.`
+            : summary.error ||
+              'WhatsApp is not configured. Owner can save Twilio or Meta WhatsApp credentials in Social → Setup & Keys → WhatsApp Approval Delivery, or switch to Manual WhatsApp mode.',
     });
   }
 );

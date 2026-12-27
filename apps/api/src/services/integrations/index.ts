@@ -26,6 +26,8 @@ import {
 } from '../gemini';
 
 export const WHATSAPP_INTEGRATION_PROVIDER = 'whatsapp';
+/** Separate row so switching approval mode never overwrites saved Twilio/Meta credentials. */
+export const WHATSAPP_APPROVAL_MODE_PROVIDER = 'whatsapp_approval_mode';
 export const FAL_INTEGRATION_PROVIDER = 'fal';
 export const GEMINI_INTEGRATION_PROVIDER = 'gemini';
 export const GOOGLE_INTEGRATION_PROVIDER = 'google';
@@ -33,6 +35,13 @@ export const GOOGLE_ADS_INTEGRATION_PROVIDER = 'google_ads';
 export const LINKEDIN_INTEGRATION_PROVIDER = 'linkedin';
 
 export type WhatsAppProviderId = 'twilio' | 'meta-whatsapp-business';
+/** auto = Twilio/Meta API sends approval requests; manual = owner sends from WhatsApp Business App and decides on the website. */
+export type WhatsAppApprovalMode = 'auto' | 'manual';
+
+export interface StoredWhatsAppApprovalMode {
+  approvalMode: WhatsAppApprovalMode;
+  savedAt?: string;
+}
 
 export interface StoredWhatsAppConfig {
   provider: WhatsAppProviderId;
@@ -57,6 +66,7 @@ export interface StoredFalConfig {
 export interface ResolvedWhatsAppConfig {
   source: 'database' | 'environment' | 'none';
   provider: WhatsAppProviderId | 'mock';
+  approvalMode: WhatsAppApprovalMode;
   mock: boolean;
   /** True only when live (non-mock) provider credentials are complete. */
   configured: boolean;
@@ -76,6 +86,8 @@ export interface ResolvedWhatsAppConfig {
 export interface WhatsAppIntegrationSummary {
   provider: WhatsAppProviderId | 'mock';
   source: 'database' | 'environment' | 'none';
+  approvalMode: WhatsAppApprovalMode;
+  manual: boolean;
   mock: boolean;
   configured: boolean;
   twilioAccountSid: string | null;
@@ -171,6 +183,33 @@ export async function readStoredWhatsAppConfig(): Promise<StoredWhatsAppConfig |
   return stored.data;
 }
 
+/** Saved approval mode; defaults to automatic when the owner has not chosen manual. */
+export async function readWhatsAppApprovalMode(): Promise<WhatsAppApprovalMode> {
+  const stored = await readStoredConfig<StoredWhatsAppApprovalMode>(WHATSAPP_APPROVAL_MODE_PROVIDER);
+  return stored.data?.approvalMode === 'manual' ? 'manual' : 'auto';
+}
+
+export async function saveWhatsAppApprovalMode(
+  approvalMode: WhatsAppApprovalMode,
+  userId: string
+) {
+  const payload: StoredWhatsAppApprovalMode = { approvalMode, savedAt: new Date().toISOString() };
+  return db.integrationConfig.upsert({
+    where: { provider: WHATSAPP_APPROVAL_MODE_PROVIDER },
+    update: {
+      appId: approvalMode,
+      appSecretEncrypted: encrypt(JSON.stringify(payload)),
+      updatedBy: userId,
+    },
+    create: {
+      provider: WHATSAPP_APPROVAL_MODE_PROVIDER,
+      appId: approvalMode,
+      appSecretEncrypted: encrypt(JSON.stringify(payload)),
+      updatedBy: userId,
+    },
+  });
+}
+
 export function whatsAppWebhookUrl(): string {
   return `${String(env.API_URL || '').replace(/\/$/, '')}/api/whatsapp/webhook`;
 }
@@ -181,7 +220,10 @@ export function whatsAppWebhookUrl(): string {
  */
 export async function resolveWhatsAppConfig(): Promise<ResolvedWhatsAppConfig> {
   const owner = ownerNumber();
-  const stored = await readStoredConfig<StoredWhatsAppConfig>(WHATSAPP_INTEGRATION_PROVIDER);
+  const [stored, approvalMode] = await Promise.all([
+    readStoredConfig<StoredWhatsAppConfig>(WHATSAPP_INTEGRATION_PROVIDER),
+    readWhatsAppApprovalMode(),
+  ]);
 
   if (stored.data) {
     const c = stored.data;
@@ -190,6 +232,7 @@ export async function resolveWhatsAppConfig(): Promise<ResolvedWhatsAppConfig> {
       return {
         source: 'database',
         provider: 'twilio',
+        approvalMode,
         mock: false,
         configured: !!(c.twilioAccountSid && c.twilioAuthToken && c.twilioFrom),
         twilioAccountSid: c.twilioAccountSid,
@@ -205,6 +248,7 @@ export async function resolveWhatsAppConfig(): Promise<ResolvedWhatsAppConfig> {
       return {
         source: 'database',
         provider: 'meta-whatsapp-business',
+        approvalMode,
         mock: false,
         configured: !!(c.metaAccessToken && c.metaPhoneNumberId),
         metaPhoneNumberId: c.metaPhoneNumberId,
@@ -219,6 +263,7 @@ export async function resolveWhatsAppConfig(): Promise<ResolvedWhatsAppConfig> {
     return {
       source: 'database',
       provider: 'twilio',
+      approvalMode,
       mock: false,
       configured: false,
       ownerWhatsAppNumber: storedOwner,
@@ -231,6 +276,7 @@ export async function resolveWhatsAppConfig(): Promise<ResolvedWhatsAppConfig> {
     return {
       source: 'database',
       provider: 'twilio',
+      approvalMode,
       mock: false,
       configured: false,
       ownerWhatsAppNumber: owner,
@@ -243,6 +289,7 @@ export async function resolveWhatsAppConfig(): Promise<ResolvedWhatsAppConfig> {
     return {
       source: 'environment',
       provider: 'mock',
+      approvalMode,
       mock: true,
       configured: false,
       twilioFrom: env.TWILIO_FROM,
@@ -257,6 +304,7 @@ export async function resolveWhatsAppConfig(): Promise<ResolvedWhatsAppConfig> {
     return {
       source: 'environment',
       provider: 'meta-whatsapp-business',
+      approvalMode,
       mock: false,
       configured: !!(env.META_WHATSAPP_TOKEN && env.META_WHATSAPP_PHONE_NUMBER_ID),
       metaPhoneNumberId: env.META_WHATSAPP_PHONE_NUMBER_ID,
@@ -270,6 +318,7 @@ export async function resolveWhatsAppConfig(): Promise<ResolvedWhatsAppConfig> {
   return {
     source: 'environment',
     provider: 'twilio',
+    approvalMode,
     mock: false,
     configured: !!(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_FROM),
     twilioAccountSid: env.TWILIO_ACCOUNT_SID,
@@ -287,6 +336,8 @@ export async function getWhatsAppIntegrationSummary(): Promise<WhatsAppIntegrati
   return {
     provider: cfg.provider,
     source: cfg.source,
+    approvalMode: cfg.approvalMode,
+    manual: cfg.approvalMode === 'manual',
     mock: cfg.mock,
     configured: cfg.configured && !cfg.mock,
     twilioAccountSid: cfg.twilioAccountSid || null,
