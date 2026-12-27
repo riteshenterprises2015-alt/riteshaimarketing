@@ -40,6 +40,7 @@ import {
   saveWhatsAppConfig,
   StoredGoogleAdsConfig,
   StoredWhatsAppConfig,
+  WHATSAPP_APPROVAL_MODE_PROVIDER,
   WHATSAPP_INTEGRATION_PROVIDER,
   WhatsAppProviderId,
 } from '../../services/integrations';
@@ -391,14 +392,14 @@ router.put(
     }
     const previous = await readWhatsAppApprovalMode();
     const approvalMode = parsed.data.approvalMode;
-    await saveWhatsAppApprovalMode(approvalMode, req.user!.id);
+    const saved = await saveWhatsAppApprovalMode(approvalMode, req.user!.id);
     await db.auditLog.create({
       data: {
         userId: req.user!.id,
         action: 'whatsapp_approval_mode_updated',
         resourceType: 'integration_config',
-        resourceId: WHATSAPP_INTEGRATION_PROVIDER,
-        details: { from: previous, to: approvalMode },
+        resourceId: saved.id,
+        details: { provider: WHATSAPP_APPROVAL_MODE_PROVIDER, from: previous, to: approvalMode },
       },
     });
     const summary = await getWhatsAppIntegrationSummary();

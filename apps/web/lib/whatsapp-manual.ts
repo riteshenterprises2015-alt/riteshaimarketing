@@ -1,4 +1,4 @@
-import { OWNER_WHATSAPP } from '@/components/setup/types';
+import { OWNER_WHATSAPP } from '../components/setup/types';
 
 /** Same 8-character approval code shown in the WhatsApp message. */
 export function approvalCodeFor(approvalId: string): string {
