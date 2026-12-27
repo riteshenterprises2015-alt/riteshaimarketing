@@ -11,8 +11,18 @@ const router = Router();
 
 // Helper: map snake_case body to camelCase input
 function mapToInput(body: any): AIGenerateInput {
+  const documents = Array.isArray(body.documents)
+    ? body.documents.map((doc: any) => ({
+        name: doc.name,
+        mimeType: doc.mime_type,
+        ...(doc.text ? { text: doc.text } : {}),
+        ...(doc.data_base64 ? { dataBase64: doc.data_base64 } : {}),
+      }))
+    : undefined;
   return {
-    contentType: body.content_type,
+    contentType: body.content_type || (body.prompt ? undefined : 'all'),
+    prompt: body.prompt,
+    documents,
     topic: body.topic,
     customerProblem: body.customer_problem,
     productFeature: body.product_feature,
@@ -50,11 +60,12 @@ router.post(
           resourceType: 'ai_generation',
           resourceId: randomUUID(),
           details: {
-            contentType: input.contentType,
+            contentType: input.contentType || 'prompt',
             mock: output.mock,
             provider: output.provider,
             model: output.model,
-            topic: input.topic,
+            topic: input.topic || (input.prompt ? input.prompt.slice(0, 160) : undefined),
+            documents: input.documents?.length || 0,
           },
         },
       });
@@ -62,7 +73,7 @@ router.post(
       res.json({
         ...output,
         message: output.mock
-          ? 'Generated with MOCK AI. Paste a Google Gemini API key in AI Generator (or set NEMOTRON_API_KEY and MOCK_AI=false) for real generation.'
+          ? 'Generated with MOCK AI (simulated, not real AI). Paste a Google Gemini API key in Social → Setup & Keys → Google Gemini API Connection (or set NEMOTRON_API_KEY and MOCK_AI=false) for real generation.'
           : output.provider === 'gemini'
             ? `Generated with Google Gemini (${output.model}).`
             : `Generated with Nemotron (${output.model}).`,

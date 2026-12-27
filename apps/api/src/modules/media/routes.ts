@@ -37,9 +37,16 @@ const upload = multer({
   limits: { fileSize: Math.max(1, env.UPLOAD_MAX_MB) * 1024 * 1024, files: 1 },
 });
 
+const optionalFormUuid = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().uuid().optional()
+);
+
 const UploadFieldsSchema = z.object({
-  content_item_id: z.string().uuid(),
-  content_version_id: z.string().uuid().optional(),
+  // Optional: without a content item the file is stored in the Media Library
+  // and can be attached to any content item later via POST /api/media/:id/attach.
+  content_item_id: optionalFormUuid,
+  content_version_id: optionalFormUuid,
 });
 
 /**
@@ -147,7 +154,7 @@ router.post(
     const fields = UploadFieldsSchema.safeParse(req.body || {});
     if (!fields.success) {
       return res.status(400).json({
-        error: 'content_item_id (uuid) is required',
+        error: 'content_item_id must be a valid UUID when provided',
         details: fields.error.flatten().fieldErrors,
       });
     }
@@ -164,24 +171,35 @@ router.post(
       });
     }
 
-    const item = await db.contentItem.findUnique({ where: { id: fields.data.content_item_id } });
-    if (!item) return res.status(404).json({ error: 'Content item not found' });
+    const requestedItemId = fields.data.content_item_id;
+    const requestedVersionId = fields.data.content_version_id;
+    if (requestedVersionId && !requestedItemId) {
+      return res.status(400).json({ error: 'content_item_id is required when content_version_id is provided' });
+    }
 
-    let versionId: string | undefined = fields.data.content_version_id;
-    // Uploading new media to already-published content creates a DRAFT revision
-    // so the live post is never changed silently.
-    const revision = await ensureDraftRevisionForEdit(item.id, req.user!.id, 'media uploaded');
-    if (revision.createdRevision) {
-      // The item was live — always attach the new media to the fresh revision.
-      versionId = revision.versionId ?? undefined;
-    } else if (versionId) {
-      const version = await db.contentVersion.findFirst({
-        where: { id: versionId, contentItemId: item.id },
-        select: { id: true },
-      });
-      if (!version) return res.status(400).json({ error: 'Content version does not belong to this content item' });
-    } else {
-      versionId = revision.versionId ?? undefined;
+    const item = requestedItemId
+      ? await db.contentItem.findUnique({ where: { id: requestedItemId } })
+      : null;
+    if (requestedItemId && !item) return res.status(404).json({ error: 'Content item not found' });
+
+    let versionId: string | undefined;
+    if (item) {
+      versionId = requestedVersionId;
+      // Uploading new media to already-published content creates a DRAFT revision
+      // so the live post is never changed silently.
+      const revision = await ensureDraftRevisionForEdit(item.id, req.user!.id, 'media uploaded');
+      if (revision.createdRevision) {
+        // The item was live — always attach the new media to the fresh revision.
+        versionId = revision.versionId ?? undefined;
+      } else if (versionId) {
+        const version = await db.contentVersion.findFirst({
+          where: { id: versionId, contentItemId: item.id },
+          select: { id: true },
+        });
+        if (!version) return res.status(400).json({ error: 'Content version does not belong to this content item' });
+      } else {
+        versionId = revision.versionId ?? undefined;
+      }
     }
 
     const mediaId = randomUUID();
@@ -189,8 +207,8 @@ router.post(
     const media = await db.generatedMedia.create({
       data: {
         id: mediaId,
-        contentItemId: item.id,
-        contentVersionId: versionId,
+        contentItemId: item?.id ?? null,
+        contentVersionId: versionId ?? null,
         mediaType: typeInfo.kind,
         provider: 'upload',
         fileUrl: `${apiBase}/api/media/public/${mediaId}`,
@@ -212,7 +230,7 @@ router.post(
         resourceType: 'generated_media',
         resourceId: media.id,
         details: {
-          contentItemId: item.id,
+          contentItemId: item?.id ?? null,
           mediaType: typeInfo.kind,
           mimeType: file.mimetype,
           size: file.size,
@@ -221,13 +239,17 @@ router.post(
       },
     });
 
-    // New media changes what would be published → any earlier approval is stale.
-    await invalidateContentApproval(item.id, 'media uploaded', req.user!.id);
+    if (item) {
+      // New media changes what would be published → any earlier approval is stale.
+      await invalidateContentApproval(item.id, 'media uploaded', req.user!.id);
+    }
 
     res.status(201).json({
       media,
       url: media.fileUrl,
-      message: `${typeInfo.kind === 'IMAGE' ? 'Image' : 'Video'} uploaded and attached. Send the content for WhatsApp approval again before publishing.`,
+      message: item
+        ? `${typeInfo.kind === 'IMAGE' ? 'Image' : 'Video'} uploaded and attached. Send the content for WhatsApp approval again before publishing.`
+        : `${typeInfo.kind === 'IMAGE' ? 'Image' : 'Video'} uploaded to Media Library. Attach it to a content item whenever you are ready.`,
     });
   }
 );

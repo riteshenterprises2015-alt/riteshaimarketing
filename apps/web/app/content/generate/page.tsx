@@ -1,27 +1,25 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   Sparkles,
-  Play,
-  Image as ImageIcon,
   FileText,
-  Hash,
   Copy,
-  CheckCircle,
   Bot,
   RefreshCw,
   AlertCircle,
   Film,
+  Paperclip,
+  X,
+  Settings as SettingsIcon,
+  Info,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useQueryParams } from '@/lib/useQueryParams';
-import { SEGMENTS } from '@/lib/content-options';
 import MediaStudio from './MediaStudio';
-import GeminiConnectionCard, { GeminiSummary } from './GeminiConnectionCard';
+import type { GeminiSummary } from './GeminiConnectionCard';
 
 interface AiStatus {
   provider: string;
@@ -32,36 +30,89 @@ interface AiStatus {
   gemini?: GeminiSummary;
 }
 
+interface BusinessProfileSummary {
+  businessName: string;
+  businessCategory: string;
+  mobile: string;
+  email: string;
+  topics: string[];
+  faqs: { question: string; answer: string }[];
+  items: { name: string }[];
+}
+
+interface AttachedDoc {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  text?: string;
+  dataBase64?: string;
+  note: string;
+}
+
 const PROVIDER_LABELS: Record<string, string> = {
   gemini: 'Google Gemini',
   nemotron: 'NVIDIA Nemotron',
   mock: 'Mock',
 };
 
-const CONTENT_TYPES = [
-  { value: 'all', label: 'Complete Package', icon: Sparkles },
-  { value: 'hook', label: 'Viral Hooks', icon: Play },
-  { value: 'script', label: 'Video Script', icon: Play },
-  { value: 'image_prompt', label: 'Image Prompt', icon: ImageIcon },
-  { value: 'caption', label: 'Caption', icon: FileText },
-  { value: 'hashtags', label: 'Hashtags', icon: Hash },
-  { value: 'youtube', label: 'YouTube Title + Desc', icon: Play },
-  { value: 'facebook', label: 'Facebook Post', icon: FileText },
-  { value: 'instagram', label: 'Instagram Post', icon: FileText },
-  { value: 'linkedin', label: 'LinkedIn Post', icon: FileText },
-  { value: 'variation', label: 'Content Variations', icon: RefreshCw },
-];
+const MAX_DOCS = 8;
+const MAX_TEXT_CHARS = 100_000;
+const MAX_BINARY_BYTES = 4 * 1024 * 1024;
+const MAX_TOTAL_BASE64 = 6_500_000;
 
-const TONES = ['professional', 'engaging', 'friendly', 'urgent', 'trustworthy'];
-const PLATFORMS = ['instagram', 'facebook', 'linkedin', 'youtube'];
+const TEXT_DOC_EXT_RE = /\.(txt|md|markdown|csv|tsv|json|log)$/i;
+const BINARY_DOC_TYPES: Record<string, string> = {
+  'application/pdf': 'pdf',
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
 
-interface ContentItemOption {
-  id: string;
-  title: string;
+function resolveDocMime(file: File): string {
+  const raw = (file.type || '').toLowerCase();
+  if (raw === 'image/jpg') return 'image/jpeg';
+  if (raw) return raw;
+  if (TEXT_DOC_EXT_RE.test(file.name)) return 'text/plain';
+  const ext = file.name.toLowerCase().split('.').pop() || '';
+  if (ext === 'pdf') return 'application/pdf';
+  if (ext === 'png') return 'image/png';
+  if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+  if (ext === 'webp') return 'image/webp';
+  return 'application/octet-stream';
+}
+
+function readAsText(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Could not read text file'));
+    reader.readAsText(file);
+  });
+}
+
+function readAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('Could not read file'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export default function AIGeneratorPage() {
-  const router = useRouter();
   const query = useQueryParams();
   const queryItemId = query?.get('contentItemId') || query?.get('content_item_id') || '';
 
@@ -87,67 +138,124 @@ export default function AIGeneratorPage() {
     }
   };
 
-  const [contentType, setContentType] = useState('all');
-  const [topic, setTopic] = useState('');
-  const [customerProblem, setCustomerProblem] = useState('');
-  const [productFeature, setProductFeature] = useState('');
-  const [businessSegment, setBusinessSegment] = useState('fmcg');
-  const [marketingOffer, setMarketingOffer] = useState('');
-  const [cta, setCta] = useState('Call now for a free demo');
-  const [brandVoice, setBrandVoice] = useState('professional, trustworthy, helpful');
-  const [platform, setPlatform] = useState('instagram');
-  const [tone, setTone] = useState('engaging');
-  const [language, setLanguage] = useState('English');
-  const [numVariations, setNumVariations] = useState(3);
+  const [prompt, setPrompt] = useState('');
+  const [documents, setDocuments] = useState<AttachedDoc[]>([]);
+  const [readingDocs, setReadingDocs] = useState(false);
+  const [docError, setDocError] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [result, setResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [applying, setApplying] = useState(false);
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
-  const [geminiRefreshTick, setGeminiRefreshTick] = useState(0);
-  const [items, setItems] = useState<ContentItemOption[]>([]);
-  const [targetItemId, setTargetItemId] = useState('');
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [businessProfile, setBusinessProfile] = useState<BusinessProfileSummary | null>(null);
+  const [profileSaved, setProfileSaved] = useState(false);
 
   const refreshAiStatus = useCallback(() => {
-    api.get<AiStatus>('/api/ai/status')
+    api
+      .get<AiStatus>('/api/ai/status')
       .then((status) => setAiStatus(status))
       .catch(() => setAiStatus({ provider: 'unknown', mock: true, configured: false }));
-    setGeminiRefreshTick((n) => n + 1);
   }, []);
 
   useEffect(() => {
     refreshAiStatus();
-    api.get<{ items: ContentItemOption[] }>('/api/content/items?limit=300')
-      .then((data) => setItems((data.items || []).map((i) => ({ id: i.id, title: i.title }))))
-      .catch(() => setItems([]));
+    api
+      .get<{ profile: BusinessProfileSummary; saved: boolean }>('/api/settings/business-profile')
+      .then((data) => {
+        setBusinessProfile(data.profile || null);
+        setProfileSaved(!!data.saved);
+      })
+      .catch(() => {
+        setBusinessProfile(null);
+        setProfileSaved(false);
+      });
   }, [refreshAiStatus]);
 
-  useEffect(() => {
-    if (queryItemId) setTargetItemId(queryItemId);
-  }, [queryItemId]);
+  const handleFilesSelected = async (fileList: FileList | null) => {
+    setDocError('');
+    if (!fileList || fileList.length === 0) return;
+    const incoming = Array.from(fileList);
+    if (documents.length + incoming.length > MAX_DOCS) {
+      setDocError(`Ek baar me maximum ${MAX_DOCS} documents attach kar sakte hain.`);
+      return;
+    }
+    setReadingDocs(true);
+    const next: AttachedDoc[] = [];
+    let base64Total = documents.reduce((sum, d) => sum + (d.dataBase64 ? d.dataBase64.length : 0), 0);
+    try {
+      for (const file of incoming) {
+        const mimeType = resolveDocMime(file);
+        const isText = mimeType.startsWith('text/') || TEXT_DOC_EXT_RE.test(file.name);
+        const id = `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        if (isText) {
+          const raw = await readAsText(file);
+          const text = raw.slice(0, MAX_TEXT_CHARS);
+          next.push({
+            id,
+            name: file.name,
+            mimeType: mimeType.startsWith('text/') ? mimeType : 'text/plain',
+            size: file.size,
+            text,
+            note: text.length < raw.length ? 'text (truncated)' : 'text',
+          });
+        } else if (BINARY_DOC_TYPES[mimeType]) {
+          if (file.size > MAX_BINARY_BYTES) {
+            setDocError(`${file.name} is too large (max 4 MB per PDF/image).`);
+            continue;
+          }
+          const dataBase64 = await readAsBase64(file);
+          if (base64Total + dataBase64.length > MAX_TOTAL_BASE64) {
+            setDocError(`${file.name} was skipped: total attachment size limit reached.`);
+            continue;
+          }
+          base64Total += dataBase64.length;
+          next.push({
+            id,
+            name: file.name,
+            mimeType,
+            size: file.size,
+            dataBase64,
+            note: 'file (read by Gemini)',
+          });
+        } else {
+          setDocError(`${file.name}: unsupported file type. Supported: PDF, image (PNG/JPG/WebP/GIF), TXT, MD, CSV, JSON.`);
+        }
+      }
+      if (next.length) setDocuments((prev) => [...prev, ...next]);
+    } catch (e: any) {
+      setDocError(e?.message || 'Could not read the selected file.');
+    } finally {
+      setReadingDocs(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
 
-  const handleGenerate = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const removeDocument = (id: string) => {
+    setDocuments((prev) => prev.filter((d) => d.id !== id));
+    setDocError('');
+  };
+
+  const runGenerate = async () => {
     setError('');
     setNotice('');
+    const trimmed = prompt.trim();
+    if (!trimmed) {
+      setError('Prompt likhein — kya generate karna hai wo describe karein.');
+      return;
+    }
     setLoading(true);
-    setResult(null);
     try {
       const response = await api.post('/api/ai/generate', {
-        content_type: contentType,
-        topic: topic || undefined,
-        customer_problem: customerProblem || undefined,
-        product_feature: productFeature || undefined,
-        business_segment: businessSegment || undefined,
-        marketing_offer: marketingOffer || undefined,
-        cta: cta || undefined,
-        brand_voice: brandVoice || undefined,
-        platform: platform || undefined,
-        tone: tone || undefined,
-        language: language || undefined,
-        num_variations: contentType === 'variation' ? numVariations : undefined,
+        prompt: trimmed,
+        documents: documents.map((d) => ({
+          name: d.name,
+          mime_type: d.mimeType,
+          ...(d.text ? { text: d.text } : {}),
+          ...(d.dataBase64 ? { data_base64: d.dataBase64 } : {}),
+        })),
       });
       setResult(response);
     } catch (err: any) {
@@ -157,88 +265,14 @@ export default function AIGeneratorPage() {
     }
   };
 
-  const buildApplyPayload = (contentItemId: string) => {
-    const payload: any = { content_item_id: contentItemId };
-    if (!result) return payload;
-    const text = typeof result.result === 'string' ? result.result : JSON.stringify(result.result, null, 2);
-    if (cta) payload.cta = cta;
-
-    switch (contentType) {
-      case 'hook':
-        payload.hook = text;
-        break;
-      case 'script':
-        payload.script = text;
-        break;
-      case 'image_prompt':
-        payload.image_prompt = text;
-        break;
-      case 'caption':
-        payload.caption = text;
-        payload.instagram_caption = text;
-        break;
-      case 'hashtags':
-        payload.hashtags = text.split(/\s+/).map((h: string) => h.trim()).filter((h: string) => h.startsWith('#'));
-        break;
-      case 'youtube': {
-        const titleMatch = text.match(/TITLE:\s*([^\n]+)/i);
-        const descMatch = text.match(/DESCRIPTION:\s*([\s\S]+)/i);
-        payload.youtube_title = titleMatch ? titleMatch[1].trim() : text.split('\n')[0].slice(0, 120);
-        payload.youtube_description = descMatch ? descMatch[1].trim() : text;
-        break;
-      }
-      case 'facebook':
-        payload.facebook_caption = text;
-        payload.caption = text;
-        break;
-      case 'instagram':
-        payload.instagram_caption = text;
-        payload.caption = text;
-        break;
-      case 'linkedin':
-        payload.linkedin_post = text;
-        break;
-      case 'variation':
-        payload.caption = text;
-        break;
-      case 'all':
-      default: {
-        const firstLine = text.split('\n').map((l: string) => l.trim()).find((l: string) => l.length > 0) || '';
-        const tags = Array.from(new Set((text.match(/#[A-Za-z0-9_]+/g) || []))).slice(0, 20);
-        payload.hook = firstLine.replace(/^#+\s*/, '').slice(0, 300) || undefined;
-        payload.caption = text;
-        payload.script = text;
-        payload.facebook_caption = text;
-        payload.instagram_caption = text;
-        payload.linkedin_post = text;
-        if (tags.length) payload.hashtags = tags;
-        break;
-      }
-    }
-    return payload;
-  };
-
-  const handleApplyToContent = async () => {
-    if (!targetItemId) {
-      setError('Select a content item to save this generated content into.');
-      return;
-    }
-    setError('');
-    setNotice('');
-    setApplying(true);
-    try {
-      const res = await api.post<any>('/api/ai/apply-to-content', buildApplyPayload(targetItemId));
-      setNotice(res.message || 'Saved as a new version. Redirecting...');
-      router.push(`/content/items/${targetItemId}`);
-    } catch (err: any) {
-      setError(err.message || 'Failed to apply generated content');
-      setApplying(false);
-    }
+  const handleGenerate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runGenerate();
   };
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
-    setNotice('Copied to clipboard.');
+    setNotice('Copied to clipboard. Content me paste karke save kar sakte hain.');
   };
 
   const bannerTone =
@@ -251,7 +285,7 @@ export default function AIGeneratorPage() {
   const statusBanner = (
     <div className={`p-3 rounded-lg border flex items-start gap-3 ${bannerTone}`}>
       <Bot className="w-5 h-5 mt-0.5 shrink-0" />
-      <div>
+      <div className="min-w-0">
         <p className="text-sm font-medium">
           {aiStatus === null
             ? 'Checking AI provider...'
@@ -261,10 +295,10 @@ export default function AIGeneratorPage() {
                   aiStatus.model ? ` (${aiStatus.model})` : ''
                 }`}
         </p>
-        <p className="text-xs opacity-80">
+        <p className="text-xs opacity-80 break-words">
           {aiStatus?.message ||
             (aiStatus?.mock
-              ? 'Paste a Google Gemini API key below (or set NEMOTRON_API_KEY and MOCK_AI=false on the server) for real generation.'
+              ? 'Google Gemini API key Social → Setup & Keys me save karein (ya server par NEMOTRON_API_KEY + MOCK_AI=false set karein) real generation ke liye.'
               : 'Connected to the configured AI provider.')}
         </p>
       </div>
@@ -324,239 +358,199 @@ export default function AIGeneratorPage() {
               (READY hone par). Purani approval clear ho jayegi — phir WhatsApp approval bhejein.
             </div>
           )}
-          <GeminiConnectionCard onChanged={refreshAiStatus} className="mb-6" />
-          <MediaStudio initialItemId={queryItemId} refreshSignal={geminiRefreshTick} />
+          <MediaStudio initialItemId={queryItemId} refreshSignal={refreshTick} />
         </div>
       </div>
     );
   }
 
-  // ---------- Form view ----------
+  // ---------- Prompt form view ----------
   if (!result) {
     return (
       <div className="min-h-screen bg-slate-50 py-8">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between gap-3 flex-wrap mb-5">
-            <Link href="/content" className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900">
+            <Link
+              href="/content"
+              className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900"
+            >
               <ArrowLeft className="w-4 h-4" /> Content
             </Link>
             {modeTabs}
           </div>
 
-          {statusBanner}
+          <div className="space-y-4">
+            {statusBanner}
 
-          <GeminiConnectionCard onChanged={refreshAiStatus} className="my-5" />
+            {queryItemId && (
+              <div className="p-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-900 text-sm flex items-start gap-2">
+                <Info className="w-4 h-4 mt-0.5 shrink-0" />
+                <span>
+                  AI Generator ab content me direct save nahi karta. Yahan se generate karke copy karein, phir content
+                  item{' '}
+                  <Link href={`/content/items/${queryItemId}`} className="font-medium underline">
+                    {queryItemId.slice(0, 8)}…
+                  </Link>{' '}
+                  me paste karein.
+                </span>
+              </div>
+            )}
 
-          {queryItemId && (
-            <div className="mb-5 p-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-900 text-sm">
-              Generating for content item <span className="font-mono text-xs">{queryItemId}</span>. After generating, click
-              &ldquo;Apply to Content&rdquo; to save it as the next version.
-            </div>
-          )}
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm">
+              <div className="p-6 border-b border-slate-200">
+                <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+                  <Sparkles className="w-5 h-5 text-blue-600" /> AI Content Generator
+                </h1>
+                <p className="text-slate-600 text-sm mt-1">
+                  Simple: prompt likhein, zarurat ho to document attach karein aur Generate dabayein. Business details,
+                  items, topics aur FAQs Settings ke Business Profile se automatically use hote hain.
+                </p>
+              </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm">
-            <div className="p-6 border-b border-slate-200">
-              <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-blue-600" /> AI Content Generator
-              </h1>
-              <p className="text-slate-600 text-sm mt-1">
-                Generate hooks, scripts, captions, hashtags and platform posts for MargERP FMCG &amp; Medical marketing.
-              </p>
-            </div>
+              <div className="p-6">
+                {error && (
+                  <div className="mb-5 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /> <span>{error}</span>
+                  </div>
+                )}
 
-            <div className="p-6">
-              {error && (
-                <div className="mb-5 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /> <span>{error}</span>
-                </div>
-              )}
-              <form onSubmit={handleGenerate} className="space-y-6">
-                <div>
-                  <span className="block text-sm font-medium text-slate-700 mb-2">What to generate</span>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-                    {CONTENT_TYPES.map((t) => (
+                <form onSubmit={handleGenerate} className="space-y-5">
+                  <div>
+                    <label htmlFor="ai-prompt" className="block text-sm font-medium text-slate-700 mb-2">
+                      Aap kya generate karna chahte hain? <span className="text-red-500">*</span>
+                    </label>
+                    <textarea
+                      id="ai-prompt"
+                      required
+                      rows={6}
+                      className="w-full px-3 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition text-sm leading-relaxed"
+                      placeholder="Example: MargERP FMCG distribution ke liye ek Facebook post aur 5 viral hooks likho — expiry tracking aur scheme management highlight karein, Hinglish me, CTA: free demo ke liye call karein."
+                      value={prompt}
+                      onChange={(e) => setPrompt(e.target.value)}
+                    />
+                    <p className="text-xs text-slate-500 mt-1">
+                      Language, platform aur format prompt me hi likh dein — jaise &ldquo;Instagram caption Hindi me
+                      likho&rdquo; ya &ldquo;is PDF ke basis par WhatsApp message banao&rdquo;.
+                    </p>
+                  </div>
+
+                  {/* Document attach */}
+                  <div>
+                    <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                      <span className="text-sm font-medium text-slate-700">Attach documents (optional)</span>
                       <button
-                        key={t.value}
                         type="button"
-                        onClick={() => setContentType(t.value)}
-                        className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm font-medium transition text-left ${
-                          contentType === t.value
-                            ? 'bg-blue-100 border-blue-300 text-blue-800'
-                            : 'bg-white border-slate-200 text-slate-600 hover:border-blue-300'
-                        }`}
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={readingDocs || documents.length >= MAX_DOCS}
+                        className="px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 disabled:opacity-50"
                       >
-                        <t.icon className="w-4 h-4 shrink-0" />
-                        {t.label}
+                        {readingDocs ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Paperclip className="w-3.5 h-3.5" />
+                        )}
+                        {readingDocs ? 'Reading...' : 'Choose files'}
                       </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor="ai-topic" className="block text-sm font-medium text-slate-700 mb-2">
-                    Business Topic <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    id="ai-topic"
-                    type="text"
-                    required
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                    placeholder="e.g. MargERP FMCG distribution software — expiry tracking & scheme management"
-                    value={topic}
-                    onChange={(e) => setTopic(e.target.value)}
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  <div>
-                    <label htmlFor="ai-problem" className="block text-sm font-medium text-slate-700 mb-2">Customer Problem</label>
-                    <textarea
-                      id="ai-problem"
-                      rows={2}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                      placeholder="e.g. Expired stock losses and slow-moving near-expiry batches"
-                      value={customerProblem}
-                      onChange={(e) => setCustomerProblem(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="ai-feature" className="block text-sm font-medium text-slate-700 mb-2">Product Feature</label>
-                    <textarea
-                      id="ai-feature"
-                      rows={2}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                      placeholder="e.g. Batch-wise expiry tracking, FEFO and near-expiry alerts"
-                      value={productFeature}
-                      onChange={(e) => setProductFeature(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                  <div>
-                    <label htmlFor="ai-segment" className="block text-sm font-medium text-slate-700 mb-2">Business Segment</label>
-                    <select
-                      id="ai-segment"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                      value={businessSegment}
-                      onChange={(e) => setBusinessSegment(e.target.value)}
-                    >
-                      {SEGMENTS.map((s) => (
-                        <option key={s.value} value={s.value}>{s.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="ai-offer" className="block text-sm font-medium text-slate-700 mb-2">Marketing Offer</label>
-                    <input
-                      id="ai-offer"
-                      type="text"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                      placeholder="e.g. Free demo + onboarding support"
-                      value={marketingOffer}
-                      onChange={(e) => setMarketingOffer(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="ai-cta" className="block text-sm font-medium text-slate-700 mb-2">CTA</label>
-                    <input
-                      id="ai-cta"
-                      type="text"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                      placeholder="Call now for free demo"
-                      value={cta}
-                      onChange={(e) => setCta(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                  <div>
-                    <label htmlFor="ai-voice" className="block text-sm font-medium text-slate-700 mb-2">Brand Voice</label>
-                    <input
-                      id="ai-voice"
-                      type="text"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                      placeholder="professional, trustworthy, helpful"
-                      value={brandVoice}
-                      onChange={(e) => setBrandVoice(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="ai-tone" className="block text-sm font-medium text-slate-700 mb-2">Tone</label>
-                    <select
-                      id="ai-tone"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                      value={tone}
-                      onChange={(e) => setTone(e.target.value)}
-                    >
-                      {TONES.map((t) => (
-                        <option key={t} value={t}>{t}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="ai-language" className="block text-sm font-medium text-slate-700 mb-2">Language</label>
-                    <input
-                      id="ai-language"
-                      type="text"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                      placeholder="English / Hindi / Hinglish"
-                      value={language}
-                      onChange={(e) => setLanguage(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                {contentType === 'variation' && (
-                  <div className="max-w-xs">
-                    <label htmlFor="ai-variations" className="block text-sm font-medium text-slate-700 mb-2">Number of Variations</label>
-                    <input
-                      id="ai-variations"
-                      type="number"
-                      min={1}
-                      max={10}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                      value={numVariations}
-                      onChange={(e) => setNumVariations(Number(e.target.value))}
-                    />
-                  </div>
-                )}
-
-                {['caption', 'all', 'facebook', 'instagram', 'linkedin'].includes(contentType) && (
-                  <div className="max-w-xs">
-                    <label htmlFor="ai-platform" className="block text-sm font-medium text-slate-700 mb-2">Target Platform</label>
-                    <select
-                      id="ai-platform"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                      value={platform}
-                      onChange={(e) => setPlatform(e.target.value)}
-                    >
-                      {PLATFORMS.map((p) => (
-                        <option key={p} value={p}>{p.charAt(0).toUpperCase() + p.slice(1)}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                <div className="pt-2">
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full flex justify-center py-3 px-4 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50 transition items-center gap-2"
-                  >
-                    {loading ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin" /> Generating...
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-4 h-4" /> Generate Content
-                      </>
+                      <input
+                        ref={fileInputRef}
+                        id="ai-documents-input"
+                        type="file"
+                        multiple
+                        accept=".txt,.md,.markdown,.csv,.tsv,.json,.log,.pdf,image/png,image/jpeg,image/webp,image/gif,application/pdf"
+                        className="hidden"
+                        onChange={(e) => void handleFilesSelected(e.target.files)}
+                      />
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      PDF, photo (PNG/JPG/WebP/GIF) ya text file (TXT/MD/CSV/JSON) — max {MAX_DOCS} files, PDF/image max
+                      4 MB each. PDF/photo Gemini ke saath padhi jaati hain; text file seedha prompt me judti hai.
+                    </p>
+                    {docError && (
+                      <p className="mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md p-2">
+                        {docError}
+                      </p>
                     )}
-                  </button>
+                    {documents.length > 0 && (
+                      <ul className="mt-3 space-y-2">
+                        {documents.map((doc) => (
+                          <li
+                            key={doc.id}
+                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-sm"
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <FileText className="w-4 h-4 text-slate-500 shrink-0" />
+                              <span className="truncate font-medium text-slate-800">{doc.name}</span>
+                              <span className="text-xs text-slate-500 shrink-0">
+                                {formatBytes(doc.size)} · {doc.note}
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${doc.name}`}
+                              onClick={() => removeDocument(doc.id)}
+                              className="p-1 rounded hover:bg-slate-200 text-slate-500"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div className="pt-1">
+                    <button
+                      type="submit"
+                      disabled={loading || readingDocs || !prompt.trim()}
+                      className="w-full flex justify-center py-3 px-4 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-md shadow-sm disabled:opacity-50 transition items-center gap-2"
+                    >
+                      {loading ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 animate-spin" /> Generating...
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-4 h-4" /> Generate
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            {/* Business profile used by AI */}
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-5">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                    <SettingsIcon className="w-4 h-4 text-slate-500" /> AI ye business profile use karega
+                  </h2>
+                  {businessProfile ? (
+                    <div className="text-xs text-slate-600 mt-1.5 space-y-0.5">
+                      <p>
+                        <span className="font-medium text-slate-800">{businessProfile.businessName}</span>
+                        {businessProfile.businessCategory ? ` · ${businessProfile.businessCategory}` : ''}
+                        {businessProfile.mobile ? ` · ${businessProfile.mobile}` : ''}
+                        {businessProfile.email ? ` · ${businessProfile.email}` : ''}
+                      </p>
+                      <p>
+                        {businessProfile.items?.length || 0} items · {businessProfile.topics?.length || 0} topics ·{' '}
+                        {businessProfile.faqs?.length || 0} FAQs ·{' '}
+                        {profileSaved ? 'saved profile' : 'built-in default (abhi save nahi hua)'}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500 mt-1">Business profile status load nahi hua.</p>
+                  )}
                 </div>
-              </form>
+                <Link
+                  href="/settings#business-profile"
+                  className="text-xs font-medium text-blue-600 hover:underline shrink-0"
+                >
+                  Edit in Settings
+                </Link>
+              </div>
             </div>
           </div>
         </div>
@@ -566,20 +560,27 @@ export default function AIGeneratorPage() {
 
   // ---------- Result view ----------
   const resultText = typeof result.result === 'string' ? result.result : JSON.stringify(result.result, null, 2);
+  const docCount = documents.length;
 
   return (
     <div className="min-h-screen bg-slate-50 py-8">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between mb-5 gap-3 flex-wrap">
           <button
-            onClick={() => { setResult(null); setNotice(''); setError(''); }}
+            onClick={() => {
+              setResult(null);
+              setNotice('');
+              setError('');
+            }}
             className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900"
           >
-            <ArrowLeft className="w-4 h-4" /> Generate another
+            <ArrowLeft className="w-4 h-4" /> New prompt
           </button>
           <div className="flex items-center gap-3 flex-wrap">
             {modeTabs}
-            <Link href="/content/items" className="text-xs text-slate-500 hover:text-blue-600">Content Items</Link>
+            <Link href="/content/items" className="text-xs text-slate-500 hover:text-blue-600">
+              Content Items
+            </Link>
           </div>
         </div>
 
@@ -592,61 +593,66 @@ export default function AIGeneratorPage() {
           </div>
         )}
 
+        <div className="mb-4 p-3 rounded-lg border border-slate-200 bg-white text-slate-600 text-xs flex items-start gap-2">
+          <Info className="w-4 h-4 mt-0.5 shrink-0 text-slate-500" />
+          <span>
+            Ye output Content me save nahi hua hai. Copy karke apne content item me paste karein. {docCount > 0 && (
+              <>
+                {docCount} document{docCount === 1 ? '' : 's'} attach the — wo request ke saath use hue.
+              </>
+            )}
+          </span>
+        </div>
+
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden mb-6">
           <div className="p-5 border-b border-slate-200 flex items-start justify-between gap-3 flex-wrap">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900 capitalize">Generated: {contentType.replace(/_/g, ' ')}</h2>
-              <p className="text-sm text-slate-500">
-                {result.mock ? 'Simulated output (MOCK AI)' : `Model: ${result.model}`}
+            <div className="min-w-0">
+              <h2 className="text-lg font-bold text-slate-900">Generated Content</h2>
+              <p className="text-sm text-slate-500 break-words">
+                {result.mock
+                  ? 'Simulated output (MOCK AI)'
+                  : `${PROVIDER_LABELS[result.provider] || result.provider}${result.model ? ` · ${result.model}` : ''}`}
               </p>
             </div>
-            <span className={`px-2 py-1 rounded-full text-xs font-medium border ${result.mock ? 'bg-amber-100 text-amber-800 border-amber-200' : 'bg-green-100 text-green-800 border-green-200'}`}>
+            <span
+              className={`px-2 py-1 rounded-full text-xs font-medium border ${
+                result.mock
+                  ? 'bg-amber-100 text-amber-800 border-amber-200'
+                  : 'bg-green-100 text-green-800 border-green-200'
+              }`}
+            >
               {result.mock ? 'MOCK AI' : 'REAL AI'}
             </span>
           </div>
 
           <div className="p-6">
-            <div className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">{resultText}</div>
-            <div className="mt-6 flex items-center gap-3 text-xs text-slate-500">
+            <div className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed break-words">{resultText}</div>
+            <div className="mt-6 flex items-center gap-3 flex-wrap text-xs text-slate-500">
               <span>Generated: {result.generatedAt ? new Date(result.generatedAt).toLocaleString('en-IN') : '—'}</span>
               <button onClick={() => copyToClipboard(resultText)} className="flex items-center gap-1 hover:text-blue-600">
                 <Copy className="w-3 h-3" /> Copy
               </button>
+              <button
+                onClick={() => {
+                  setResult(null);
+                  setNotice('');
+                  setError('');
+                }}
+                className="flex items-center gap-1 hover:text-blue-600"
+              >
+                <Sparkles className="w-3 h-3" /> Edit prompt
+              </button>
+              <button
+                onClick={() => void runGenerate()}
+                disabled={loading}
+                className="flex items-center gap-1 hover:text-blue-600 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} /> Regenerate
+              </button>
+              <Link href="/content/items/create" className="flex items-center gap-1 hover:text-blue-600">
+                <FileText className="w-3 h-3" /> New content item
+              </Link>
             </div>
-          </div>
-        </div>
-
-        {/* Apply to content */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
-          <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2 mb-1">
-            <CheckCircle className="w-4 h-4 text-green-600" /> Save as a version of an existing content item
-          </h3>
-          <p className="text-xs text-slate-500 mb-4">
-            This creates the next version and moves the content item to <strong>Pending Approval</strong>. Nothing is published automatically.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-3">
-            <select
-              aria-label="Target content item"
-              className="flex-1 px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-              value={targetItemId}
-              onChange={(e) => setTargetItemId(e.target.value)}
-            >
-              <option value="">Select content item...</option>
-              {items.map((i) => (
-                <option key={i.id} value={i.id}>{i.title}</option>
-              ))}
-              {targetItemId && !items.some((i) => i.id === targetItemId) && (
-                <option value={targetItemId}>Selected content item ({targetItemId.slice(0, 8)}...)</option>
-              )}
-            </select>
-            <button
-              onClick={handleApplyToContent}
-              disabled={applying || !targetItemId}
-              className="px-5 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md disabled:opacity-50 transition flex items-center justify-center gap-2"
-            >
-              {applying ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
-              {applying ? 'Saving...' : 'Apply to Content'}
-            </button>
           </div>
         </div>
       </div>

@@ -212,7 +212,7 @@ describe('GET /api/media/ai/models (fal + Gemini)', () => {
       textModel: GEMINI_DEFAULT_TEXT_MODEL,
       imageModel: GEMINI_DEFAULT_IMAGE_MODEL,
     });
-    expect(res.body.providers.gemini.message).toMatch(/AI Generator/i);
+    expect(res.body.providers.gemini.message).toMatch(/Social → Setup & Keys/i);
     expect(res.body.providers.fal.message).toMatch(/not configured/i);
     expect(res.body.messages.gemini).toMatch(/Google Gemini API key is not configured/i);
 

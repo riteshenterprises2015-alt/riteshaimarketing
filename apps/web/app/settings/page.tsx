@@ -22,6 +22,7 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import BusinessProfileCard from './BusinessProfileCard';
 
 interface Me {
   id: string;
@@ -484,8 +485,12 @@ export default function SettingsPage() {
               <Shield className="w-6 h-6 text-slate-700" /> Settings &amp; Account
             </h1>
             <p className="text-slate-600 mt-1">
-              Profile, password, AI status aur fal.ai generation setup. Google Gemini API key AI Generator me save
-              hoti hai. Social accounts, Google Ads, WhatsApp aur OAuth keys ab{' '}
+              Your profile, Business Profile (AI knowledge base), password, AI status aur fal.ai generation setup.
+              Google Gemini API key ab{' '}
+              <Link href="/social?tab=setup#gemini-connection-card" className="font-medium text-blue-600 hover:underline">
+                Social → Setup &amp; Keys
+              </Link>{' '}
+              me save hoti hai. Social accounts, Google Ads, WhatsApp aur OAuth keys bhi{' '}
               <Link href="/social" className="font-medium text-blue-600 hover:underline">Social</Link> page par manage
               hote hain.
             </p>
@@ -542,6 +547,9 @@ export default function SettingsPage() {
                 Social accounts you connect and publish from belong only to your user. Leads visibility depends on your role: owners/admins see all leads, marketers see leads assigned to them.
               </p>
             </div>
+
+            {/* Business Profile / AI knowledge base */}
+            <BusinessProfileCard isOwner={isOwner} />
 
             {/* Where connections live now */}
             <div className="bg-white rounded-xl border border-blue-200 shadow-sm p-6">
@@ -623,7 +631,13 @@ export default function SettingsPage() {
                   href="/content/generate"
                   className="px-3 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium inline-flex items-center gap-1.5"
                 >
-                  <Sparkles className="w-3.5 h-3.5" /> Open AI Generator (Gemini connection)
+                  <Sparkles className="w-3.5 h-3.5" /> Open AI Generator
+                </Link>
+                <Link
+                  href="/social?tab=setup#gemini-connection-card"
+                  className="px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
+                >
+                  <Bot className="w-3.5 h-3.5" /> Gemini Connection (Social → Setup &amp; Keys)
                 </Link>
                 <Link
                   href="/content/generate?tab=media"

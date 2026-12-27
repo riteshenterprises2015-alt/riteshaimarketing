@@ -559,7 +559,7 @@ router.put(
     });
     res.json({
       message:
-        'Gemini API key saved (encrypted). AI Generator can now use Google Gemini for text and image generation. Run "Verify connection" to confirm it works.',
+        'Gemini API key saved (encrypted). AI Generator can now use Google Gemini for text and image generation. Run "Verify connection" in Social → Setup & Keys → Google Gemini API Connection to confirm it works.',
       gemini: await getGeminiIntegrationSummary(),
     });
   }

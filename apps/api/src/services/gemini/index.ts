@@ -296,12 +296,12 @@ export function describeGeminiError(status: number, rawText: string): string {
   }
   if (GEMINI_INVALID_KEY_RE.test(lower)) {
     return (
-      'Gemini API key is invalid, expired or not authorized. Paste a fresh key from Google AI Studio in AI Generator → Google Gemini API Connection.' +
+      'Gemini API key is invalid, expired or not authorized. Paste a fresh key from Google AI Studio in Social → Setup & Keys → Google Gemini API Connection.' +
       suffix
     );
   }
   if (status === 401) {
-    return `Gemini API key is invalid or not authorized. Update the key in AI Generator → Google Gemini API Connection.${suffix}`;
+    return `Gemini API key is invalid or not authorized. Update the key in Social → Setup & Keys → Google Gemini API Connection.${suffix}`;
   }
   if (status === 403) {
     return (
@@ -412,14 +412,41 @@ export interface GeminiTextResult {
   usage?: Record<string, any>;
 }
 
+export interface GeminiInlineDocument {
+  name?: string;
+  mimeType: string;
+  /** Base64 (no data: prefix) bytes of the PDF/image to send inline. */
+  dataBase64: string;
+}
+
+const GEMINI_INLINE_DOC_MIME_RE = /^(application\/pdf|image\/(png|jpeg|jpg|webp|gif))$/i;
+
+/** True for file types Gemini generateContent accepts as inlineData parts. */
+export function isGeminiInlineDocumentMime(mimeType: string): boolean {
+  return GEMINI_INLINE_DOC_MIME_RE.test(String(mimeType || '').trim().toLowerCase());
+}
+
 export function buildGeminiTextBody(params: {
   prompt: string;
   systemInstruction?: string;
   temperature?: number;
   maxOutputTokens?: number;
+  documents?: GeminiInlineDocument[];
 }) {
+  const parts: Array<Record<string, any>> = [{ text: params.prompt }];
+  for (const doc of params.documents || []) {
+    const mimeType = String(doc?.mimeType || '').trim().toLowerCase();
+    const data = String(doc?.dataBase64 || '').replace(/\s+/g, '');
+    if (!data || !GEMINI_INLINE_DOC_MIME_RE.test(mimeType)) continue;
+    parts.push({
+      inlineData: {
+        mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
+        data,
+      },
+    });
+  }
   const body: Record<string, any> = {
-    contents: [{ role: 'user', parts: [{ text: params.prompt }] }],
+    contents: [{ role: 'user', parts }],
     generationConfig: {
       temperature: params.temperature ?? 0.7,
       maxOutputTokens: params.maxOutputTokens ?? 4096,
@@ -488,6 +515,8 @@ export interface GeminiTextRequest {
   temperature?: number;
   maxOutputTokens?: number;
   timeoutMs?: number;
+  /** Optional PDF/image attachments sent as inlineData parts. */
+  documents?: GeminiInlineDocument[];
 }
 
 export async function generateGeminiText(params: GeminiTextRequest): Promise<GeminiTextResult & { model: string }> {

@@ -533,12 +533,12 @@ export default function MediaStudio({
                       <>
                         {p.message ||
                           (key === 'gemini'
-                            ? 'Owner upar "Google Gemini API Connection" card me key paste karke save karein.'
+                            ? 'Owner Social → Setup & Keys me "Google Gemini API Connection" card me key paste karke save karein.'
                             : 'Owner Settings → AI Image & Video me fal.ai key save karein.')}{' '}
                         {key === 'gemini' ? (
-                          <a href="#gemini-connection-card" className="underline font-medium">
-                            Open Gemini connection card ↑
-                          </a>
+                          <Link href="/social?tab=setup#gemini-connection-card" className="underline font-medium">
+                            Open Gemini connection in Social → Setup &amp; Keys
+                          </Link>
                         ) : (
                           <Link href="/settings" className="underline font-medium">
                             Open Settings →
@@ -754,9 +754,12 @@ export default function MediaStudio({
               </button>
               {selectedModel && !selectedConfigured && (
                 selectedProvider === 'gemini' ? (
-                  <a href="#gemini-connection-card" className="text-sm font-medium text-blue-600 hover:underline">
-                    Save Gemini key in the connection card ↑
-                  </a>
+                  <Link
+                    href="/social?tab=setup#gemini-connection-card"
+                    className="text-sm font-medium text-blue-600 hover:underline"
+                  >
+                    Save Gemini key in Social → Setup &amp; Keys
+                  </Link>
                 ) : (
                   <Link href="/settings" className="text-sm font-medium text-blue-600 hover:underline">
                     Save fal.ai key in Settings →

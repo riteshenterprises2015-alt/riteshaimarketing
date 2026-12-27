@@ -335,32 +335,56 @@ export const AnalyticsQuerySchema = z.object({
 // AI Content Generation Schemas
 // ============================================================================
 
-export const AIGenerateSchema = z.object({
-  content_type: z.enum([
-    'hook',
-    'script',
-    'image_prompt',
-    'caption',
-    'hashtags',
-    'youtube',
-    'facebook',
-    'instagram',
-    'linkedin',
-    'variation',
-    'all',
-  ]),
-  topic: z.string().optional(),
-  customer_problem: z.string().optional(),
-  product_feature: z.string().optional(),
-  business_segment: z.enum(CONTENT_SEGMENT_VALUES).optional(),
-  marketing_offer: z.string().optional(),
-  cta: z.string().optional(),
-  brand_voice: z.string().optional(),
-  platform: z.string().optional(),
-  tone: z.enum(['professional', 'engaging', 'friendly', 'urgent', 'trustworthy']).optional(),
-  language: z.string().optional(),
-  num_variations: z.number().int().min(1).max(10).optional(),
-});
+/** Optional reference document attached to a simple-mode AI prompt. */
+export const AIDocumentSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    mime_type: z.string().trim().min(1).max(120),
+    /** Plain text extracted from txt/md/csv/json files. */
+    text: z.string().max(200000).optional(),
+    /** Base64 bytes for PDF/image files (no data: prefix). */
+    data_base64: z.string().max(8000000).optional(),
+  })
+  .refine((doc) => !!(doc.text && doc.text.trim()) || !!(doc.data_base64 && doc.data_base64.trim()), {
+    message: 'Each document needs text or data_base64 content.',
+  });
+
+export const AIGenerateSchema = z
+  .object({
+    content_type: z
+      .enum([
+        'hook',
+        'script',
+        'image_prompt',
+        'caption',
+        'hashtags',
+        'youtube',
+        'facebook',
+        'instagram',
+        'linkedin',
+        'variation',
+        'all',
+      ])
+      .optional(),
+    /** Simple mode: free-form prompt from the AI Generator. */
+    prompt: z.string().trim().max(6000, 'Prompt is too long (max 6000 characters).').optional(),
+    /** Simple mode: optional documents attached to the prompt. */
+    documents: z.array(AIDocumentSchema).max(8, 'You can attach up to 8 documents.').optional(),
+    topic: z.string().optional(),
+    customer_problem: z.string().optional(),
+    product_feature: z.string().optional(),
+    business_segment: z.enum(CONTENT_SEGMENT_VALUES).optional(),
+    marketing_offer: z.string().optional(),
+    cta: z.string().optional(),
+    brand_voice: z.string().optional(),
+    platform: z.string().optional(),
+    tone: z.enum(['professional', 'engaging', 'friendly', 'urgent', 'trustworthy']).optional(),
+    language: z.string().optional(),
+    num_variations: z.number().int().min(1).max(10).optional(),
+  })
+  .refine((value) => !!(value.prompt && value.prompt.trim()) || !!(value.topic && value.topic.trim()) || !!value.content_type, {
+    message: 'Write a prompt (or topic) to generate content.',
+  });
 
 export const AIApplyToContentSchema = z.object({
   content_item_id: z.string().uuid(),

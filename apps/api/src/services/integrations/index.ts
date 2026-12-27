@@ -5,7 +5,7 @@
  * env vars so the owner can go live from Settings without a redeploy:
  * - provider "whatsapp": Twilio WhatsApp or Meta WhatsApp Cloud API settings
  * - provider "fal": fal.ai API key for Wan 2.2 / LTX / Nano Banana models
- * - provider "gemini": Google Gemini API key for AI Generator text + image generation
+ * - provider "gemini": Google Gemini API key for AI Generator + image generation (saved in Social → Setup & Keys)
  * - provider "google": Google Cloud OAuth client used by YouTube + Google Ads
  * - provider "google_ads": Google Ads account/customer ids + OAuth refresh token
  * - provider "linkedin": LinkedIn app Client ID/Secret used by the LinkedIn Connect flow

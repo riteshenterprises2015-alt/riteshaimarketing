@@ -51,12 +51,12 @@ interface VerifyResult {
 const GEMINI_KEY_URL = 'https://aistudio.google.com/app/apikey';
 
 /**
- * Google Gemini API connection card for AI Generator.
+ * Google Gemini API connection card (Social → Setup & Keys).
  *
  * The owner can paste / replace / remove the Gemini API key here (stored
  * encrypted on the server and never returned by the API) and verify it live
- * against Google. The same key powers Gemini text generation and Gemini
- * image generation; non-owners see a read-only status line.
+ * against Google. The same key powers AI Generator text and Gemini image
+ * generation; non-owners see a read-only status line.
  */
 export default function GeminiConnectionCard({
   onChanged,
@@ -275,7 +275,7 @@ export default function GeminiConnectionCard({
                 <p>
                   <span className="font-medium">Google Gemini connected</span>{' '}
                   {savedInApp
-                    ? `— key AI Generator me save hai (encrypted${
+                    ? `— key Social → Setup & Keys me save hai (encrypted${
                         gemini.updatedAt ? `, ${new Date(gemini.updatedAt).toLocaleString('en-IN')}` : ''
                       }).`
                     : '— server GEMINI_API_KEY env use ho rahi hai.'}
@@ -290,7 +290,7 @@ export default function GeminiConnectionCard({
                 {gemini.error ||
                   (isOwner
                     ? 'Gemini API key save nahi hai. Neeche key paste karke Save dabayein — usi key se text aur image generation live ho jayegi (jab tak koi aur env text provider set na ho, text MOCK mode me rahega).'
-                    : 'Gemini API key abhi save nahi hai. Owner AI Generator me key paste karke connect kar sakte hain.')}
+                    : 'Gemini API key abhi save nahi hai. Owner Social → Setup & Keys me key paste karke connect kar sakte hain.')}
               </p>
             )}
           </div>
@@ -399,8 +399,8 @@ export default function GeminiConnectionCard({
 
         {!isOwner && (
           <p className="mt-3 text-xs text-slate-500">
-            Gemini connection owner AI Generator se manage karte hain. Aap text aur image generate kar sakte hain jab
-            connection live ho.
+            Gemini connection owner Social → Setup & Keys se manage karte hain. Aap text aur image generate kar sakte
+            hain jab connection live ho.
           </p>
         )}
 

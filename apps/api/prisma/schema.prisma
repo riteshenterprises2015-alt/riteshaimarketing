@@ -121,19 +121,44 @@ model User {
 }
 
 model BusinessProfile {
-  id            String   @id() @default(uuid()) @db.Uuid
-  businessName  String
-  businessType  String
-  location      String
-  website       String?
-  brandVoice    String?
-  ctaText       String?
-  ctaPhone      String?
-  ctaWebsite    String?
-  brandColors   Json?
-  logoUrl       String?
-  about         String?
-  updatedAt     DateTime @updatedAt
+  id               String   @id() @default(uuid()) @db.Uuid
+  businessName     String
+  businessType     String
+  businessCategory String?
+  location         String
+  address          String?
+  mobile           String?
+  email            String?
+  website          String?
+  brandVoice       String?
+  ctaText          String?
+  ctaPhone         String?
+  ctaWebsite       String?
+  brandColors      Json?
+  logoUrl          String?
+  profilePhotoUrl  String?
+  about            String?
+  // AI knowledge base: all optional JSON arrays managed from Settings → Business Profile.
+  businessSegments Json?
+  topics           Json?
+  faqs             Json?
+  items            Json?
+  photos           Json?
+  updatedAt        DateTime @updatedAt
+}
+
+// Owner-uploaded business profile assets (logo, profile photo, item photos,
+// gallery photos). Stored in Postgres like MediaBlob so they work on Vercel
+// without extra object storage; served publicly via /api/settings/business-profile/assets/:id.
+model BusinessAsset {
+  id        String   @id() @default(uuid()) @db.Uuid
+  kind      String
+  fileName  String?
+  mimeType  String
+  size      Int
+  data      Bytes
+  createdBy String?  @db.Uuid
+  createdAt DateTime @default(now())
 }
 
 model ContentTopic {

@@ -355,7 +355,7 @@ router.get('/models', authenticate, async (_req: Request, res: Response) => {
   const geminiMessage = gemini.configured
     ? `Google Gemini image generation is ready (${gemini.imageModel}).`
     : gemini.error ||
-      'Google Gemini API key is not configured. The owner can paste it in AI Generator → Google Gemini API Connection.';
+      'Google Gemini API key is not configured. The owner can paste it in Social → Setup & Keys → Google Gemini API Connection.';
   const anyConfigured = fal.configured || gemini.configured;
 
   res.json({
@@ -483,7 +483,7 @@ router.post(
         return res.status(503).json({
           error:
             gemini.error ||
-            'Google Gemini API key is not configured. The owner can paste the key in AI Generator → Google Gemini API Connection.',
+            'Google Gemini API key is not configured. The owner can paste the key in Social → Setup & Keys → Google Gemini API Connection.',
           code: 'GEMINI_NOT_CONFIGURED',
         });
       }

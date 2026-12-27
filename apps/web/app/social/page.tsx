@@ -34,6 +34,7 @@ import WhatsAppSetupCard from '@/components/setup/WhatsAppSetupCard';
 import GoogleSetupCard from '@/components/setup/GoogleSetupCard';
 import GoogleAdsSetupCard from '@/components/setup/GoogleAdsSetupCard';
 import LinkedInSetupCard from '@/components/setup/LinkedInSetupCard';
+import GeminiConnectionCard from '@/app/content/generate/GeminiConnectionCard';
 import type {
   MetaIntegration,
   WhatsAppIntegration,
@@ -69,6 +70,7 @@ const SETUP_HASHES = [
   'google-ads-card',
   'linkedin-oauth-card',
   'whatsapp-delivery-card',
+  'gemini-connection-card',
 ];
 
 function setupCardForPlatform(platform: SocialPlatform): string {
@@ -293,10 +295,17 @@ export default function SocialPage() {
         }
         if (!mounted) return;
 
-        // Open the most useful tab and scroll target from the URL hash.
+        // Open the most useful tab and scroll target from the URL hash/query.
         let initialTab: TabKey = 'connect';
         let scrollTarget = '';
-        if (hash) {
+        const tabQuery = (params.get('tab') || '').toLowerCase();
+        if (tabQuery === 'setup' && ownerFlag) {
+          initialTab = 'setup';
+          scrollTarget = SETUP_HASHES.includes(hash) ? hash : 'setup-keys';
+        } else if (tabQuery === 'publish') {
+          initialTab = 'publish';
+          if (hash === 'history') scrollTarget = 'history';
+        } else if (hash) {
           if (SETUP_HASHES.includes(hash)) {
             if (ownerFlag) {
               initialTab = 'setup';
@@ -1630,6 +1639,8 @@ export default function SocialPage() {
                 </button>
               </div>
             )}
+
+            <GeminiConnectionCard />
           </section>
         )}
       </div>

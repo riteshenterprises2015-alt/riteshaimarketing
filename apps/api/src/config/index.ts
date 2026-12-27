@@ -77,7 +77,7 @@ const envSchema = z.object({
   MOCK_AI: boolEnv(true),
 
   // Google Gemini API (text generation + native image generation). The owner
-  // can also save the key encrypted from AI Generator (overrides this env).
+  // can also save the key encrypted from Social → Setup & Keys (overrides this env).
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_BASE_URL: z.string().url().optional(),
   GEMINI_TEXT_MODEL: z.string().default('gemini-3.5-flash-lite'),

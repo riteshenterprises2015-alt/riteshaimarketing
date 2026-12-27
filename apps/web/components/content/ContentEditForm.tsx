@@ -11,10 +11,10 @@ import {
   Link2,
   Save,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react';
-import { api, apiUpload } from '@/lib/api';
+import { api } from '@/lib/api';
+import MediaSourcePicker from './MediaSourcePicker';
 import {
   CONTENT_FORMATS,
   PLATFORMS,
@@ -32,8 +32,8 @@ import ContentMedia, { isVideoMedia, resolveMediaSrc } from './ContentMedia';
 type ChangeHandler = (message: string) => Promise<PreviewItem | null | void> | PreviewItem | null | void;
 
 /* -------------------------------------------------------------------------- */
-/* Media manager: upload, attach external image/video URL, remove, preview.   */
-/* Shared by the Edit tab and the Media tab.                                  */
+/* Media manager: Media Library / Computer upload / AI generate / external    */
+/* URL attach, remove, preview. Shared by the Edit tab and the Media tab.     */
 /* -------------------------------------------------------------------------- */
 
 export function ContentMediaManager({
@@ -45,8 +45,6 @@ export function ContentMediaManager({
   onChanged: ChangeHandler;
   onError?: (message: string) => void;
 }) {
-  const [mediaFile, setMediaFile] = useState<File | null>(null);
-  const [mediaInputKey, setMediaInputKey] = useState(0);
   const [externalUrl, setExternalUrl] = useState('');
   const [externalType, setExternalType] = useState<'auto' | 'image' | 'video'>('auto');
   const [busy, setBusy] = useState<string | null>(null);
@@ -55,34 +53,6 @@ export function ContentMediaManager({
   const fail = (message: string) => {
     setLocalError(message);
     onError?.(message);
-  };
-
-  const uploadMediaFile = async () => {
-    if (!mediaFile) {
-      fail('Choose an image or video file first.');
-      return;
-    }
-    if (mediaFile.size > 4 * 1024 * 1024) {
-      fail(
-        'File is too large. Maximum upload size is 4 MB (Vercel limit). For larger videos attach a direct video URL instead.'
-      );
-      return;
-    }
-    setLocalError('');
-    setBusy('upload');
-    try {
-      const fd = new FormData();
-      fd.append('content_item_id', item.id);
-      fd.append('file', mediaFile);
-      const res = await apiUpload<any>('/api/media/upload', fd);
-      setMediaFile(null);
-      setMediaInputKey((k) => k + 1);
-      await onChanged(res.message || 'Media uploaded and attached.');
-    } catch (err: any) {
-      fail(err.message || 'Media upload failed');
-    } finally {
-      setBusy(null);
-    }
   };
 
   const attachMediaUrl = async () => {
@@ -145,84 +115,63 @@ export function ContentMediaManager({
 
   return (
     <div className="space-y-5" data-media-manager>
-      <div className="border border-slate-200 rounded-lg p-4 bg-slate-50/40 space-y-4">
+      <MediaSourcePicker
+        contentItemId={item.id}
+        onPicked={async (message) => {
+          setLocalError('');
+          await onChanged(message);
+        }}
+        onError={(message) => setLocalError(message)}
+      />
+
+      <div className="border border-slate-200 rounded-lg p-4 bg-slate-50/40 space-y-2">
         <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-          <Upload className="w-4 h-4" /> Attach image / video
+          <Link2 className="w-4 h-4" /> Ya external image / video URL attach karein
         </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="upload-media-file" className="block text-xs font-medium text-slate-600 mb-1">
-              Upload from device (image or video, max 4 MB)
-            </label>
-            <input
-              key={mediaInputKey}
-              id="upload-media-file"
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm"
-              onChange={(e) => setMediaFile(e.target.files?.[0] || null)}
-              className="w-full text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
-            />
-            {mediaFile && (
-              <p className="text-xs text-slate-600 mt-1">
-                {mediaFile.name} ({Math.round(mediaFile.size / 1024)} KB · {mediaFile.type || 'unknown type'})
-              </p>
-            )}
-            <button
-              type="button"
-              id="upload-media-btn"
-              onClick={uploadMediaFile}
-              disabled={!mediaFile || busy !== null}
-              className="mt-2 px-3 py-1.5 bg-slate-900 text-white text-xs font-medium rounded-md disabled:opacity-50"
-            >
-              {busy === 'upload' ? 'Uploading...' : 'Upload & attach'}
-            </button>
-          </div>
-          <div>
-            <label htmlFor="attach-media-url" className="block text-xs font-medium text-slate-600 mb-1">
-              Or attach an image / video URL (YouTube / Vimeo links supported)
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <input
-                id="attach-media-url"
-                type="url"
-                value={externalUrl}
-                onChange={(e) => setExternalUrl(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') e.preventDefault();
-                }}
-                placeholder="https://.../image.jpg, https://.../video.mp4 or https://youtube.com/shorts/..."
-                className="flex-1 min-w-[180px] px-3 py-2 border border-slate-300 rounded-md bg-white text-sm"
-              />
-              <select
-                id="attach-media-type"
-                aria-label="Media type"
-                value={externalType}
-                onChange={(e) => setExternalType(e.target.value as 'auto' | 'image' | 'video')}
-                className="px-2 py-2 border border-slate-300 rounded-md bg-white text-xs"
-              >
-                <option value="auto">Auto-detect</option>
-                <option value="image">Image</option>
-                <option value="video">Video</option>
-              </select>
-              <button
-                type="button"
-                id="attach-media-url-btn"
-                onClick={attachMediaUrl}
-                disabled={!externalUrl.trim() || busy !== null}
-                className="px-3 py-2 bg-slate-900 text-white text-xs font-medium rounded-md disabled:opacity-50 whitespace-nowrap inline-flex items-center gap-1"
-              >
-                <Link2 className="w-3.5 h-3.5" /> {busy === 'url' ? 'Saving...' : 'Attach URL'}
-              </button>
-            </div>
-            <p className="text-[11px] text-slate-500 mt-1">
-              Videos without a file extension (CDN links) should be attached as type <strong>Video</strong>. YouTube
-              Shorts / watch / youtu.be and Vimeo links are auto-detected as Video and play inline in the preview.
-              Preview shows the full image/video, never cropped.
-            </p>
-          </div>
+        <label htmlFor="attach-media-url" className="block text-xs font-medium text-slate-600">
+          Image / video URL (YouTube / Vimeo links supported)
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <input
+            id="attach-media-url"
+            type="url"
+            value={externalUrl}
+            onChange={(e) => setExternalUrl(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.preventDefault();
+            }}
+            placeholder="https://.../image.jpg, https://.../video.mp4 or https://youtube.com/shorts/..."
+            className="flex-1 min-w-[180px] px-3 py-2 border border-slate-300 rounded-md bg-white text-sm"
+          />
+          <select
+            id="attach-media-type"
+            aria-label="Media type"
+            value={externalType}
+            onChange={(e) => setExternalType(e.target.value as 'auto' | 'image' | 'video')}
+            className="px-2 py-2 border border-slate-300 rounded-md bg-white text-xs"
+          >
+            <option value="auto">Auto-detect</option>
+            <option value="image">Image</option>
+            <option value="video">Video</option>
+          </select>
+          <button
+            type="button"
+            id="attach-media-url-btn"
+            onClick={attachMediaUrl}
+            disabled={!externalUrl.trim() || busy !== null}
+            className="px-3 py-2 bg-slate-900 text-white text-xs font-medium rounded-md disabled:opacity-50 whitespace-nowrap inline-flex items-center gap-1"
+          >
+            <Link2 className="w-3.5 h-3.5" /> {busy === 'url' ? 'Saving...' : 'Attach URL'}
+          </button>
         </div>
         <p className="text-[11px] text-slate-500">
-          Any media change clears earlier approval. On already-live content it also creates a new DRAFT version — the live post stays unchanged.
+          Videos without a file extension (CDN links) should be attached as type <strong>Video</strong>. YouTube
+          Shorts / watch / youtu.be and Vimeo links are auto-detected as Video and play inline in the preview.
+          Preview shows the full image/video, never cropped.
+        </p>
+        <p className="text-[11px] text-slate-500">
+          Any media change clears earlier approval. On already-live content it also creates a new DRAFT version — the
+          live post stays unchanged.
         </p>
       </div>
 

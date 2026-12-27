@@ -3,10 +3,11 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, AlertCircle, CheckCircle2, Send, Image as ImageIcon, Film } from 'lucide-react';
-import { api, apiUpload } from '@/lib/api';
+import { ArrowLeft, AlertCircle, CheckCircle2, Send, Image as ImageIcon, Film, X } from 'lucide-react';
+import { api, apiUpload, resolveMediaUrl } from '@/lib/api';
 import { useQueryParams } from '@/lib/useQueryParams';
 import { CONTENT_FORMATS, PLATFORMS, SEGMENTS } from '@/lib/content-options';
+import MediaSourcePicker, { PendingMediaPick } from '@/components/content/MediaSourcePicker';
 
 interface TopicOption {
   id: string;
@@ -31,6 +32,18 @@ function parseHashtags(raw: string): string[] {
         .map((t) => (t.startsWith('#') ? t : `#${t}`))
     )
   ).slice(0, 40);
+}
+
+function PendingUploadThumb({ file, label }: { file: File; label: string }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => {
+    const url = URL.createObjectURL(file);
+    setSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  if (!src) return <Film className="w-6 h-6 text-slate-400" />;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt={label} className="w-full h-full object-cover" />;
 }
 
 function validateHttpUrl(value: string, label: string): string | null {
@@ -61,7 +74,7 @@ export default function CreateContentPage() {
   const [targetUrl, setTargetUrl] = useState('');
   const [hashtags, setHashtags] = useState('');
   const [mediaUrl, setMediaUrl] = useState('');
-  const [mediaFile, setMediaFile] = useState<File | null>(null);
+  const [pendingMedia, setPendingMedia] = useState<PendingMediaPick | null>(null);
   const [scheduledFor, setScheduledFor] = useState('');
   const [priority, setPriority] = useState(3);
   const [loading, setLoading] = useState<'draft' | 'approval' | null>(null);
@@ -94,25 +107,6 @@ export default function CreateContentPage() {
     );
   };
 
-  const onFileChange = (file: File | null) => {
-    if (!file) {
-      setMediaFile(null);
-      return;
-    }
-    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
-      setError(`File is too large. Maximum upload size is ${MAX_UPLOAD_MB} MB (Vercel limit). For larger videos paste a direct video URL below.`);
-      setMediaFile(null);
-      return;
-    }
-    if (!/^(image|video)\//.test(file.type)) {
-      setError('Only image (JPG/PNG/WebP/GIF) or video (MP4/MOV/WebM) files can be uploaded.');
-      setMediaFile(null);
-      return;
-    }
-    setError('');
-    setMediaFile(file);
-  };
-
   const handleSubmit = async (action: 'draft' | 'approval') => {
     setError('');
     if (!title.trim()) {
@@ -137,8 +131,8 @@ export default function CreateContentPage() {
       setError(mediaUrlErr);
       return;
     }
-    if (mediaFile && mediaUrl.trim()) {
-      setError('Choose either an upload file OR a media URL, not both.');
+    if (pendingMedia && mediaUrl.trim()) {
+      setError('Media Library / Computer / AI se media choose karein YA media URL paste karein — dono ek saath nahi.');
       return;
     }
     if (scheduledFor) {
@@ -170,18 +164,23 @@ export default function CreateContentPage() {
         const tags = parseHashtags(hashtags);
         if (tags.length > 0) payload.hashtags = tags;
         if (scheduledFor) payload.scheduled_for = new Date(scheduledFor).toISOString();
-        if (mediaUrl.trim() && !mediaFile) payload.media_url = mediaUrl.trim();
+        if (mediaUrl.trim() && !pendingMedia) payload.media_url = mediaUrl.trim();
 
         const res = await api.post<{ item: { id: string } }>('/api/content/items', payload);
         itemId = res.item.id;
         setCreatedItemId(itemId);
       }
 
-      if (mediaFile) {
-        const fd = new FormData();
-        fd.append('content_item_id', itemId);
-        fd.append('file', mediaFile);
-        await apiUpload('/api/media/upload', fd);
+      if (pendingMedia) {
+        if (pendingMedia.kind === 'upload' && pendingMedia.file) {
+          const fd = new FormData();
+          fd.append('content_item_id', itemId);
+          fd.append('file', pendingMedia.file);
+          await apiUpload('/api/media/upload', fd);
+        } else if (pendingMedia.mediaId) {
+          await api.post(`/api/media/${pendingMedia.mediaId}/attach`, { content_item_id: itemId });
+        }
+        setPendingMedia(null);
       }
 
       if (action === 'approval') {
@@ -311,44 +310,78 @@ export default function CreateContentPage() {
               </div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 p-4 bg-slate-50/50">
-              <p className="text-sm font-medium text-slate-700 mb-3">Image / Video (optional)</p>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="content-media-file" className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-1">
-                    <ImageIcon className="w-3.5 h-3.5" /> Upload from device (max {MAX_UPLOAD_MB} MB)
-                  </label>
-                  <input
-                    id="content-media-file"
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm"
-                    className="w-full text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
-                    onChange={(e) => onFileChange(e.target.files?.[0] || null)}
-                  />
-                  {mediaFile && (
-                    <p className="text-xs text-green-700 mt-1 flex items-center gap-1">
-                      <Film className="w-3.5 h-3.5" /> {mediaFile.name} ({Math.round(mediaFile.size / 1024)} KB)
+            <div className="rounded-lg border border-slate-200 p-4 bg-slate-50/50 space-y-4">
+              <div>
+                <p className="text-sm font-medium text-slate-700">Image / Video (optional)</p>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Media Library se choose karein, computer se upload karein, ya AI se generate karein. Choose ki hui
+                  media draft save karte hi content item se attach ho jayegi (aur Media Library me bhi rahegi).
+                </p>
+              </div>
+              <MediaSourcePicker
+                onPicked={(message, pick) => {
+                  if (pick) setPendingMedia(pick);
+                  setError('');
+                }}
+                activePick={pendingMedia}
+              />
+              {pendingMedia && (
+                <div className="flex items-center gap-3 rounded-lg border border-blue-200 bg-blue-50/60 p-3">
+                  <div className="w-16 h-16 rounded-md border border-blue-200 bg-white flex items-center justify-center overflow-hidden shrink-0">
+                    {pendingMedia.fileUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={resolveMediaUrl(pendingMedia.fileUrl)}
+                        alt={pendingMedia.label}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : pendingMedia.kind === 'upload' &&
+                      pendingMedia.file &&
+                      /^image\//.test(pendingMedia.file.type) ? (
+                      <PendingUploadThumb file={pendingMedia.file} label={pendingMedia.label} />
+                    ) : (
+                      <Film className="w-6 h-6 text-slate-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-blue-900 truncate">{pendingMedia.label}</p>
+                    <p className="text-[11px] text-blue-800">
+                      Selected (
+                      {pendingMedia.kind === 'library'
+                        ? 'Media Library'
+                        : pendingMedia.kind === 'ai'
+                          ? 'AI generated'
+                          : 'Computer upload'}
+                      ) — draft save karte hi attach hogi.
                     </p>
-                  )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPendingMedia(null)}
+                    className="px-2 py-1 rounded-md border border-blue-200 bg-white text-blue-800 hover:bg-blue-50 text-xs font-medium inline-flex items-center gap-1 shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" /> Remove
+                  </button>
                 </div>
-                <div>
-                  <label htmlFor="content-media-url" className="block text-xs font-medium text-slate-600 mb-1">
-                    Or paste an image / video URL (YouTube / Vimeo links supported)
-                  </label>
-                  <input
-                    id="content-media-url"
-                    type="url"
-                    disabled={!!mediaFile}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 text-sm disabled:bg-slate-100"
-                    placeholder="https://.../video.mp4 or https://youtube.com/shorts/..."
-                    value={mediaUrl}
-                    onChange={(e) => setMediaUrl(e.target.value)}
-                  />
-                  <p className="text-xs text-slate-500 mt-1">
-                    Use a direct URL for large videos (above {MAX_UPLOAD_MB} MB). YouTube Shorts / watch / youtu.be and
-                    Vimeo links also work and play inline in the preview.
-                  </p>
-                </div>
+              )}
+              <div>
+                <label htmlFor="content-media-url" className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-1">
+                  <ImageIcon className="w-3.5 h-3.5" /> Ya external image / video URL paste karein (YouTube / Vimeo links supported)
+                </label>
+                <input
+                  id="content-media-url"
+                  type="url"
+                  disabled={!!pendingMedia}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 text-sm disabled:bg-slate-100"
+                  placeholder="https://.../video.mp4 or https://youtube.com/shorts/..."
+                  value={mediaUrl}
+                  onChange={(e) => setMediaUrl(e.target.value)}
+                />
+                <p className="text-xs text-slate-500 mt-1">
+                  {pendingMedia
+                    ? 'External URL use karne ke liye pehle upar selected media Remove karein.'
+                    : `Direct URL large videos (above ${MAX_UPLOAD_MB} MB) ke liye use karein. YouTube Shorts / watch / youtu.be aur Vimeo links bhi chalte hain.`}
+                </p>
               </div>
             </div>
 
