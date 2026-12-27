@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, apiUpload, resolveMediaUrl } from '@/lib/api';
+import { isVideoMedia } from './ContentMedia';
 
 export interface PendingMediaPick {
   kind: 'library' | 'ai' | 'upload';
@@ -91,7 +92,15 @@ function thumbSrc(m: LibraryMedia): string {
 }
 
 function isVideo(m: LibraryMedia): boolean {
-  return String(m.mediaType || '').toUpperCase() === 'VIDEO' || /^video\//i.test(m.mimeType || '');
+  // Reuse the shared detector so YouTube/Vimeo links are treated as video even
+  // when an older row was stored with mediaType=IMAGE (avoids broken <img>).
+  return isVideoMedia({
+    id: m.id,
+    mediaType: m.mediaType,
+    mimeType: m.mimeType,
+    fileUrl: m.fileUrl,
+    provider: m.provider,
+  });
 }
 
 function timeAgo(value?: string | null): string {
