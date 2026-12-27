@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
   Plus,
@@ -22,6 +22,9 @@ import { useQueryParams } from '@/lib/useQueryParams';
 import { CONTENT_FORMATS, STATUS_FILTERS, formatLabel, segmentLabel, statusInfo } from '@/lib/content-options';
 import { formatDateTime, type PreviewMedia } from '@/lib/content-preview';
 import ContentMedia from '@/components/content/ContentMedia';
+import Pagination from '@/components/ui/Pagination';
+
+const PAGE_SIZE = 20;
 
 interface ContentItem {
   id: string;
@@ -64,12 +67,20 @@ export default function ContentItemsPage() {
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [format, setFormat] = useState('');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
-    if (query) setStatus(initialStatus);
-  }, [query, initialStatus]);
+    if (query) {
+      setStatus(initialStatus);
+      setPage(1);
+    }
+  }, [query, initialStatus, topicId, segment]);
 
   const load = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     setError('');
     try {
@@ -78,16 +89,33 @@ export default function ContentItemsPage() {
       if (topicId) qs.set('topicId', topicId);
       if (segment) qs.set('segment', segment);
       if (format) qs.set('format', format);
-      const url = `/api/content/items${qs.toString() ? `?${qs.toString()}` : ''}`;
-      const data = await api.get<{ items: ContentItem[] }>(url);
-      setItems(data.items || []);
+      qs.set('page', String(page));
+      qs.set('limit', String(PAGE_SIZE));
+      const data = await api.get<{
+        items: ContentItem[];
+        total?: number;
+        totalPages?: number;
+      }>(`/api/content/items?${qs.toString()}`);
+      if (requestId !== requestIdRef.current) return;
+      const nextItems = data.items || [];
+      setItems(nextItems);
+      setTotal(typeof data.total === 'number' ? data.total : nextItems.length);
+      setTotalPages(typeof data.totalPages === 'number' ? data.totalPages : 0);
+      // If the current page disappeared (e.g. items were deleted), jump to the
+      // last valid page instead of showing a misleading empty table.
+      if (typeof data.totalPages === 'number' && data.totalPages > 0 && page > data.totalPages) {
+        setPage(data.totalPages);
+      }
     } catch (err: any) {
+      if (requestId !== requestIdRef.current) return;
       setError(err.message || 'Failed to load content items');
       setItems([]);
+      setTotal(0);
+      setTotalPages(0);
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [status, topicId, segment, format]);
+  }, [status, topicId, segment, format, page]);
 
   useEffect(() => {
     load();
@@ -119,9 +147,10 @@ export default function ContentItemsPage() {
             </Link>
             <button
               onClick={load}
-              className="px-3 py-2 text-sm font-medium border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+              disabled={loading}
+              className="px-3 py-2 text-sm font-medium border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <RefreshCw className="w-4 h-4" /> Refresh
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
             <Link
               href={createHref}
@@ -133,7 +162,7 @@ export default function ContentItemsPage() {
         </div>
 
         {error && (
-          <div className="mb-6 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2">
+          <div role="alert" className="mb-6 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2">
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /> <span>{error}</span>
           </div>
         )}
@@ -152,6 +181,7 @@ export default function ContentItemsPage() {
                 ...(s.value ? { segment: s.value } : {}),
                 ...(status ? { status } : {}),
                 ...(topicId ? { topicId } : {}),
+                ...(format ? { format } : {}),
               }).toString()}`}
               className={`px-3 py-1.5 rounded-full text-sm font-medium transition border ${
                 segment === s.value
@@ -168,7 +198,10 @@ export default function ContentItemsPage() {
         <div className="flex flex-wrap items-center gap-2 mb-3">
           <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide mr-1">Status</span>
           <button
-            onClick={() => setStatus('')}
+            onClick={() => {
+              setStatus('');
+              setPage(1);
+            }}
             className={`px-3 py-1.5 rounded-full text-sm font-medium transition border ${
               !status ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
             }`}
@@ -178,7 +211,10 @@ export default function ContentItemsPage() {
           {STATUS_FILTERS.map((s) => (
             <button
               key={s}
-              onClick={() => setStatus(s)}
+              onClick={() => {
+                setStatus(s);
+                setPage(1);
+              }}
               className={`px-3 py-1.5 rounded-full text-sm font-medium transition border ${
                 status === s ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
@@ -192,7 +228,10 @@ export default function ContentItemsPage() {
         <div className="flex flex-wrap items-center gap-2 mb-6">
           <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide mr-1">Format</span>
           <button
-            onClick={() => setFormat('')}
+            onClick={() => {
+              setFormat('');
+              setPage(1);
+            }}
             className={`px-3 py-1.5 rounded-full text-xs font-medium transition border ${
               !format ? 'bg-slate-700 text-white border-slate-700' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
             }`}
@@ -202,7 +241,10 @@ export default function ContentItemsPage() {
           {CONTENT_FORMATS.map((f) => (
             <button
               key={f.value}
-              onClick={() => setFormat(f.value)}
+              onClick={() => {
+                setFormat(f.value);
+                setPage(1);
+              }}
               className={`px-3 py-1.5 rounded-full text-xs font-medium transition border ${
                 format === f.value ? 'bg-slate-700 text-white border-slate-700' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
@@ -317,13 +359,23 @@ export default function ContentItemsPage() {
                   <tr>
                     <td colSpan={7} className="px-6 py-10 text-center text-slate-500">
                       No content items match these filters.{' '}
-                      <Link href={createHref} className="text-blue-600 hover:underline">Create content</Link> or run the seed script to load the FMCG/Medical library.
+                      <Link href={createHref} className="text-blue-600 hover:underline">Create content</Link>{' '}
+                      or adjust the filters above.
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
           </div>
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            total={total}
+            limit={PAGE_SIZE}
+            itemLabel="content items"
+            onPageChange={setPage}
+            disabled={loading}
+          />
         </div>
       </div>
     </div>

@@ -108,12 +108,16 @@ export default function AdsPage() {
       setGoogleConnection(gConn);
       setGoogle({
         configured: !!gAcc?.configured,
-        note: gAcc?.configured ? 'Google Ads account reached through the backend.' : gAcc?.error || 'Google Ads API is not configured on the server.',
+        note: gAcc?.configured
+          ? 'Google Ads account is connected and responding.'
+          : gAcc?.error || 'Google Ads is not connected yet. Configure it in Social → Setup & Keys.',
         campaigns: gCamp?.campaigns || [],
       });
       setMeta({
         configured: !!mAcc?.configured,
-        note: mAcc?.configured ? 'Meta Ads account reached through the backend.' : mAcc?.error || 'Meta Ads API is not configured on the server.',
+        note: mAcc?.configured
+          ? 'Meta Ads account is connected and responding.'
+          : mAcc?.error || 'Meta Ads is not connected yet. Configure it in Social → Setup & Keys.',
         campaigns: mCamp?.campaigns || [],
       });
     } catch (err: any) {

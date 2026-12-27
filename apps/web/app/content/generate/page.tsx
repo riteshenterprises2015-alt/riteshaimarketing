@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {
   ArrowLeft,
   Sparkles,
@@ -18,8 +19,28 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useQueryParams } from '@/lib/useQueryParams';
-import MediaStudio from './MediaStudio';
 import type { GeminiSummary } from './GeminiConnectionCard';
+
+function StudioSkeleton() {
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 animate-pulse" aria-busy="true">
+      <span className="sr-only">Loading Image &amp; Video Studio...</span>
+      <div className="h-5 w-56 bg-slate-200 rounded" />
+      <div className="h-3 w-80 max-w-full bg-slate-100 rounded mt-3" />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-5">
+        <div className="h-48 bg-slate-100 rounded-lg" />
+        <div className="h-48 bg-slate-100 rounded-lg" />
+      </div>
+    </div>
+  );
+}
+
+// The media studio is only needed in the Image & Video tab; keep it out of
+// the initial bundle for the default text generator.
+const MediaStudio = dynamic(() => import('./MediaStudio'), {
+  ssr: false,
+  loading: () => <StudioSkeleton />,
+});
 
 interface AiStatus {
   provider: string;
@@ -342,7 +363,7 @@ export default function AIGeneratorPage() {
   if (mode === 'media') {
     return (
       <div className="min-h-screen bg-slate-50 py-8">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between gap-3 flex-wrap mb-5">
             <Link
               href="/content"

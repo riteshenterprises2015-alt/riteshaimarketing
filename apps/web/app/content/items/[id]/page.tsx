@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useParams } from 'next/navigation';
 import {
   ArrowLeft,
@@ -36,7 +37,29 @@ import {
 } from '@/lib/content-preview';
 import ContentMedia from '@/components/content/ContentMedia';
 import PlatformPreviewGrid from '@/components/content/PlatformPreview';
-import ContentEditForm, { ContentMediaManager } from '@/components/content/ContentEditForm';
+
+function EditorSkeleton() {
+  return (
+    <div className="p-4 animate-pulse" aria-busy="true">
+      <span className="sr-only">Loading editor...</span>
+      <div className="h-5 w-40 bg-slate-200 rounded" />
+      <div className="h-10 w-full bg-slate-100 rounded mt-4" />
+      <div className="h-28 w-full bg-slate-100 rounded mt-3" />
+      <div className="h-9 w-32 bg-slate-200 rounded mt-4" />
+    </div>
+  );
+}
+
+// Edit form and media manager are tab-only; lazy-load them so the default
+// Live Previews tab does not ship the editor bundle up front.
+const ContentEditForm = dynamic(() => import('@/components/content/ContentEditForm'), {
+  ssr: false,
+  loading: () => <EditorSkeleton />,
+});
+const ContentMediaManager = dynamic(
+  () => import('@/components/content/ContentEditForm').then((m) => m.ContentMediaManager),
+  { ssr: false, loading: () => <EditorSkeleton /> }
+);
 
 const OWNER_WHATSAPP = process.env.NEXT_PUBLIC_OWNER_WHATSAPP || '+919604919747';
 
@@ -369,7 +392,7 @@ export default function ContentDetailPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 py-8">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <Link href="/content/items" className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 mb-5">
           <ArrowLeft className="w-4 h-4" /> Back to Content Items
         </Link>

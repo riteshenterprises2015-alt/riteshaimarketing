@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {
   Shield,
   RefreshCw,
@@ -22,7 +23,29 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { api } from '@/lib/api';
-import BusinessProfileCard from './BusinessProfileCard';
+
+function BusinessProfileSkeleton() {
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 animate-pulse" aria-busy="true">
+      <span className="sr-only">Loading Business Profile...</span>
+      <div className="h-5 w-52 bg-slate-200 rounded" />
+      <div className="h-3 w-80 max-w-full bg-slate-100 rounded mt-3" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5">
+        <div className="h-10 bg-slate-100 rounded" />
+        <div className="h-10 bg-slate-100 rounded" />
+        <div className="h-10 bg-slate-100 rounded" />
+        <div className="h-10 bg-slate-100 rounded" />
+      </div>
+    </div>
+  );
+}
+
+// Business Profile editor is a large owner form; load it as its own chunk so
+// the rest of Settings renders immediately.
+const BusinessProfileCard = dynamic(() => import('./BusinessProfileCard'), {
+  ssr: false,
+  loading: () => <BusinessProfileSkeleton />,
+});
 
 interface Me {
   id: string;
@@ -441,6 +464,37 @@ export default function SettingsPage() {
     load();
   }, []);
 
+  // BusinessProfileCard is lazy-loaded; retry the #business-profile hash
+  // scroll briefly until the card has mounted.
+  useEffect(() => {
+    if (loading) return;
+    const hash = window.location.hash.replace('#', '');
+    if (!hash) return;
+    let attempts = 0;
+    let timer: number | undefined;
+    const scroll = () => {
+      const el = document.getElementById(hash);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return true;
+      }
+      return false;
+    };
+    const first = window.setTimeout(() => {
+      if (scroll()) return;
+      timer = window.setInterval(() => {
+        attempts += 1;
+        if (scroll() || attempts >= 30) {
+          if (timer) window.clearInterval(timer);
+        }
+      }, 100);
+    }, 100);
+    return () => {
+      window.clearTimeout(first);
+      if (timer) window.clearInterval(timer);
+    };
+  }, [loading]);
+
   const isOwner = !!me && String(me.role).toUpperCase() === 'OWNER';
 
   useEffect(() => {
@@ -478,7 +532,7 @@ export default function SettingsPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 py-8">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-start justify-between gap-4 mb-6 flex-wrap">
           <div>
             <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
@@ -500,9 +554,10 @@ export default function SettingsPage() {
               load();
               setIntegrationsTick((n) => n + 1);
             }}
-            className="px-3 py-2 text-sm font-medium border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+            disabled={loading}
+            className="px-3 py-2 text-sm font-medium border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <RefreshCw className="w-4 h-4" /> Refresh
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
           </button>
         </div>
 
@@ -522,7 +577,7 @@ export default function SettingsPage() {
                 <UserIcon className="w-4 h-4 text-slate-500" /> Your Profile
               </h2>
               {!me ? (
-                <p className="text-sm text-slate-500">Could not load your profile from the backend.</p>
+                <p className="text-sm text-slate-500">Could not load your profile. Please refresh the page.</p>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                   <div>

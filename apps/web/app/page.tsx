@@ -6,7 +6,7 @@ const FEATURES = [
   { title: 'Human approval via WhatsApp', desc: 'Nothing is published or auto-sent without owner approval on WhatsApp (+91 96049 19747).' },
   { title: 'Lead generation & follow-up', desc: 'Capture leads, get AI-suggested replies and approve them before sending.' },
   { title: 'Per-user social accounts', desc: 'Each user connects and publishes only through their own Facebook, Instagram, YouTube or LinkedIn.' },
-  { title: 'Real data, no fake numbers', desc: 'Dashboards and analytics read live backend data. Mock integrations are clearly labelled.' },
+  { title: 'Real data, no fake numbers', desc: 'Dashboards and analytics use live data. Mock integrations are clearly labelled.' },
 ];
 
 export default function HomePage() {

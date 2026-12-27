@@ -179,8 +179,8 @@ export async function apiJson<T = any>(
       : '';
     const fallback =
       response.status === 404
-        ? 'Service not found (404). If you opened the API link, please use the web app link instead.'
-        : `Request failed with status ${response.status}`;
+        ? 'The requested item was not found. It may have been removed.'
+        : `Request failed (HTTP ${response.status}). Please try again.`;
     throw new ApiError((errorBody.error || fallback) + details, response.status);
   }
   return response.json();

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { isAdminOrOwner, isAuthenticated } from '@/lib/auth';
@@ -45,18 +45,32 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // ask the API to run due approvals/publishing. This is the same runner the
   // cron uses; it only publishes content with a valid owner approval and skips
   // anything already published, so polling it is safe.
+  // Poll every 60s (was 30s) and throttle visibility/focus triggers so one tab
+  // does not fire duplicate requests on every focus change.
+  const lastDueRunRef = useRef(0);
   useEffect(() => {
     if (isPublic || !authed || !isAdminOrOwner()) return;
     let cancelled = false;
-    const runDue = () => {
-      if (cancelled) return;
+    let inFlight = false;
+    const runDue = (force = false) => {
+      if (cancelled || inFlight) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      api.post('/api/content/run-due').catch(() => {
-        /* silent background helper; real failures surface on schedule/approvals pages */
-      });
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const now = Date.now();
+      if (!force && now - lastDueRunRef.current < 45_000) return;
+      lastDueRunRef.current = now;
+      inFlight = true;
+      api
+        .post('/api/content/run-due')
+        .catch(() => {
+          /* silent background helper; real failures surface on schedule/approvals pages */
+        })
+        .finally(() => {
+          inFlight = false;
+        });
     };
-    runDue();
-    const timer = window.setInterval(runDue, 30_000);
+    runDue(true);
+    const timer = window.setInterval(() => runDue(), 60_000);
     const onVisible = () => {
       if (document.visibilityState === 'visible') runDue();
     };

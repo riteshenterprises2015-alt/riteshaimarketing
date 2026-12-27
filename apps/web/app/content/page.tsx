@@ -235,7 +235,7 @@ export default function ContentHubPage() {
                 {!loading && recent.length === 0 && (
                   <tr>
                     <td colSpan={6} className="px-6 py-8 text-center text-slate-500">
-                      No content yet. Run the seed script or create your first content item.
+                      No content yet. Create your first content item to get started.
                     </td>
                   </tr>
                 )}

@@ -163,6 +163,8 @@ function JobPreview({ job, className }: { job: MediaJob; className?: string }) {
       <img
         src={url}
         alt={job.metadata?.prompt || 'AI generated image'}
+        loading="lazy"
+        decoding="async"
         className={className || 'w-full rounded-lg border border-slate-200 object-contain max-h-[420px] bg-slate-50'}
       />
     </a>

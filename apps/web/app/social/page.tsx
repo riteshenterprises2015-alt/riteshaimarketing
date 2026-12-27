@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
   Play,
@@ -29,12 +30,6 @@ import {
   ListChecks,
 } from 'lucide-react';
 import { api } from '@/lib/api';
-import MetaSetupCard from '@/components/setup/MetaSetupCard';
-import WhatsAppSetupCard from '@/components/setup/WhatsAppSetupCard';
-import GoogleSetupCard from '@/components/setup/GoogleSetupCard';
-import GoogleAdsSetupCard from '@/components/setup/GoogleAdsSetupCard';
-import LinkedInSetupCard from '@/components/setup/LinkedInSetupCard';
-import GeminiConnectionCard from '@/app/content/generate/GeminiConnectionCard';
 import type {
   MetaIntegration,
   WhatsAppIntegration,
@@ -48,6 +43,30 @@ import { computeSocialSetup, type SetupStep } from '@/lib/social-setup';
 export type SocialPlatform = 'youtube' | 'facebook' | 'instagram' | 'linkedin';
 type ConnectPlatform = SocialPlatform | 'google_ads';
 type TabKey = 'connect' | 'publish' | 'setup';
+
+// Owner-only Setup & Keys cards are split into lazy chunks so the default
+// Connect tab does not download setup form code up front.
+function SetupCardSkeleton() {
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 animate-pulse" aria-busy="true">
+      <span className="sr-only">Loading setup card...</span>
+      <div className="h-5 w-48 bg-slate-200 rounded" />
+      <div className="h-3 w-72 max-w-full bg-slate-100 rounded mt-3" />
+      <div className="h-24 w-full bg-slate-100 rounded mt-4" />
+    </div>
+  );
+}
+
+const cardLoading = () => <SetupCardSkeleton />;
+const MetaSetupCard = dynamic(() => import('@/components/setup/MetaSetupCard'), { ssr: false, loading: cardLoading });
+const GoogleSetupCard = dynamic(() => import('@/components/setup/GoogleSetupCard'), { ssr: false, loading: cardLoading });
+const LinkedInSetupCard = dynamic(() => import('@/components/setup/LinkedInSetupCard'), { ssr: false, loading: cardLoading });
+const GoogleAdsSetupCard = dynamic(() => import('@/components/setup/GoogleAdsSetupCard'), { ssr: false, loading: cardLoading });
+const WhatsAppSetupCard = dynamic(() => import('@/components/setup/WhatsAppSetupCard'), { ssr: false, loading: cardLoading });
+const GeminiConnectionCard = dynamic(() => import('@/app/content/generate/GeminiConnectionCard'), {
+  ssr: false,
+  loading: cardLoading,
+});
 
 const PLATFORM_ORDER: SocialPlatform[] = ['facebook', 'instagram', 'youtube', 'linkedin'];
 const CONNECT_ORDER: ConnectPlatform[] = ['facebook', 'instagram', 'youtube', 'linkedin', 'google_ads'];
@@ -189,8 +208,19 @@ export default function SocialPage() {
   const scrollToId = useCallback((id: string, delay = 90) => {
     if (!id) return;
     window.setTimeout(() => {
-      const el = document.getElementById(id);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const scroll = () => {
+        const el = document.getElementById(id);
+        if (!el) return false;
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return true;
+      };
+      if (scroll()) return;
+      // Setup cards are lazy-loaded now; wait for the target card to mount.
+      let attempts = 0;
+      const timer = window.setInterval(() => {
+        attempts += 1;
+        if (scroll() || attempts >= 30) window.clearInterval(timer);
+      }, 100);
     }, delay);
   }, []);
 
@@ -1261,7 +1291,7 @@ export default function SocialPage() {
                           <div className="flex items-center gap-3 min-w-0">
                             <div className={`w-11 h-11 rounded-lg border flex items-center justify-center shrink-0 overflow-hidden ${info.color}`}>
                               {acc.profilePictureUrl ? (
-                                <img src={acc.profilePictureUrl} alt={acc.accountName} className="w-11 h-11 object-cover" />
+                                <img src={acc.profilePictureUrl} alt={acc.accountName} loading="lazy" decoding="async" className="w-11 h-11 object-cover" />
                               ) : (
                                 <Icon className="w-5 h-5" />
                               )}
@@ -1628,7 +1658,7 @@ export default function SocialPage() {
             ) : (
               <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-600">
                 <p className="font-medium text-slate-900">Owner setup cards load nahi ho paye.</p>
-                <p className="mt-1">{integrationsError || 'API se integration status nahi mila.'}</p>
+                <p className="mt-1">{integrationsError || 'Integration status load nahi ho saka. Try again.'}</p>
                 <button
                   type="button"
                   onClick={refreshAll}

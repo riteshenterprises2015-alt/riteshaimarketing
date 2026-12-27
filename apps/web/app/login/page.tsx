@@ -86,9 +86,7 @@ export default function LoginPage() {
           'Invalid email or password. Please check the spelling of your email (for example gmail.com, not gamil.com) and your password, then try again.'
         );
       } else if (status === 404) {
-        setError(
-          'Login service not found (404). Please open https://riteshe-web.vercel.app/login directly and sign in there.'
-        );
+        setError('Login service is not reachable right now. Please try again in a moment.');
       } else {
         setError(err?.message || 'Login failed. Please try again.');
       }

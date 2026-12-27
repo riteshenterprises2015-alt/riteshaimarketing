@@ -176,10 +176,11 @@ router.get(
       segment: z.string().optional(),
       format: z.string().optional(),
       limit: z.string().optional(),
+      page: z.string().optional(),
     })
   ),
   async (req: AuthenticatedRequest, res) => {
-    const { status, topicId, segment, format, limit } = req.query as any;
+    const { status, topicId, segment, format, limit, page } = req.query as any;
     const where: any = {};
     if (status) {
       const upper = String(status).toUpperCase();
@@ -191,19 +192,40 @@ router.get(
     if (segment) where.businessSegment = segment;
     if (format) where.format = format;
 
-    const items = await db.contentItem.findMany({
-      where,
-      take: Math.min(Number(limit) || 200, 500),
-      orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
-      include: {
-        topic: true,
-        creator: { select: { id: true, fullName: true, email: true, role: true } },
-        versions: { orderBy: { versionNumber: 'desc' }, take: 1 },
-        approvals: { orderBy: { createdAt: 'desc' }, take: 1 },
-        media: { orderBy: { createdAt: 'desc' }, take: 1 },
-      },
+    // Backwards compatible: callers that do not send `page` still get the old
+    // single-shot list (default 200, old max 500). Paginated callers get a
+    // smaller default page (20) plus total/totalPages metadata.
+    const pageNum = Math.max(1, Math.floor(Number(page) || 1));
+    const requestedLimit = Number(limit);
+    const limitNum = Math.min(
+      Math.max(1, Math.floor(requestedLimit || (page ? 20 : 200))),
+      500
+    );
+
+    const [items, total] = await Promise.all([
+      db.contentItem.findMany({
+        where,
+        skip: (pageNum - 1) * limitNum,
+        take: limitNum,
+        orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
+        include: {
+          topic: true,
+          creator: { select: { id: true, fullName: true, email: true, role: true } },
+          versions: { orderBy: { versionNumber: 'desc' }, take: 1 },
+          approvals: { orderBy: { createdAt: 'desc' }, take: 1 },
+          media: { orderBy: { createdAt: 'desc' }, take: 1 },
+        },
+      }),
+      db.contentItem.count({ where }),
+    ]);
+    res.json({
+      items,
+      total,
+      page: pageNum,
+      limit: limitNum,
+      totalPages: Math.ceil(total / limitNum),
+      hasMore: pageNum * limitNum < total,
     });
-    res.json({ items });
   }
 );
 

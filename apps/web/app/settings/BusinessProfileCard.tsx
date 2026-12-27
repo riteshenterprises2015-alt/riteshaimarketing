@@ -624,6 +624,8 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                           <img
                             src={resolveMediaUrl(slot.value)}
                             alt={slot.label}
+                            loading="lazy"
+                            decoding="async"
                             className="w-full h-full object-contain"
                           />
                         ) : (
@@ -964,6 +966,8 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                             <img
                               src={resolveMediaUrl(item.photoUrl)}
                               alt={item.name || `Item ${idx + 1}`}
+                              loading="lazy"
+                              decoding="async"
                               className="w-full h-full object-contain"
                             />
                           ) : (
@@ -1067,6 +1071,8 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                       <img
                         src={resolveMediaUrl(url)}
                         alt={`Business photo ${idx + 1}`}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover"
                       />
                       {!readOnly && (

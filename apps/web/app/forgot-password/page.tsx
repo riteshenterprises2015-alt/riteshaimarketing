@@ -172,11 +172,10 @@ export default function ForgotPasswordPage() {
           <div className="p-4 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-sm flex items-start gap-2">
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
             <div>
-              <p className="font-medium">Password reset is not configured on the server yet.</p>
+              <p className="font-medium">Password reset is not available yet.</p>
               <p className="mt-1 text-amber-800">
-                Email delivery (SMTP or Resend) is not set up and no owner recovery code is
-                configured. The server owner needs to add the email settings or a recovery code in
-                the API environment before password reset can work.
+                Email delivery and the owner recovery code are not set up yet. Please contact the
+                owner/admin to enable password recovery.
               </p>
             </div>
           </div>
