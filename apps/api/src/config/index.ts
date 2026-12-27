@@ -76,6 +76,13 @@ const envSchema = z.object({
   NEMOTRON_MODEL: z.string().default('nemotron-3.5-lightning'),
   MOCK_AI: boolEnv(true),
 
+  // Google Gemini API (text generation + native image generation). The owner
+  // can also save the key encrypted from AI Generator (overrides this env).
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_BASE_URL: z.string().url().optional(),
+  GEMINI_TEXT_MODEL: z.string().default('gemini-3.5-flash-lite'),
+  GEMINI_IMAGE_MODEL: z.string().default('gemini-3.1-flash-image'),
+
   IMAGE_PROVIDER: z.string().optional(),
   IMAGE_API_KEY: z.string().optional(),
   IMAGE_BASE_URL: z.string().url().optional(),

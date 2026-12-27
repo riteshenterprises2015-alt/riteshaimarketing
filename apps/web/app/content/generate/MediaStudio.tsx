@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -15,11 +15,13 @@ import {
 } from 'lucide-react';
 import { api, resolveMediaUrl } from '@/lib/api';
 
-interface FalModel {
+interface StudioModel {
   id: string;
   label: string;
   kind: 'image' | 'video';
-  endpointId: string;
+  endpointId?: string;
+  /** Provided by the API for Gemini models; fal.ai models omit it. */
+  provider?: 'fal' | 'gemini';
   description: string;
   aspectRatios: string[];
   defaultAspectRatio?: string;
@@ -27,12 +29,29 @@ interface FalModel {
   defaultResolution?: string;
 }
 
+type ProviderKey = 'fal' | 'gemini';
+type ConfigSource = 'database' | 'environment' | 'none';
+
+interface ProviderStatus {
+  configured: boolean;
+  source: ConfigSource;
+  updatedAt?: string | null;
+  message?: string;
+  textModel?: string;
+  imageModel?: string;
+}
+
 interface ModelsResponse {
   configured: boolean;
-  source: 'database' | 'environment' | 'none';
+  source: ConfigSource;
   updatedAt?: string | null;
-  models: FalModel[];
+  models: StudioModel[];
   message?: string;
+  providers?: Partial<Record<ProviderKey, ProviderStatus>>;
+}
+
+function modelProvider(m: Pick<StudioModel, 'provider'> | null | undefined): ProviderKey {
+  return m?.provider === 'gemini' ? 'gemini' : 'fal';
 }
 
 interface JobMetadata {
@@ -47,6 +66,7 @@ interface JobMetadata {
   queuePosition?: number | null;
   falUrl?: string;
   completedAt?: string;
+  providerNote?: string;
 }
 
 interface MediaJob {
@@ -84,6 +104,18 @@ function jobTitle(job: MediaJob): string {
       return 'Nano Banana Pro';
     case 'nano-banana-2':
       return 'Nano Banana 2';
+    case 'gemini-nano-banana-3':
+      return 'Nano Banana 3 (Gemini)';
+    case 'gemini-nano-banana-2.1':
+      return 'Nano Banana 2.1 (Gemini)';
+    case 'gemini-3.1-flash-image':
+      return 'Nano Banana 2 (Gemini)';
+    case 'gemini-3.1-flash-lite-image':
+      return 'Nano Banana 2 Lite (Gemini)';
+    case 'gemini-3-pro-image':
+      return 'Nano Banana Pro (Gemini)';
+    case 'gemini-2.5-flash-image':
+      return 'Nano Banana 2.5 (Gemini)';
     default:
       return job.mediaType === 'VIDEO' ? 'AI Video' : 'AI Image';
   }
@@ -137,11 +169,18 @@ function JobPreview({ job, className }: { job: MediaJob; className?: string }) {
   );
 }
 
-export default function MediaStudio({ initialItemId = '' }: { initialItemId?: string }) {
-  const [models, setModels] = useState<FalModel[]>([]);
-  const [falConfigured, setFalConfigured] = useState(false);
-  const [falSource, setFalSource] = useState<string>('none');
-  const [falMessage, setFalMessage] = useState('');
+export default function MediaStudio({
+  initialItemId = '',
+  refreshSignal = 0,
+}: {
+  initialItemId?: string;
+  refreshSignal?: number;
+}) {
+  const [models, setModels] = useState<StudioModel[]>([]);
+  const [providers, setProviders] = useState<Record<ProviderKey, ProviderStatus>>({
+    fal: { configured: false, source: 'none' },
+    gemini: { configured: false, source: 'none' },
+  });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [selectedModelId, setSelectedModelId] = useState('');
@@ -157,23 +196,47 @@ export default function MediaStudio({ initialItemId = '' }: { initialItemId?: st
   const [notice, setNotice] = useState('');
   const [pollError, setPollError] = useState('');
 
+  const applyModels = useCallback((res: ModelsResponse, initial: boolean) => {
+    const list = Array.isArray(res.models) ? res.models : [];
+    const nextProviders: Record<ProviderKey, ProviderStatus> = {
+      fal: res.providers?.fal || {
+        configured: !!res.configured,
+        source: res.source || 'none',
+        updatedAt: res.updatedAt || null,
+        message: res.message || '',
+      },
+      gemini: res.providers?.gemini || {
+        configured: false,
+        source: 'none',
+        updatedAt: null,
+        message: '',
+      },
+    };
+    setModels(list);
+    setProviders(nextProviders);
+    if (initial) {
+      const preferred = list.find((m) => nextProviders[modelProvider(m)].configured) || list[0];
+      if (preferred) {
+        setSelectedModelId(preferred.id);
+        setAspectRatio(preferred.defaultAspectRatio || preferred.aspectRatios[0] || '');
+        setResolution(preferred.defaultResolution || preferred.resolutions[0] || '');
+      }
+    } else {
+      setSelectedModelId((current) => {
+        if (current && list.some((m) => m.id === current)) return current;
+        const preferred = list.find((m) => nextProviders[modelProvider(m)].configured) || list[0];
+        return preferred?.id || '';
+      });
+    }
+  }, []);
+
   useEffect(() => {
     let mounted = true;
     (async () => {
       try {
         const res = await api.get<ModelsResponse>('/api/media/ai/models');
         if (!mounted) return;
-        const list = Array.isArray(res.models) ? res.models : [];
-        setModels(list);
-        setFalConfigured(!!res.configured);
-        setFalSource(res.source || 'none');
-        setFalMessage(res.message || '');
-        const first = list[0];
-        if (first) {
-          setSelectedModelId(first.id);
-          setAspectRatio(first.defaultAspectRatio || first.aspectRatios[0] || '');
-          setResolution(first.defaultResolution || first.resolutions[0] || '');
-        }
+        applyModels(res, true);
       } catch (e: any) {
         if (mounted) setLoadError(e?.message || 'Could not load AI models');
       } finally {
@@ -200,17 +263,58 @@ export default function MediaStudio({ initialItemId = '' }: { initialItemId?: st
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [applyModels]);
+
+  // Refresh provider status + models when the owner saves/removes a Gemini key above.
+  const firstRefresh = useRef(true);
+  useEffect(() => {
+    if (firstRefresh.current) {
+      firstRefresh.current = false;
+      return;
+    }
+    let mounted = true;
+    api
+      .get<ModelsResponse>('/api/media/ai/models')
+      .then((res) => {
+        if (mounted) applyModels(res, false);
+      })
+      .catch(() => undefined);
+    return () => {
+      mounted = false;
+    };
+  }, [refreshSignal, applyModels]);
 
   useEffect(() => {
     if (initialItemId) setItemId(initialItemId);
   }, [initialItemId]);
 
   const selectedModel = models.find((m) => m.id === selectedModelId) || null;
+  const selectedProvider: ProviderKey = selectedModel ? modelProvider(selectedModel) : 'fal';
+  const selectedConfigured = !!selectedModel && !!providers[selectedProvider]?.configured;
   const activeJob = activeJobId ? jobs.find((j) => j.id === activeJobId) || null : null;
   const activeStatus = activeJob?.status;
 
-  // Poll the active fal.ai job until it becomes READY or FAILED.
+  const jobProvider = (job: MediaJob | null | undefined): ProviderKey => {
+    if (!job) return 'fal';
+    const byModel = job.metadata?.model ? models.find((m) => m.id === job.metadata?.model) : undefined;
+    if (byModel) return modelProvider(byModel);
+    return job.provider === 'gemini' ? 'gemini' : 'fal';
+  };
+
+  // Keep aspect ratio / resolution valid when the selected model changes.
+  useEffect(() => {
+    const m = models.find((x) => x.id === selectedModelId);
+    if (!m) return;
+    if (m.aspectRatios.length > 0 && !m.aspectRatios.includes(aspectRatio)) {
+      setAspectRatio(m.defaultAspectRatio || m.aspectRatios[0] || '');
+    }
+    if (m.resolutions.length > 0 && !m.resolutions.includes(resolution)) {
+      setResolution(m.defaultResolution || m.resolutions[0] || '');
+    }
+  }, [selectedModelId, models, aspectRatio, resolution]);
+
+  // Poll the active job until it becomes READY or FAILED (fal.ai jobs run async;
+  // Gemini image jobs are normally already READY when POST /generate returns).
   useEffect(() => {
     if (!activeJobId) return;
     if (activeStatus === 'READY' || activeStatus === 'FAILED') return;
@@ -247,7 +351,7 @@ export default function MediaStudio({ initialItemId = '' }: { initialItemId?: st
     };
   }, [activeJobId, activeStatus]);
 
-  const selectModel = (m: FalModel) => {
+  const selectModel = (m: StudioModel) => {
     setSelectedModelId(m.id);
     setAspectRatio(m.defaultAspectRatio || m.aspectRatios[0] || '');
     setResolution(m.defaultResolution || m.resolutions[0] || '');
@@ -270,8 +374,13 @@ export default function MediaStudio({ initialItemId = '' }: { initialItemId?: st
       setFormError('Prompt likhein (min 3 characters).');
       return;
     }
-    if (!falConfigured) {
-      setFormError('fal.ai API key save nahi hai. Owner Settings → AI Image & Video me key save karein.');
+    const provider = modelProvider(model);
+    if (!providers[provider]?.configured) {
+      setFormError(
+        provider === 'gemini'
+          ? 'Google Gemini API key save nahi hai. Upar "Google Gemini API Connection" card me key paste karein (ya server GEMINI_API_KEY set karein).'
+          : 'fal.ai API key save nahi hai. Owner Settings → AI Image & Video me key save karein.'
+      );
       return;
     }
     setFormError('');
@@ -301,6 +410,11 @@ export default function MediaStudio({ initialItemId = '' }: { initialItemId?: st
       setNotice(res.message || 'Generation started.');
     } catch (e: any) {
       setFormError(e.message || 'Could not start generation');
+      // A failed attempt may still have persisted a FAILED job row (e.g. Gemini error) — refresh the list.
+      api
+        .get<{ jobs: MediaJob[] }>('/api/media/ai/jobs')
+        .then((r) => setJobs(r.jobs || []))
+        .catch(() => undefined);
     } finally {
       setSubmitting(false);
     }
@@ -357,31 +471,86 @@ export default function MediaStudio({ initialItemId = '' }: { initialItemId?: st
     <div className="space-y-6">
       {loading ? (
         <div className="bg-white rounded-xl border border-slate-200 p-5 text-sm text-slate-500 flex items-center gap-2">
-          <RefreshCw className="w-4 h-4 animate-spin" /> Loading fal.ai models...
+          <RefreshCw className="w-4 h-4 animate-spin" /> Loading AI models...
         </div>
       ) : loadError ? (
         <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-red-700 text-sm flex items-start gap-2">
           <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /> <span>{loadError}</span>
         </div>
-      ) : !falConfigured ? (
-        <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-sm flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-          <span>
-            <span className="font-medium">Live AI image/video generation abhi configured nahi hai.</span>{' '}
-            {falMessage || 'Owner ko Settings → AI Image & Video me fal.ai API key save karni hogi.'}{' '}
-            <Link href="/settings" className="underline font-medium">
-              Open Settings →
-            </Link>
-          </span>
-        </div>
       ) : (
-        <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-900 text-sm flex items-start gap-2">
-          <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
-          <span>
-            <span className="font-medium">Live fal.ai generation ready</span> (
-            {falSource === 'database' ? 'key saved in Settings' : 'server env key'}) — Wan 2.2, LTX Video aur Nano
-            Banana family.
-          </span>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {(['gemini', 'fal'] as ProviderKey[]).map((key) => {
+            const p = providers[key] || { configured: false, source: 'none' as ConfigSource, message: '' };
+            const configured = !!p.configured;
+            return (
+              <div
+                key={key}
+                id={`media-provider-${key}`}
+                data-configured={configured ? 'true' : 'false'}
+                className={`p-3 rounded-lg border text-sm flex items-start gap-2 ${
+                  configured
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                    : 'border-amber-200 bg-amber-50 text-amber-900'
+                }`}
+              >
+                {configured ? (
+                  <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <p className="font-medium">
+                    {key === 'gemini' ? 'Google Gemini image generation' : 'fal.ai image & video generation'}{' '}
+                    {configured
+                      ? `ready${
+                          p.source === 'database'
+                            ? ' (saved key)'
+                            : p.source === 'environment'
+                              ? ' (server env key)'
+                              : ''
+                        }`
+                      : 'not connected'}
+                  </p>
+                  <p className="text-xs opacity-90 mt-0.5 break-words">
+                    {configured ? (
+                      key === 'gemini' ? (
+                        <>
+                          Default image model: <span className="font-mono">{p.imageModel || 'gemini-3.1-flash-image'}</span>
+                          . Same key also powers{' '}
+                          {p.textModel ? (
+                            <>
+                              Gemini text (<span className="font-mono">{p.textModel}</span>)
+                            </>
+                          ) : (
+                            'Gemini text'
+                          )}
+                          .
+                        </>
+                      ) : (
+                        'Wan 2.2, LTX Video aur Nano Banana (fal.ai) models available.'
+                      )
+                    ) : (
+                      <>
+                        {p.message ||
+                          (key === 'gemini'
+                            ? 'Owner upar "Google Gemini API Connection" card me key paste karke save karein.'
+                            : 'Owner Settings → AI Image & Video me fal.ai key save karein.')}{' '}
+                        {key === 'gemini' ? (
+                          <a href="#gemini-connection-card" className="underline font-medium">
+                            Open Gemini connection card ↑
+                          </a>
+                        ) : (
+                          <Link href="/settings" className="underline font-medium">
+                            Open Settings →
+                          </Link>
+                        )}
+                      </>
+                    )}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -393,19 +562,21 @@ export default function MediaStudio({ initialItemId = '' }: { initialItemId?: st
               <Sparkles className="w-5 h-5 text-purple-600" /> AI Image &amp; Video Studio
             </h1>
             <p className="text-sm text-slate-600 mt-1">
-              Multi-model generation via fal.ai — Wan 2.2 &amp; LTX Video (video), Nano Banana family (image). Output
-              yahan preview hota hai; owner approval ke bina kuch publish nahi hota.
+              Google Gemini (Nano Banana image models) aur fal.ai (Wan 2.2 &amp; LTX Video, Nano Banana image) — dono
+              providers ek hi Studio me. Output yahan preview hota hai; owner approval ke bina kuch publish nahi hota.
             </p>
           </div>
           <form onSubmit={handleSubmit} className="p-5 space-y-5">
             <div>
               <span className="block text-sm font-medium text-slate-700 mb-2">Model</span>
               {models.length === 0 ? (
-                <p className="text-sm text-slate-500">No fal.ai models available.</p>
+                <p className="text-sm text-slate-500">No AI models available.</p>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {models.map((m) => {
                     const active = m.id === selectedModelId;
+                    const prov = modelProvider(m);
+                    const provReady = !!providers[prov]?.configured;
                     return (
                       <button
                         key={m.id}
@@ -416,10 +587,12 @@ export default function MediaStudio({ initialItemId = '' }: { initialItemId?: st
                         className={`text-left rounded-lg border p-3 transition ${
                           active
                             ? 'border-purple-400 bg-purple-50 ring-1 ring-purple-300'
-                            : 'border-slate-200 bg-white hover:border-purple-300'
+                            : provReady
+                              ? 'border-slate-200 bg-white hover:border-purple-300'
+                              : 'border-slate-200 bg-slate-50 hover:border-slate-300'
                         }`}
                       >
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           {m.kind === 'video' ? (
                             <Film className="w-4 h-4 text-purple-600 shrink-0" />
                           ) : (
@@ -434,6 +607,16 @@ export default function MediaStudio({ initialItemId = '' }: { initialItemId?: st
                             }`}
                           >
                             {m.kind}
+                          </span>
+                          <span
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                              prov === 'gemini'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-orange-50 text-orange-700 border-orange-200'
+                            }`}
+                          >
+                            {prov === 'gemini' ? 'Google Gemini' : 'fal.ai'}
+                            {provReady ? '' : ' · not connected'}
                           </span>
                         </div>
                         <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">{m.description}</p>
@@ -555,25 +738,36 @@ export default function MediaStudio({ initialItemId = '' }: { initialItemId?: st
               <button
                 id="studio-generate-btn"
                 type="submit"
-                disabled={submitting || loading || !falConfigured || !selectedModel}
+                disabled={submitting || loading || !selectedConfigured || !selectedModel}
                 className="px-5 py-2.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium inline-flex items-center gap-2 disabled:opacity-50"
               >
                 {submitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                 {submitting
-                  ? 'Submitting...'
+                  ? selectedProvider === 'gemini'
+                    ? 'Generating with Gemini...'
+                    : 'Submitting...'
                   : selectedModel?.kind === 'video'
                     ? 'Generate video'
-                    : 'Generate image'}
+                    : selectedProvider === 'gemini'
+                      ? 'Generate image with Google Gemini'
+                      : 'Generate image'}
               </button>
-              {!falConfigured && (
-                <Link href="/settings" className="text-sm font-medium text-blue-600 hover:underline">
-                  Save fal.ai key in Settings →
-                </Link>
+              {selectedModel && !selectedConfigured && (
+                selectedProvider === 'gemini' ? (
+                  <a href="#gemini-connection-card" className="text-sm font-medium text-blue-600 hover:underline">
+                    Save Gemini key in the connection card ↑
+                  </a>
+                ) : (
+                  <Link href="/settings" className="text-sm font-medium text-blue-600 hover:underline">
+                    Save fal.ai key in Settings →
+                  </Link>
+                )
               )}
             </div>
             <p className="text-xs text-slate-500">
-              Video generation me 1–3 minute lag sakte hain; page open rakhein — status har few seconds me auto-refresh
-              hota hai. Generation cost fal.ai account ke hisaab se lagti hai.
+              Gemini image generation me 5–30 seconds lag sakte hain; fal.ai video generation me 1–3 minute — page open
+              rakhein, status auto-refresh hota hai. Generation cost aapke Google AI Studio / fal.ai account ke hisaab se
+              lagti hai.
             </p>
           </form>
         </div>
@@ -629,12 +823,15 @@ export default function MediaStudio({ initialItemId = '' }: { initialItemId?: st
                       <AlertCircle className="w-4 h-4" /> Generation failed
                     </p>
                     <p className="text-xs text-red-700 mt-1 break-words">
-                      {activeJob.errorMessage || 'fal.ai reported an error.'}
+                      {activeJob.errorMessage || 'The AI provider reported an error.'}
                     </p>
+                    {activeJob.metadata?.providerNote && (
+                      <p className="text-xs text-red-700/80 mt-1 break-words">{activeJob.metadata.providerNote}</p>
+                    )}
                     <button
                       type="button"
                       onClick={() => reuseJob(activeJob, true)}
-                      disabled={submitting || !falConfigured}
+                      disabled={submitting || !providers[jobProvider(activeJob)]?.configured}
                       className="mt-3 px-3 py-1.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
                     >
                       <RefreshCw className="w-3.5 h-3.5" /> Try again
@@ -688,7 +885,7 @@ export default function MediaStudio({ initialItemId = '' }: { initialItemId?: st
         <div className="mb-4">
           <h2 className="text-sm font-semibold text-slate-900">Recent AI generations</h2>
           <p className="text-xs text-slate-500">
-            Latest 30 fal.ai jobs — READY outputs yahan se open ya reuse kar sakte hain.
+            Latest 30 generations (Google Gemini + fal.ai) — READY outputs yahan se open ya reuse kar sakte hain.
           </p>
         </div>
         {jobs.length === 0 ? (
@@ -776,7 +973,7 @@ export default function MediaStudio({ initialItemId = '' }: { initialItemId?: st
                     <button
                       type="button"
                       onClick={() => reuseJob(job, true)}
-                      disabled={!job.metadata?.prompt || submitting || !falConfigured}
+                      disabled={!job.metadata?.prompt || submitting || !providers[jobProvider(job)]?.configured}
                       className="ml-auto px-2.5 py-1.5 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-50"
                     >
                       Retry

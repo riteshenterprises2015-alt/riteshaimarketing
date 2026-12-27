@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -21,6 +21,22 @@ import { api } from '@/lib/api';
 import { useQueryParams } from '@/lib/useQueryParams';
 import { SEGMENTS } from '@/lib/content-options';
 import MediaStudio from './MediaStudio';
+import GeminiConnectionCard, { GeminiSummary } from './GeminiConnectionCard';
+
+interface AiStatus {
+  provider: string;
+  model?: string;
+  mock: boolean;
+  configured: boolean;
+  message?: string;
+  gemini?: GeminiSummary;
+}
+
+const PROVIDER_LABELS: Record<string, string> = {
+  gemini: 'Google Gemini',
+  nemotron: 'NVIDIA Nemotron',
+  mock: 'Mock',
+};
 
 const CONTENT_TYPES = [
   { value: 'all', label: 'Complete Package', icon: Sparkles },
@@ -89,18 +105,24 @@ export default function AIGeneratorPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [applying, setApplying] = useState(false);
-  const [aiStatus, setAiStatus] = useState<{ provider: string; mock: boolean; configured: boolean; message?: string } | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
+  const [geminiRefreshTick, setGeminiRefreshTick] = useState(0);
   const [items, setItems] = useState<ContentItemOption[]>([]);
   const [targetItemId, setTargetItemId] = useState('');
 
-  useEffect(() => {
-    api.get<any>('/api/ai/status')
+  const refreshAiStatus = useCallback(() => {
+    api.get<AiStatus>('/api/ai/status')
       .then((status) => setAiStatus(status))
       .catch(() => setAiStatus({ provider: 'unknown', mock: true, configured: false }));
+    setGeminiRefreshTick((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    refreshAiStatus();
     api.get<{ items: ContentItemOption[] }>('/api/content/items?limit=300')
       .then((data) => setItems((data.items || []).map((i) => ({ id: i.id, title: i.title }))))
       .catch(() => setItems([]));
-  }, []);
+  }, [refreshAiStatus]);
 
   useEffect(() => {
     if (queryItemId) setTargetItemId(queryItemId);
@@ -219,17 +241,31 @@ export default function AIGeneratorPage() {
     setNotice('Copied to clipboard.');
   };
 
+  const bannerTone =
+    !aiStatus || aiStatus.mock
+      ? 'bg-amber-50 border-amber-200 text-amber-900'
+      : aiStatus.provider === 'gemini'
+        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+        : 'bg-blue-50 border-blue-200 text-blue-900';
+
   const statusBanner = (
-    <div className={`mb-6 p-3 rounded-lg border flex items-start gap-3 ${aiStatus?.mock ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>
+    <div className={`p-3 rounded-lg border flex items-start gap-3 ${bannerTone}`}>
       <Bot className="w-5 h-5 mt-0.5 shrink-0" />
       <div>
         <p className="text-sm font-medium">
-          {aiStatus === null ? 'Checking AI provider...' : aiStatus.mock ? 'MOCK AI mode' : `Real AI: ${aiStatus.provider}`}
+          {aiStatus === null
+            ? 'Checking AI provider...'
+            : aiStatus.mock
+              ? 'MOCK AI mode'
+              : `Real AI: ${PROVIDER_LABELS[aiStatus.provider] || aiStatus.provider}${
+                  aiStatus.model ? ` (${aiStatus.model})` : ''
+                }`}
         </p>
         <p className="text-xs opacity-80">
-          {aiStatus?.message || (aiStatus?.mock
-            ? 'Set NEMOTRON_API_KEY and MOCK_AI=false for real generation.'
-            : 'Connected to the configured AI provider.')}
+          {aiStatus?.message ||
+            (aiStatus?.mock
+              ? 'Paste a Google Gemini API key below (or set NEMOTRON_API_KEY and MOCK_AI=false on the server) for real generation.'
+              : 'Connected to the configured AI provider.')}
         </p>
       </div>
     </div>
@@ -288,7 +324,8 @@ export default function AIGeneratorPage() {
               (READY hone par). Purani approval clear ho jayegi — phir WhatsApp approval bhejein.
             </div>
           )}
-          <MediaStudio initialItemId={queryItemId} />
+          <GeminiConnectionCard onChanged={refreshAiStatus} className="mb-6" />
+          <MediaStudio initialItemId={queryItemId} refreshSignal={geminiRefreshTick} />
         </div>
       </div>
     );
@@ -307,6 +344,8 @@ export default function AIGeneratorPage() {
           </div>
 
           {statusBanner}
+
+          <GeminiConnectionCard onChanged={refreshAiStatus} className="my-5" />
 
           {queryItemId && (
             <div className="mb-5 p-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-900 text-sm">

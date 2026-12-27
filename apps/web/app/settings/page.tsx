@@ -484,9 +484,10 @@ export default function SettingsPage() {
               <Shield className="w-6 h-6 text-slate-700" /> Settings &amp; Account
             </h1>
             <p className="text-slate-600 mt-1">
-              Profile, password, AI status aur fal.ai generation setup. Social accounts, Google Ads, WhatsApp aur
-              OAuth keys ab <Link href="/social" className="font-medium text-blue-600 hover:underline">Social</Link> page
-              par manage hote hain.
+              Profile, password, AI status aur fal.ai generation setup. Google Gemini API key AI Generator me save
+              hoti hai. Social accounts, Google Ads, WhatsApp aur OAuth keys ab{' '}
+              <Link href="/social" className="font-medium text-blue-600 hover:underline">Social</Link> page par manage
+              hote hain.
             </p>
           </div>
           <button
@@ -600,7 +601,14 @@ export default function SettingsPage() {
               </div>
               {ai ? (
                 <p className="text-sm text-slate-600">
-                  Provider: <span className="font-medium">{ai.provider}</span>
+                  Provider:{' '}
+                  <span className="font-medium">
+                    {ai.provider === 'gemini'
+                      ? 'Google Gemini'
+                      : ai.provider === 'nemotron'
+                        ? 'NVIDIA Nemotron'
+                        : ai.provider}
+                  </span>
                   {ai.model ? <> · Model: <span className="font-medium">{ai.model}</span></> : null}
                   {ai.message ? <> · {ai.message}</> : null}
                 </p>
@@ -610,6 +618,20 @@ export default function SettingsPage() {
               <p className="text-xs text-slate-500 mt-2">
                 MOCK mode generates simulated suggestions for development. AI output must still be approved by the owner before publishing.
               </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Link
+                  href="/content/generate"
+                  className="px-3 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium inline-flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" /> Open AI Generator (Gemini connection)
+                </Link>
+                <Link
+                  href="/content/generate?tab=media"
+                  className="px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" /> Image &amp; Video Studio
+                </Link>
+              </div>
             </div>
           </div>
         )}

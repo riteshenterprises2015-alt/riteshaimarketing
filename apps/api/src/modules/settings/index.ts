@@ -14,7 +14,9 @@ import {
 import {
   deleteIntegrationConfig,
   FAL_INTEGRATION_PROVIDER,
+  GEMINI_INTEGRATION_PROVIDER,
   getFalIntegrationSummary,
+  getGeminiIntegrationSummary,
   getGoogleAdsIntegrationSummary,
   getGoogleIntegrationSummary,
   getLinkedInIntegrationSummary,
@@ -26,8 +28,10 @@ import {
   readStoredGoogleConfig,
   readStoredLinkedInConfig,
   readStoredWhatsAppConfig,
+  resolveGeminiConfig,
   resolveWhatsAppConfig,
   saveFalConfig,
+  saveGeminiConfig,
   saveGoogleAdsConfig,
   saveGoogleConfig,
   saveLinkedInConfig,
@@ -38,6 +42,11 @@ import {
   WhatsAppProviderId,
 } from '../../services/integrations';
 import { normalizePhoneNumber, toTwilioAddress, whatsAppService } from '../../services/whatsapp';
+import {
+  geminiDefaultImageModel,
+  geminiDefaultTextModel,
+  verifyGeminiConnection,
+} from '../../services/gemini';
 
 const router = Router();
 
@@ -67,9 +76,10 @@ router.get(
   authorize('owner'),
   async (_req: Request, res: Response) => {
     const meta = await getMetaIntegrationSummary();
-    const [whatsapp, fal, google, googleAds, linkedin] = await Promise.all([
+    const [whatsapp, fal, gemini, google, googleAds, linkedin] = await Promise.all([
       getWhatsAppIntegrationSummary(),
       getFalIntegrationSummary(),
+      getGeminiIntegrationSummary(),
       getGoogleIntegrationSummary(),
       getGoogleAdsIntegrationSummary(),
       getLinkedInIntegrationSummary(),
@@ -78,6 +88,7 @@ router.get(
       meta,
       whatsapp,
       fal,
+      gemini,
       google,
       googleAds,
       linkedin,
@@ -505,6 +516,131 @@ router.delete(
           : 'Saved fal.ai API key removed. AI image/video generation is now disabled until a key is saved.'
         : 'No saved fal.ai API key was found.',
       fal,
+    });
+  }
+);
+
+// ============================================================================
+// Google Gemini API key — AI Generator text + image generation
+// Owner-only, stored encrypted, overrides GEMINI_API_KEY env. The key is never
+// returned by any endpoint (only a masked summary + live verification checks).
+// ============================================================================
+
+const GeminiSetupSchema = z.object({
+  apiKey: z
+    .string()
+    .trim()
+    .min(10, 'Gemini API key looks too short. Copy the full key from Google AI Studio.')
+    .max(500, 'Gemini API key is too long.'),
+});
+
+router.put(
+  '/settings/integrations/gemini',
+  authenticate,
+  authorize('owner'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const parsed = GeminiSetupSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid Gemini API key' });
+    }
+    const apiKey = parsed.data.apiKey.replace(/^["']|["']$/g, '').trim();
+    if (/\s/.test(apiKey)) {
+      return res.status(400).json({ error: 'Gemini API key must not contain spaces or line breaks.' });
+    }
+    const saved = await saveGeminiConfig(apiKey, req.user!.id);
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'integration_config_updated',
+        resourceType: 'integration_config',
+        resourceId: saved.id,
+        details: { provider: GEMINI_INTEGRATION_PROVIDER, keySaved: true },
+      },
+    });
+    res.json({
+      message:
+        'Gemini API key saved (encrypted). AI Generator can now use Google Gemini for text and image generation. Run "Verify connection" to confirm it works.',
+      gemini: await getGeminiIntegrationSummary(),
+    });
+  }
+);
+
+router.post(
+  '/settings/integrations/gemini/verify',
+  authenticate,
+  authorize('owner'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const cfg = await resolveGeminiConfig();
+      const result = await verifyGeminiConnection({
+        apiKey: cfg.apiKey || '',
+        textModel: geminiDefaultTextModel(),
+        imageModel: geminiDefaultImageModel().id,
+      });
+      await db.auditLog
+        .create({
+          data: {
+            userId: req.user!.id,
+            action: 'integration_config_verified',
+            resourceType: 'integration_config',
+            resourceId: GEMINI_INTEGRATION_PROVIDER,
+            details: {
+              provider: GEMINI_INTEGRATION_PROVIDER,
+              ok: result.ok,
+              source: cfg.source,
+              textModel: result.textModel,
+              imageModel: result.imageModel,
+            },
+          },
+        })
+        .catch(() => {});
+      res.json({
+        ...result,
+        source: cfg.source,
+        configured: cfg.configured,
+        message: result.ok
+          ? `Google Gemini connection verified — text model (${result.textModel}) and image model (${result.imageModel}) are available.`
+          : result.error || 'Google Gemini connection could not be verified.',
+      });
+    } catch (err: any) {
+      res.status(502).json({
+        ok: false,
+        keyValid: false,
+        checks: [],
+        error: err?.message || 'Could not verify Google Gemini connection right now',
+      });
+    }
+  }
+);
+
+router.delete(
+  '/settings/integrations/gemini',
+  authenticate,
+  authorize('owner'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const existing = await db.integrationConfig.findUnique({
+      where: { provider: GEMINI_INTEGRATION_PROVIDER },
+    });
+    if (existing) {
+      await deleteIntegrationConfig(GEMINI_INTEGRATION_PROVIDER);
+      await db.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'integration_config_deleted',
+          resourceType: 'integration_config',
+          resourceId: existing.id,
+          details: { provider: GEMINI_INTEGRATION_PROVIDER },
+        },
+      });
+    }
+    const gemini = await getGeminiIntegrationSummary();
+    res.json({
+      message: existing
+        ? gemini.configured
+          ? 'Saved Gemini API key removed. The server GEMINI_API_KEY env is still active.'
+          : 'Saved Gemini API key removed. Google Gemini text & image generation is now disabled until a key is saved.'
+        : 'No saved Gemini API key was found.',
+      gemini,
     });
   }
 );

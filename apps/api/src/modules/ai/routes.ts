@@ -5,6 +5,7 @@ import { authenticate, authorize, AuthenticatedRequest } from '../../middleware/
 import { validateBody } from '../../middleware/validation';
 import { AIGenerateSchema, AIApplyToContentSchema } from '../../shared';
 import { aiService, AIGenerateInput } from '../../services/ai';
+import { GeminiApiError } from '../../services/gemini';
 
 const router = Router();
 
@@ -51,6 +52,7 @@ router.post(
           details: {
             contentType: input.contentType,
             mock: output.mock,
+            provider: output.provider,
             model: output.model,
             topic: input.topic,
           },
@@ -60,10 +62,15 @@ router.post(
       res.json({
         ...output,
         message: output.mock
-          ? 'Generated with MOCK AI. Set NEMOTRON_API_KEY and MOCK_AI=false for real generation.'
-          : 'Generated with Nemotron 3.5 Lightning.',
+          ? 'Generated with MOCK AI. Paste a Google Gemini API key in AI Generator (or set NEMOTRON_API_KEY and MOCK_AI=false) for real generation.'
+          : output.provider === 'gemini'
+            ? `Generated with Google Gemini (${output.model}).`
+            : `Generated with Nemotron (${output.model}).`,
       });
     } catch (err: any) {
+      if (err instanceof GeminiApiError) {
+        return res.status(err.httpStatus).json({ error: err.message, code: err.code });
+      }
       res.status(500).json({ error: err.message || 'AI generation failed' });
     }
   }
@@ -155,15 +162,11 @@ router.get(
   '/status',
   authenticate,
   async (_req, res) => {
-    res.json({
-      provider: aiService.isMock() ? 'mock' : 'nemotron',
-      model: aiService.isMock() ? 'mock-ai-v1' : 'nemotron-3.5-lightning',
-      mock: aiService.isMock(),
-      configured: !aiService.isMock(),
-      message: aiService.isMock()
-        ? 'Running in MOCK mode. Set NEMOTRON_API_KEY and MOCK_AI=false for real generation.'
-        : 'Connected to Nemotron 3.5 Lightning.',
-    });
+    try {
+      res.json(await aiService.getStatus());
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Could not load AI status' });
+    }
   }
 );
 

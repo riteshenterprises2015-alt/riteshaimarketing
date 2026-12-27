@@ -5,6 +5,7 @@
  * env vars so the owner can go live from Settings without a redeploy:
  * - provider "whatsapp": Twilio WhatsApp or Meta WhatsApp Cloud API settings
  * - provider "fal": fal.ai API key for Wan 2.2 / LTX / Nano Banana models
+ * - provider "gemini": Google Gemini API key for AI Generator text + image generation
  * - provider "google": Google Cloud OAuth client used by YouTube + Google Ads
  * - provider "google_ads": Google Ads account/customer ids + OAuth refresh token
  * - provider "linkedin": LinkedIn app Client ID/Secret used by the LinkedIn Connect flow
@@ -16,9 +17,17 @@ import { env } from '../../config';
 import { db } from '../../lib/db';
 import { decrypt, encrypt } from '../../lib/encryption';
 import { logger } from '../../lib/logger';
+import {
+  GEMINI_API_KEY_URL,
+  GEMINI_IMAGE_MODELS,
+  GEMINI_TEXT_MODELS,
+  geminiDefaultImageModel,
+  geminiDefaultTextModel,
+} from '../gemini';
 
 export const WHATSAPP_INTEGRATION_PROVIDER = 'whatsapp';
 export const FAL_INTEGRATION_PROVIDER = 'fal';
+export const GEMINI_INTEGRATION_PROVIDER = 'gemini';
 export const GOOGLE_INTEGRATION_PROVIDER = 'google';
 export const GOOGLE_ADS_INTEGRATION_PROVIDER = 'google_ads';
 export const LINKEDIN_INTEGRATION_PROVIDER = 'linkedin';
@@ -365,6 +374,108 @@ export async function saveFalConfig(apiKey: string, userId: string) {
     create: {
       provider: FAL_INTEGRATION_PROVIDER,
       appId: 'fal.ai',
+      appSecretEncrypted: encrypt(JSON.stringify(payload)),
+      updatedBy: userId,
+    },
+  });
+}
+
+// ============================================================================
+// Google Gemini API key (AI Generator text + image generation)
+// Saved encrypted by the owner; overrides GEMINI_API_KEY env at runtime.
+// ============================================================================
+
+export interface StoredGeminiConfig {
+  apiKey: string;
+  savedAt?: string;
+}
+
+export interface ResolvedGeminiConfig {
+  configured: boolean;
+  source: 'database' | 'environment' | 'none';
+  apiKey?: string;
+  updatedAt?: string | null;
+  error?: string;
+}
+
+export interface GeminiIntegrationSummary {
+  provider: typeof GEMINI_INTEGRATION_PROVIDER;
+  name: string;
+  configured: boolean;
+  source: 'database' | 'environment' | 'none';
+  envManaged: boolean;
+  textModel: string;
+  imageModel: string;
+  textModels: { id: string; label: string; description: string }[];
+  imageModels: string[];
+  apiKeyUrl: string;
+  updatedAt: string | null;
+  error: string | null;
+}
+
+/** Decrypted stored Gemini key (used by tests + summary helpers). */
+export async function readStoredGeminiConfig(): Promise<StoredGeminiConfig | null> {
+  const stored = await readStoredConfig<StoredGeminiConfig>(GEMINI_INTEGRATION_PROVIDER);
+  return stored.data;
+}
+
+/** Resolve the active Gemini API key: saved IntegrationConfig first, then GEMINI_API_KEY env. */
+export async function resolveGeminiConfig(): Promise<ResolvedGeminiConfig> {
+  const stored = await readStoredConfig<StoredGeminiConfig>(GEMINI_INTEGRATION_PROVIDER);
+  if (stored.data?.apiKey && stored.data.apiKey.trim()) {
+    return {
+      configured: true,
+      source: 'database',
+      apiKey: stored.data.apiKey.trim(),
+      updatedAt: stored.updatedAt ? stored.updatedAt.toISOString() : null,
+    };
+  }
+  const envKey = (env.GEMINI_API_KEY || '').trim();
+  if (envKey) {
+    return { configured: true, source: 'environment', apiKey: envKey, updatedAt: null };
+  }
+  if (stored.error) {
+    return {
+      configured: false,
+      source: 'database',
+      updatedAt: stored.updatedAt ? stored.updatedAt.toISOString() : null,
+      error: stored.error,
+    };
+  }
+  return { configured: false, source: 'none', updatedAt: null };
+}
+
+/** Safe Gemini connection summary for UI/status APIs (key is never returned). */
+export async function getGeminiIntegrationSummary(): Promise<GeminiIntegrationSummary> {
+  const cfg = await resolveGeminiConfig();
+  return {
+    provider: GEMINI_INTEGRATION_PROVIDER,
+    name: 'Google Gemini API — Text + Image Generation',
+    configured: cfg.configured,
+    source: cfg.source,
+    envManaged: cfg.source === 'environment',
+    textModel: geminiDefaultTextModel(),
+    imageModel: geminiDefaultImageModel().id,
+    textModels: GEMINI_TEXT_MODELS.map((m) => ({ id: m.id, label: m.label, description: m.description })),
+    imageModels: GEMINI_IMAGE_MODELS.map((m) => m.id),
+    apiKeyUrl: GEMINI_API_KEY_URL,
+    updatedAt: cfg.updatedAt ?? null,
+    error: cfg.error ?? null,
+  };
+}
+
+export async function saveGeminiConfig(apiKey: string, userId: string) {
+  const payload: StoredGeminiConfig = { apiKey: apiKey.trim(), savedAt: new Date().toISOString() };
+  return db.integrationConfig.upsert({
+    where: { provider: GEMINI_INTEGRATION_PROVIDER },
+    update: {
+      appId: 'gemini',
+      appSecretEncrypted: encrypt(JSON.stringify(payload)),
+      updatedBy: userId,
+    },
+    create: {
+      provider: GEMINI_INTEGRATION_PROVIDER,
+      appId: 'gemini',
       appSecretEncrypted: encrypt(JSON.stringify(payload)),
       updatedBy: userId,
     },

@@ -90,7 +90,8 @@ const TOC = [
   { id: 'linkedin', label: '5. LinkedIn' },
   { id: 'whatsapp', label: '6. WhatsApp approval delivery' },
   { id: 'approvals', label: '7. Approval & publishing' },
-  { id: 'troubleshooting', label: '8. Common errors & fixes' },
+  { id: 'ai-gemini', label: '8. AI Generator — Google Gemini' },
+  { id: 'troubleshooting', label: '9. Common errors & fixes' },
 ];
 
 export default function HelpPage() {
@@ -104,8 +105,9 @@ export default function HelpPage() {
               <BookOpen className="w-7 h-7 text-blue-600" /> Help &amp; Setup Guide
             </h1>
             <p className="text-slate-600 mt-2">
-              Har social account (Facebook Page, Instagram, YouTube, Google Ads, LinkedIn) aur WhatsApp approval delivery
-              ko connect karne ka step-by-step guide — screenshots ke saath, Hinglish me. Login ke baad aap seedha{' '}
+              Har social account (Facebook Page, Instagram, YouTube, Google Ads, LinkedIn), AI Generator ka Google
+              Gemini (text + image) connection aur WhatsApp approval delivery ka step-by-step guide — screenshots ke
+              saath, Hinglish me. Login ke baad aap seedha{' '}
               <span className="font-medium text-slate-800">Social → Connect &amp; Setup</span> par pahunchte hain jahan{' '}
               <span className="font-medium text-slate-800">Auto Setup Assistant</span> real status check karke agla exact
               step batata hai.
@@ -687,10 +689,88 @@ export default function HelpPage() {
               </Note>
             </section>
 
-            {/* 8. Troubleshooting */}
+            {/* 8. AI Generator — Google Gemini */}
+            <section id="ai-gemini" className="scroll-mt-24 bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+              <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-blue-600" /> 8. AI Generator — Google Gemini API connection (text + image)
+              </h2>
+              <p className="text-sm text-slate-600 mt-1">
+                AI Generator me text aur image dono ke liye Google Gemini ka real connection owner khud UI se save kar
+                sakta hai — Vercel env badalne ki zaroorat nahi.
+              </p>
+              <div className="mt-4 space-y-4">
+                <Step n={1} title="AI Generator kholein">
+                  <p>
+                    Sidebar se <strong>AI Generator</strong> kholein (Text Generator aur Image &amp; Video dono tabs par){' '}
+                    <strong>Google Gemini API Connection</strong> card dikhta hai. Card sirf owner ke liye editable hai;
+                    baaki roles ko read-only status dikhta hai.
+                  </p>
+                </Step>
+                <Step n={2} title="Google AI Studio se API key copy karein">
+                  <p>
+                    Card me diye link <strong>Google AI Studio → Get API key</strong> (
+                    <a
+                      href="https://aistudio.google.com/app/apikey"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-600 underline"
+                    >
+                      aistudio.google.com/app/apikey
+                    </a>
+                    ) kholein, key create karein aur copy karein. Key sirf save ke waqt browser se API ko jaati hai;
+                    server par encrypted store hoti hai aur kisi bhi API response me wapas nahi bheji jaati.
+                  </p>
+                </Step>
+                <Step n={3} title="Key paste karke Save & Verify dabayein">
+                  <p>
+                    Card kholein → key paste karein → <strong>Save &amp; Verify</strong>. Save hote hi auto-check chalta
+                    hai aur teen checks dikhte hain: API key valid hai ya nahi, chuna hua text model available hai ya
+                    nahi, aur image model available hai ya nahi. Fail hone par exact Google error dikhta hai.
+                  </p>
+                </Step>
+                <Step n={4} title="Text aur Image generation use karein">
+                  <p>
+                    Text Generator me banner <strong>Mock AI mode</strong> se hat kar <strong>Google Gemini</strong>{' '}
+                    connected dikhne lagta hai. Image &amp; Video Studio me <strong>Google Gemini</strong> provider card
+                    connected ho jata hai aur Gemini image models (default Nano Banana 2 /{' '}
+                    <code className="text-xs bg-slate-100 px-1 rounded">gemini-3.1-flash-image</code>) generate ke liye
+                    select ho sakte hain. Generated image Postgres me save hoti hai aur Media Library me dikhti hai.
+                  </p>
+                </Step>
+                <Step n={5} title="Key verify / badalna / remove karna">
+                  <p>
+                    Card me <strong>Verify</strong> se dobara live check chala sakte hain, nayi key save kar sakte hain,
+                    ya <strong>Remove</strong> se saved key hata sakte hain. Server env{' '}
+                    <code className="text-xs bg-slate-100 px-1 rounded">GEMINI_API_KEY</code> set ho to owner-saved key
+                    remove karne ke baad bhi Gemini env fallback se chalu rehta hai (card sach me source dikhata hai).
+                  </p>
+                </Step>
+              </div>
+              <Note tone="info">
+                Gemini key save hone par bhi koi silent fallback nahi hota: agar Google key invalid, API disabled, rate
+                limit/billing ya model not found error de, to wahi exact error AI Generator me dikhta hai. Bina Gemini
+                key ke Text Generator labeled Mock AI mode me hi rehta hai.
+              </Note>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Link
+                  href="/content/generate"
+                  className="px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium inline-flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-4 h-4" /> Open AI Generator <ArrowRight className="w-4 h-4" />
+                </Link>
+                <Link
+                  href="/content/generate?tab=media"
+                  className="px-4 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium inline-flex items-center gap-1.5"
+                >
+                  <KeyRound className="w-4 h-4" /> Image &amp; Video Studio (Gemini models)
+                </Link>
+              </div>
+            </section>
+
+            {/* 9. Troubleshooting */}
             <section id="troubleshooting" className="scroll-mt-24 bg-white rounded-xl border border-slate-200 shadow-sm p-6">
               <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-                <HelpCircle className="w-5 h-5 text-slate-700" /> 8. Common errors &amp; quick fixes
+                <HelpCircle className="w-5 h-5 text-slate-700" /> 9. Common errors &amp; quick fixes
               </h2>
               <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
                 {[
@@ -717,6 +797,14 @@ export default function HelpPage() {
                   {
                     title: 'Publish fail hua par approval tha',
                     body: 'Social → Publish & History me error message padhein. Instagram ko downloadable image/video file chahiye (YouTube page link seedha IG par publish nahi hota); fix/approved content ke saath Retry dabayein.',
+                  },
+                  {
+                    title: 'Gemini “API key invalid” ya “API not enabled” error',
+                    body: 'AI Generator ke Google Gemini card me poora key (bina extra space) dobara paste karein. Agar Google kahe API disabled/restricted hai to Google Cloud Console me “Generative Language API” enable karein ya AI Studio se nayi key banayein, phir Verify dabayein.',
+                  },
+                  {
+                    title: 'Gemini model not found (404) ya rate limit / billing',
+                    body: 'Card ka verify checklist exact model batata hai jo is key ke liye available nahi. Rate limit (429) par Google Cloud billing/quota check karein. Image model generate karte waqt Google ka exact message AI Generator me dikhta hai — koi doosra provider chupke se use nahi hota.',
                   },
                 ].map((item) => (
                   <div key={item.title} className="rounded-lg border border-slate-200 bg-slate-50 p-3">

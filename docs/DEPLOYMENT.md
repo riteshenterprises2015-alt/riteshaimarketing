@@ -274,7 +274,7 @@ All of these are configured as **environment variables on the `riteshe-api` Verc
   - **Current status:** none of the app IDs/secrets are set, so every platform reports `Not configured` on `/social` and the dashboard. App review may be required for production posting scopes (Meta/Instagram and LinkedIn `w_member_social`).
 - **WhatsApp via Twilio** — set `MOCK_WHATSAPP=false`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM=whatsapp:+14155238886` (sandbox) or your approved sender. Join the Twilio Sandbox from the owner's phone (`join <sandbox-code>` sent to the sandbox number), and set the Twilio Sandbox inbound webhook URL to `https://riteshe-api.vercel.app/api/whatsapp/webhook` (HTTP POST). Owner replies `APPROVE`, `REJECT`, `MODIFY <notes>` are processed; numbers are normalized automatically. **Current status:** `MOCK_WHATSAPP=true`, no Twilio credentials — settings show "MOCK mode — not delivered".
 - **WhatsApp via Meta Cloud API** — set `WHATSAPP_PROVIDER=meta-whatsapp-business`, `META_WHATSAPP_TOKEN`, `META_WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN` (already generated in production), and use `https://riteshe-api.vercel.app/api/whatsapp/webhook` as the callback URL (the GET verification handshake is implemented). Business-initiated messages outside the 24-hour customer service window need an approved template.
-- **AI generation** — `MOCK_AI=false`, `NEMOTRON_API_KEY`, `NEMOTRON_BASE_URL`, `NEMOTRON_MODEL`. The AI Generator page currently shows a `MOCK AI mode` banner. Image/video/voiceover flags (`MOCK_IMAGE`, `MOCK_VIDEO`, `MOCK_VOICEOVER`) stay `true` until corresponding provider keys are added.
+- **AI generation — Google Gemini (owner setup option in the app, no redeploy needed):** sign in as the OWNER → **AI Generator** → paste a Google AI Studio API key in the **Google Gemini API Connection** card (shown on both the Text Generator and Image & Video tabs) → **Save & Verify**. The key is stored encrypted in `IntegrationConfig` (provider `gemini`), is never returned by the API, and is checked live for the key, text model and image model. It powers both AI Generator text (`gemini-3.5-flash-lite` default) and Image & Video Studio native image generation (Nano Banana 2 / `gemini-3.1-flash-image` default, images stored in Postgres `MediaBlob`). Server env `GEMINI_API_KEY` remains a fallback when no key is saved in the UI; `GEMINI_TEXT_MODEL`, `GEMINI_IMAGE_MODEL` and `GEMINI_BASE_URL` are optional overrides. With no Gemini key the Text Generator stays in labeled `MOCK AI mode`; real Gemini errors (invalid key, API disabled, 429 billing/quota, model 404) are surfaced and never silently swapped for mock. Nemotron (`MOCK_AI=false`, `NEMOTRON_API_KEY`, `NEMOTRON_BASE_URL`, `NEMOTRON_MODEL`) is only used when no Gemini key is configured. Image/video/voiceover mock flags (`MOCK_IMAGE`, `MOCK_VIDEO`, `MOCK_VOICEOVER`) stay `true`.
 - **Ads** — Google Ads: `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET`, `GOOGLE_ADS_REFRESH_TOKEN`, `GOOGLE_ADS_LOGIN_CUSTOMER_ID`. Meta Ads: `META_APP_ID`, `META_APP_SECRET`, `META_ACCESS_TOKEN`, `META_AD_ACCOUNT_ID`. Keep `GOOGLE_ADS_REQUIRE_OWNER_APPROVAL=true` and `META_ADS_REQUIRE_OWNER_APPROVAL=true` so no campaign spend happens without owner approval. The `/ads` page labels both providers "not configured" and reports unconfigured accounts with HTTP 200 `{ configured: false, error }`.
 - **Media storage (optional)** — Supabase Storage is S3-compatible: `STORAGE_PROVIDER=s3`, `S3_ENDPOINT=https://<project-ref>.supabase.co/storage/v1/s3`, `S3_REGION=<project-region>`, `S3_BUCKET=<bucket>`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (Project Settings → Storage → S3 access keys). `/health` reports `storage: "not-configured"` until this is set.
 
@@ -342,15 +342,23 @@ All variables from `.env.example` must be set. Never commit `.env`.
 
 Password reset tokens are 256-bit random values; only their SHA-256 hash is stored on `User.passwordResetTokenHash` (with `passwordResetExpiresAt`), single-use, and cleared on any successful reset or password change. `/api/auth/password-reset/status` is public and only exposes whether email/recovery is configured.
 
-### AI Services (set `MOCK_AI=false` for real)
+### AI Services (Google Gemini + NVIDIA Nemotron)
+
+The owner can save the Gemini key directly in **AI Generator → Google Gemini API Connection** (encrypted in `IntegrationConfig` provider `gemini`; saved key takes priority over env). The env vars below are the server fallback / optional overrides.
 
 | Variable | Description |
 |----------|-------------|
-| `NEMOTRON_API_KEY` | NVIDIA Nemotron API key |
+| `GEMINI_API_KEY` | Google Gemini API key fallback (used only when no key is saved in AI Generator) — powers both text and image generation |
+| `GEMINI_BASE_URL` | Optional Gemini API base URL override (default `https://generativelanguage.googleapis.com`) |
+| `GEMINI_TEXT_MODEL` | Optional default text model override (default `gemini-3.5-flash-lite`; unknown values fall back to default) |
+| `GEMINI_IMAGE_MODEL` | Optional default image model override (default `gemini-3.1-flash-image`; unknown values fall back to default) |
+| `NEMOTRON_API_KEY` | NVIDIA Nemotron API key (used only when no Gemini key is configured and `MOCK_AI=false`) |
 | `NEMOTRON_BASE_URL` | Nemotron API base URL |
 | `IMAGE_API_KEY` | Image generation API key |
 | `VIDEO_API_KEY` | Video generation API key |
 | `VOICEOVER_API_KEY` | Voiceover API key |
+
+Gemini model availability changes on Google's side; the **Verify** button in AI Generator checks the key plus the configured text and image models and reports model 404 / API-disabled / invalid-key errors honestly. Gemini text and image failures never silently fall back to Nemotron or mock output.
 
 ### WhatsApp (Twilio or Meta)
 

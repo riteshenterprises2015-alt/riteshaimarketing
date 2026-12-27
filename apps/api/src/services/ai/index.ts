@@ -1,13 +1,23 @@
 /**
  * AI Content Generation Service
- * Supports NVIDIA Nemotron 3.5 Lightning (real) and labeled mock responses (dev).
+ * Providers (resolved at call time, in order):
+ *  1. Google Gemini — owner-saved encrypted key in AI Generator, else GEMINI_API_KEY env
+ *  2. NVIDIA Nemotron 3.5 Lightning — NEMOTRON_API_KEY + MOCK_AI=false
+ *  3. Labeled mock responses (dev only)
  *
- * Rule: Mock responses are clearly labeled. Real API calls require NEMOTRON_API_KEY
- * and MOCK_AI=false in .env.
+ * Rule: Mock responses are clearly labeled. Real provider errors are surfaced
+ * honestly and never silently replaced with mock output.
  */
 
 import { env } from '../../config';
 import { logger } from '../../lib/logger';
+import {
+  GEMINI_TEXT_MODELS,
+  generateGeminiText,
+  geminiDefaultImageModel,
+  geminiDefaultTextModel,
+} from '../gemini';
+import { resolveGeminiConfig } from '../integrations';
 
 // ============================================================================
 // Types
@@ -41,13 +51,40 @@ export interface AIGenerateInput {
   numVariations?: number;
 }
 
+export type AIProvider = 'gemini' | 'nemotron' | 'mock';
+
 export interface AIGenerateOutput {
   contentType: ContentType;
   result: any;
   mock: boolean; // true if this came from the mock service
+  provider: AIProvider;
   model?: string;
   generatedAt: string;
 }
+
+export interface AIStatus {
+  provider: AIProvider;
+  model: string;
+  mock: boolean;
+  configured: boolean;
+  message: string;
+  gemini: {
+    configured: boolean;
+    source: 'database' | 'environment' | 'none';
+    updatedAt: string | null;
+    error: string | null;
+    textModel: string;
+    imageModel: string;
+    textModels: { id: string; label: string; description: string }[];
+  };
+  nemotron: {
+    configured: boolean;
+    model: string;
+  };
+}
+
+const AI_SYSTEM_PROMPT =
+  'You are an expert AI marketing assistant for Ritesh Enterprises, MargERP software partner in India.';
 
 // ============================================================================
 // Nemotron (real) client
@@ -426,40 +463,135 @@ const mockAI = new MockAIService();
 // Service factory
 // ============================================================================
 
-export class AIService {
-  private provider: NemotronClient | MockAIService;
+export interface ResolvedAIProvider {
+  provider: AIProvider;
+  model: string;
+  /** Only set for provider === 'gemini'. Never returned by API responses. */
+  apiKey?: string;
+  geminiSource?: 'database' | 'environment' | 'none';
+}
 
-  constructor() {
-    // Use Nemotron if configured and not mock; otherwise mock
-    if (nemotron.isConfigured()) {
-      this.provider = nemotron;
-      logger.info({ model: nemotron.model }, 'AI service: Nemotron (real)');
-    } else {
-      this.provider = mockAI;
-      logger.info({ mock: true }, 'AI service: Mock (dev)');
-    }
+export class AIService {
+  /**
+   * Synchronous env-level check (no DB read): true when only mock would run
+   * using environment config. A Gemini key saved from AI Generator lives in
+   * the database and is resolved asynchronously by generate() / getStatus().
+   */
+  isMock(): boolean {
+    if ((env.GEMINI_API_KEY || '').trim()) return false;
+    return !nemotron.isConfigured();
   }
 
-  isMock(): boolean {
-    return this.provider === mockAI;
+  /** Resolve the active text provider at call time: Gemini → Nemotron → mock. */
+  async resolveProvider(): Promise<ResolvedAIProvider> {
+    const geminiCfg = await resolveGeminiConfig();
+    if (geminiCfg.configured && geminiCfg.apiKey) {
+      return {
+        provider: 'gemini',
+        model: geminiDefaultTextModel(),
+        apiKey: geminiCfg.apiKey,
+        geminiSource: geminiCfg.source,
+      };
+    }
+    if (nemotron.isConfigured()) {
+      return { provider: 'nemotron', model: nemotron.model };
+    }
+    return { provider: 'mock', model: 'mock-ai-v1', geminiSource: 'none' };
+  }
+
+  async getStatus(): Promise<AIStatus> {
+    const geminiCfg = await resolveGeminiConfig();
+    const provider = await this.resolveProvider();
+    const textModel = geminiDefaultTextModel();
+    const imageModel = geminiDefaultImageModel().id;
+    const geminiReady = provider.provider === 'gemini';
+    const nemotronReady = nemotron.isConfigured();
+
+    let message: string;
+    if (provider.provider === 'gemini') {
+      message =
+        provider.geminiSource === 'database'
+          ? `Connected to Google Gemini (${textModel}). Text + image generation available.`
+          : `Connected to Google Gemini via GEMINI_API_KEY env (${textModel}). Text + image generation available.`;
+    } else if (provider.provider === 'nemotron') {
+      message = `Connected to Nemotron (${nemotron.model}) for text. Add a Google Gemini API key for Gemini text + image generation.`;
+    } else {
+      message =
+        'MOCK mode: no AI provider is connected. Paste a Google Gemini API key in AI Generator (or set NEMOTRON_API_KEY with MOCK_AI=false) for real generation.';
+      if (geminiCfg.error) message = `${geminiCfg.error} ${message}`;
+    }
+
+    return {
+      provider: provider.provider,
+      model: provider.model,
+      mock: provider.provider === 'mock',
+      configured: provider.provider !== 'mock',
+      message,
+      gemini: {
+        configured: geminiReady,
+        source: geminiCfg.source,
+        updatedAt: geminiCfg.updatedAt ?? null,
+        error: geminiCfg.error ?? null,
+        textModel,
+        imageModel,
+        textModels: GEMINI_TEXT_MODELS.map((m) => ({ id: m.id, label: m.label, description: m.description })),
+      },
+      nemotron: {
+        configured: nemotronReady,
+        model: nemotron.model,
+      },
+    };
   }
 
   async generate(input: AIGenerateInput): Promise<AIGenerateOutput> {
     const prompt = await nemotron.buildPrompt(input);
-    // Dispatch mock by contentType (prompt keyword matching is unreliable)
-    if (this.provider === mockAI) {
-      mockAI.setLastContentType(input.contentType);
+    const resolved = await this.resolveProvider();
+    const systemInstruction = AI_SYSTEM_PROMPT;
+
+    if (resolved.provider === 'gemini') {
+      const result = await generateGeminiText({
+        apiKey: resolved.apiKey!,
+        model: resolved.model,
+        prompt,
+        systemInstruction,
+      });
+      return {
+        contentType: input.contentType,
+        result: result.text,
+        mock: false,
+        provider: 'gemini',
+        model: resolved.model,
+        generatedAt: new Date().toISOString(),
+      };
     }
-    const content = await this.provider.generateChat([
-      { role: 'system', content: 'You are an expert AI marketing assistant for Ritesh Enterprises, MargERP software partner in India.' },
+
+    if (resolved.provider === 'nemotron') {
+      const content = await nemotron.generateChat([
+        { role: 'system', content: systemInstruction },
+        { role: 'user', content: prompt },
+      ]);
+      return {
+        contentType: input.contentType,
+        result: content,
+        mock: false,
+        provider: 'nemotron',
+        model: nemotron.model,
+        generatedAt: new Date().toISOString(),
+      };
+    }
+
+    // Dispatch mock by contentType (prompt keyword matching is unreliable)
+    mockAI.setLastContentType(input.contentType);
+    const content = await mockAI.generateChat([
+      { role: 'system', content: systemInstruction },
       { role: 'user', content: prompt },
     ]);
-
     return {
       contentType: input.contentType,
       result: content,
-      mock: this.isMock(),
-      model: this.isMock() ? 'mock-ai-v1' : nemotron.model,
+      mock: true,
+      provider: 'mock',
+      model: 'mock-ai-v1',
       generatedAt: new Date().toISOString(),
     };
   }
