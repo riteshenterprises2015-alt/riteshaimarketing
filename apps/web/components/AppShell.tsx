@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { isAdminOrOwner, isAuthenticated } from '@/lib/auth';
-import { api } from '@/lib/api';
+import { api, restoreSession } from '@/lib/api';
 
 const PUBLIC_PATHS = ['/', '/login', '/register', '/forgot-password', '/reset-password'];
 
@@ -19,12 +19,26 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       setAuthed(true);
       return;
     }
-    if (!isAuthenticated()) {
-      setAuthed(false);
-      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+    if (isAuthenticated()) {
+      setAuthed(true);
       return;
     }
-    setAuthed(true);
+    // Access token missing/expired (15 min TTL) — try the httpOnly refresh
+    // cookie once before sending the user to login.
+    let cancelled = false;
+    (async () => {
+      const ok = await restoreSession();
+      if (cancelled) return;
+      if (ok) {
+        setAuthed(true);
+      } else {
+        setAuthed(false);
+        router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [pathname, isPublic, router]);
 
   // Keep scheduled posts on time: while an owner/admin has the dashboard open,

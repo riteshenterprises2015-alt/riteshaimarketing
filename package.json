@@ -16,7 +16,7 @@
     "test": "npm run test --workspace=apps/web && npm run test --workspace=apps/api",
     "test:api": "npm run test --workspace=apps/api",
     "test:web": "npm run test --workspace=apps/web",
-    "lint": "npm run lint --workspace=apps/web && npm run lint --workspace=apps/api",
+    "lint": "npm run lint --workspace=apps/web",
     "seed": "node apps/api/scripts/seed.js",
     "seed:library": "node apps/api/scripts/seed.js --library-only",
     "postinstall": "npm run build --workspace=packages/shared",

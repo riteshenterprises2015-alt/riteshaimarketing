@@ -1,11 +1,118 @@
-// API origin override (optional). When unset, requests go to the same-origin
-// `/api/*` path which next.config.js rewrites to the Express API server.
-const API_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '');
+// All browser API calls go through this app's own origin (`/api/*`).
+// next.config.js rewrites `/api/:path*` to the Express API. Keeping requests
+// same-origin makes the httpOnly refresh cookie first-party (works in Safari
+// too) and avoids a CORS preflight on every request.
+import { isTokenExpired } from '@/lib/auth';
 
 function resolveUrl(path: string): string {
   if (path.startsWith('http')) return path;
-  const normalized = path.startsWith('/api/') || path === '/api' ? path : `/api${path}`;
-  return API_ORIGIN ? `${API_ORIGIN}${normalized}` : normalized;
+  return path.startsWith('/api/') || path === '/api' ? path : `/api${path}`;
+}
+
+// Endpoints where a 401 means "wrong credentials", not "expired access token".
+const NO_REFRESH_PATHS = [
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/refresh',
+  '/api/auth/forgot-password',
+  '/api/auth/reset-password',
+  '/api/auth/password-reset',
+];
+
+function isNoRefreshPath(path: string): boolean {
+  try {
+    const pathname = path.startsWith('http') ? new URL(path).pathname : resolveUrl(path);
+    return NO_REFRESH_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  } catch {
+    return false;
+  }
+}
+
+function readToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  return localStorage.getItem('access_token');
+}
+
+function storeAccessToken(token: string) {
+  if (typeof window !== 'undefined') localStorage.setItem('access_token', token);
+}
+
+function clearStoredSession() {
+  if (typeof window === 'undefined') return;
+  localStorage.removeItem('access_token');
+  localStorage.removeItem('user');
+}
+
+/** Session expired and cannot be refreshed → send the user back to login once. */
+function redirectToLogin() {
+  if (typeof window === 'undefined') return;
+  clearStoredSession();
+  if (window.location.pathname.startsWith('/login')) return;
+  const next = `${window.location.pathname}${window.location.search}`;
+  window.location.href = `/login?next=${encodeURIComponent(next)}`;
+}
+
+let refreshInFlight: Promise<boolean> | null = null;
+
+/**
+ * Exchange the httpOnly refresh cookie for a fresh access token.
+ * Concurrent 401s share one request so the rotating cookie is not raced.
+ */
+export async function refreshSession(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      try {
+        const res = await fetch('/api/auth/refresh', {
+          method: 'POST',
+          credentials: 'include',
+        });
+        if (!res.ok) return false;
+        const data = await res.json().catch(() => ({} as any));
+        if (typeof data?.accessToken !== 'string' || !data.accessToken) return false;
+        storeAccessToken(data.accessToken);
+        if (data.user) localStorage.setItem('user', JSON.stringify(data.user));
+        return true;
+      } catch {
+        return false;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+  }
+  return refreshInFlight;
+}
+
+/**
+ * Make sure the browser has a usable access token. Called on protected page
+ * load: a locally expired/missing token is restored from the refresh cookie
+ * before redirecting the user to login.
+ */
+export async function restoreSession(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  const token = localStorage.getItem('access_token');
+  if (token && !isTokenExpired(token)) return true;
+  if (token) {
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('user');
+  }
+  return refreshSession();
+}
+
+function buildHeaders(init: HeadersInit | undefined, token: string | null, hasBody: boolean, isForm: boolean) {
+  const headers: Record<string, string> = {};
+  if (init) {
+    const h = init as Record<string, string>;
+    Object.keys(h).forEach((key) => {
+      headers[key] = h[key];
+    });
+  }
+  // Only declare a JSON body when one is actually sent.
+  if (hasBody && !isForm && !headers['Content-Type'] && !headers['content-type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  return headers;
 }
 
 export async function apiRequest(
@@ -13,41 +120,26 @@ export async function apiRequest(
   options: RequestInit = {}
 ): Promise<Response> {
   const url = resolveUrl(path);
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
+  const hasBody = options.body !== undefined && options.body !== null;
+  const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
 
-  // Merge provided headers
-  if (options.headers) {
-    const h = options.headers as Record<string, string>;
-    Object.keys(h).forEach((key) => {
-      headers[key] = h[key];
+  const doFetch = (token: string | null) =>
+    fetch(url, {
+      ...options,
+      credentials: 'include',
+      headers: buildHeaders(options.headers, token, hasBody, isForm),
     });
-  }
 
-  // Attach access token if available (client-side)
-  if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('access_token');
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
+  let response = await doFetch(readToken());
+
+  if (response.status === 401 && !isNoRefreshPath(path) && typeof window !== 'undefined') {
+    const refreshed = await refreshSession();
+    if (refreshed) {
+      response = await doFetch(readToken());
     }
-  }
-
-  const response = await fetch(url, {
-    ...options,
-    headers,
-  });
-
-  // Access token expired/invalid → send the user back to login (except on auth calls).
-  if (
-    response.status === 401 &&
-    typeof window !== 'undefined' &&
-    !path.startsWith('/api/auth/') &&
-    !window.location.pathname.startsWith('/login')
-  ) {
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('user');
-    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+    if (!refreshed || response.status === 401) {
+      redirectToLogin();
+    }
   }
 
   return response;
@@ -100,22 +192,23 @@ export function resolveMediaUrl(url?: string | null): string {
 /** Upload a multipart file (image/video) with the same auth handling as apiJson. */
 export async function apiUpload<T = any>(path: string, formData: FormData): Promise<T> {
   const url = resolveUrl(path);
-  const headers: Record<string, string> = {};
-  if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('access_token');
+
+  const doUpload = (token: string | null) => {
+    const headers: Record<string, string> = {};
     if (token) headers['Authorization'] = `Bearer ${token}`;
-  }
+    return fetch(url, { method: 'POST', body: formData, headers, credentials: 'include' });
+  };
 
-  const response = await fetch(url, { method: 'POST', body: formData, headers });
+  let response = await doUpload(readToken());
 
-  if (
-    response.status === 401 &&
-    typeof window !== 'undefined' &&
-    !window.location.pathname.startsWith('/login')
-  ) {
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('user');
-    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+  if (response.status === 401 && typeof window !== 'undefined') {
+    const refreshed = await refreshSession();
+    if (refreshed) {
+      response = await doUpload(readToken());
+    }
+    if (!refreshed || response.status === 401) {
+      redirectToLogin();
+    }
   }
 
   if (!response.ok) {

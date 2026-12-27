@@ -20,6 +20,7 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { removeToken, getUser, isAuthenticated, AuthUser } from '@/lib/auth';
+import { api } from '@/lib/api';
 
 const NAV_ITEMS = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
@@ -53,7 +54,13 @@ export default function Navbar() {
     else setUser(null);
   }, [pathname]);
 
-  const signOut = () => {
+  const signOut = async () => {
+    // Revoke the refresh cookie on the server too; local cleanup always runs.
+    try {
+      await api.post('/api/auth/logout');
+    } catch {
+      /* proceed with local sign-out even if the API call fails */
+    }
     removeToken();
     router.replace('/login');
   };

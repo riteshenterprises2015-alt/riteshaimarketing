@@ -21,7 +21,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { api } from '@/lib/api';
-import { getUser } from '@/lib/auth';
+import { getUser, isOwner } from '@/lib/auth';
 
 type Platform = 'youtube' | 'facebook' | 'instagram' | 'linkedin';
 
@@ -55,6 +55,7 @@ const STATUS_STYLES: Record<string, { label: string; color: string }> = {
 
 export default function DashboardPage() {
   const [userName, setUserName] = useState('');
+  const [owner, setOwner] = useState(false);
   const [stats, setStats] = useState<Array<{ title: string; value: number | string; color: string; loading: boolean }>>([
     { title: 'Pending Approvals', value: '--', color: 'border-amber-500 text-amber-600 bg-amber-50', loading: true },
     { title: 'Published', value: '--', color: 'border-blue-500 text-blue-600 bg-blue-50', loading: true },
@@ -74,6 +75,7 @@ export default function DashboardPage() {
   useEffect(() => {
     const u = getUser();
     if (u) setUserName(`${u.fullName} (${String(u.role).toUpperCase()})`);
+    setOwner(isOwner());
     const tick = () => setClock(new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }));
     tick();
     const timer = setInterval(tick, 30000);
@@ -305,7 +307,17 @@ export default function DashboardPage() {
                         </button>
                       ) : (
                         <div className="text-[11px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5">
-                          Server OAuth keys are missing in <code>.env</code>. Add the {p.label} app credentials to enable connecting.
+                          {owner ? (
+                            <>
+                              {p.label} abhi connect nahi hai.{' '}
+                              <Link href="/social?tab=setup#setup-keys" className="font-medium underline">
+                                Social → Setup &amp; Keys
+                              </Link>{' '}
+                              me credentials save karke connect karein.
+                            </>
+                          ) : (
+                            <>{p.label} abhi connect nahi hai. Apne owner/admin se connect karne ko kahein.</>
+                          )}
                         </div>
                       )}
                     </div>

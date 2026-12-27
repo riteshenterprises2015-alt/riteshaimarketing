@@ -29,6 +29,12 @@ jobs:
       - name: Build API
         run: npm run build --workspace=apps/api
 
+      - name: Lint Web
+        run: npm run lint --workspace=apps/web
+
+      - name: Test Web
+        run: npm run test --workspace=apps/web
+
       - name: Build Web
         run: npm run build --workspace=apps/web
         env:

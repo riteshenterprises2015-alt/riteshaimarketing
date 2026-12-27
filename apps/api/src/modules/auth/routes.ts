@@ -36,6 +36,16 @@ type DbRole = 'OWNER' | 'ADMIN' | 'MARKETER' | 'VIEWER';
 
 const RESET_ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
 
+// Login brute-force protection: failed attempts only (successful logins do not count).
+const loginLimiter = rateLimit({
+  windowMs: RESET_ATTEMPT_WINDOW_MS,
+  max: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many login attempts. Please wait 15 minutes and try again.' },
+});
+
 // Password reset endpoints are public — keep them strictly rate limited.
 const forgotPasswordLimiter = rateLimit({
   windowMs: RESET_ATTEMPT_WINDOW_MS,
@@ -61,8 +71,8 @@ function normalizeEmail(value: unknown): string {
   return String(value || '').trim().toLowerCase();
 }
 
-function setRefreshCookie(res: any, refreshToken: string) {
-  res.cookie('refresh_token', refreshToken, {
+function refreshCookieOptions() {
+  return {
     httpOnly: true,
     secure: process.env.SESSION_COOKIE_SECURE === 'true',
     sameSite: (process.env.SESSION_COOKIE_SAME_SITE || 'lax') as
@@ -70,15 +80,25 @@ function setRefreshCookie(res: any, refreshToken: string) {
       | 'strict'
       | 'none'
       | boolean,
-    maxAge: 7 * 24 * 60 * 60 * 1000,
     path: '/api/auth/refresh',
+  };
+}
+
+function setRefreshCookie(res: any, refreshToken: string) {
+  res.cookie('refresh_token', refreshToken, {
+    ...refreshCookieOptions(),
+    maxAge: 7 * 24 * 60 * 60 * 1000,
   });
+}
+
+function clearRefreshCookie(res: any) {
+  res.clearCookie('refresh_token', refreshCookieOptions());
 }
 
 /**
  * POST /api/auth/login
  */
-router.post('/login', validateBody(LoginSchema), async (req, res) => {
+router.post('/login', loginLimiter, validateBody(LoginSchema), async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const { password } = req.body as z.infer<typeof LoginSchema>;
 
@@ -215,22 +235,42 @@ router.post('/refresh', async (req, res) => {
 
   try {
     const payload = verifyRefreshToken(refreshToken);
+    // Re-check the account so deactivated/deleted users cannot keep refreshing
+    // and so role changes take effect on the next token.
+    const user = await db.user.findUnique({
+      where: { id: payload.userId },
+      select: { id: true, email: true, fullName: true, role: true, phone: true, isActive: true, deletedAt: true },
+    });
+    if (!user || !user.isActive || user.deletedAt) {
+      clearRefreshCookie(res);
+      return res.status(401).json({ error: 'Invalid refresh token' });
+    }
+
     const accessToken = generateAccessToken({
-      userId: payload.userId,
-      email: payload.email,
-      role: payload.role,
+      userId: user.id,
+      email: user.email,
+      role: user.role,
     });
 
     // Rotate refresh token
     const newRefreshToken = generateRefreshToken({
-      userId: payload.userId,
-      email: payload.email,
-      role: payload.role,
+      userId: user.id,
+      email: user.email,
+      role: user.role,
     });
 
     setRefreshCookie(res, newRefreshToken);
 
-    res.json({ accessToken });
+    res.json({
+      accessToken,
+      user: {
+        id: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        role: user.role,
+        phone: user.phone,
+      },
+    });
   } catch {
     return res.status(401).json({ error: 'Invalid refresh token' });
   }
@@ -261,7 +301,7 @@ router.get('/me', async (req, res) => {
  * POST /api/auth/logout
  */
 router.post('/logout', (_req, res) => {
-  res.clearCookie('refresh_token', { path: '/api/auth/refresh' });
+  clearRefreshCookie(res);
   res.json({ message: 'Logged out' });
 });
 
