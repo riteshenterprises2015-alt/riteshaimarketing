@@ -92,10 +92,14 @@ export async function restoreSession(): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   const token = localStorage.getItem('access_token');
   if (token && !isTokenExpired(token)) return true;
+  const hadSession = !!token || !!localStorage.getItem('user');
   if (token) {
     localStorage.removeItem('access_token');
     localStorage.removeItem('user');
   }
+  // A browser that never logged in / already signed out has no refresh cookie —
+  // skip the pointless 401 request and let the caller redirect straight away.
+  if (!hadSession) return false;
   return refreshSession();
 }
 
