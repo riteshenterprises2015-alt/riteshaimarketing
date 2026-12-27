@@ -355,7 +355,7 @@ export default function ForgotPasswordPage() {
                     />
                   </div>
                   <p className="text-xs text-slate-500 mt-1">
-                    Ye code server ke API environment (PASSWORD_RESET_RECOVERY_CODE) me set hota hai.
+                    Ye code owner/admin ke paas hota hai. Ise kisi ke saath share na karein.
                   </p>
                 </div>
 
