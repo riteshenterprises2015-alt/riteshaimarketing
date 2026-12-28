@@ -25,6 +25,7 @@ import {
 import { googleAdsNotConfiguredMessage, googleAdsService } from '../../services/google-ads';
 import { metaAdsService } from '../../services/meta-ads';
 import {
+  GOOGLE_ADS_INTEGRATION_PROVIDER,
   getGoogleAdsIntegrationSummary,
   readStoredGoogleAdsConfig,
   resolveGoogleAdsConfig,
@@ -506,13 +507,19 @@ router.post(
   authorize('owner'),
   validateBody(GoogleAdsConversionTrackingSchema),
   async (req, res) => {
-    // Conversion tracking setup guidance — stored as audit log entry
+    // Conversion tracking setup guidance — stored as audit log entry.
+    // AuditLog.resourceId is a UUID column, so use the saved Google Ads row id
+    // (or the owner's user id when nothing is saved yet), never 0.
+    const owner = getUser(req)!;
+    const savedAds = await db.integrationConfig
+      .findUnique({ where: { provider: GOOGLE_ADS_INTEGRATION_PROVIDER }, select: { id: true } })
+      .catch(() => null);
     await db.auditLog.create({
       data: {
-        userId: getUser(req)!.id,
+        userId: owner.id,
         action: 'google_ads_conversion_tracking_setup',
         resourceType: 'google_ads_conversion',
-        resourceId: 0 as any,
+        resourceId: savedAds?.id || owner.id,
         details: req.body,
       },
     });

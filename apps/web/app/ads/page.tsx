@@ -77,6 +77,14 @@ const GOOGLE_OAUTH_ERRORS: Record<string, string> = {
 };
 
 function googleOAuthErrorMessage(code: string, detail?: string | null): string {
+  if (code === 'oauth_redirect_uri_mismatch') {
+    return (
+      'Google Ads connection failed because the redirect URI is not whitelisted in Google Cloud Console. ' +
+      'Open Social → Setup & Keys → Google OAuth Setup to copy the exact Google Ads redirect URI, add it under ' +
+      'APIs & Services → Credentials → your "Web application" OAuth client → Authorized redirect URIs, save, then click Connect Google Ads again.' +
+      (detail ? ` (Google says: ${detail})` : '')
+    );
+  }
   const base =
     GOOGLE_OAUTH_ERRORS[code] ||
     `Google Ads connection failed (${code.replace(/^oauth_/, '').replace(/_/g, ' ')}).`;

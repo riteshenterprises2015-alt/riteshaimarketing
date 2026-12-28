@@ -245,7 +245,9 @@ describe('GET /api/media/ai/models (fal + Gemini)', () => {
     });
     expect(res.body.providers.fal.configured).toBe(false);
     expect(res.body.messages.gemini).toContain(GEMINI_DEFAULT_IMAGE_MODEL);
-    expect(res.body.message).toContain('Google Gemini image generation is ready.');
+    expect(res.body.messages.gemini).toMatch(/verify connection/i);
+    expect(res.body.message).toContain('Google Gemini API key is configured');
+    expect(res.body.message).not.toContain('Google Gemini image generation is ready.');
     expect(res.body.message).not.toContain('fal.ai image & video generation is ready.');
     expect(JSON.stringify(res.body)).not.toContain(GEMINI_KEY);
   });
@@ -275,7 +277,8 @@ describe('GET /api/media/ai/models (fal + Gemini)', () => {
     expect(res.body.providers.gemini).toMatchObject({ configured: true, source: 'environment' });
     expect(res.body.source).toBe('database'); // fal summary first when both configured
     expect(res.body.message).toContain('fal.ai image & video generation is ready.');
-    expect(res.body.message).toContain('Google Gemini image generation is ready.');
+    expect(res.body.message).toContain('Google Gemini API key is configured');
+    expect(res.body.message).not.toContain('Google Gemini image generation is ready.');
     expect(JSON.stringify(res.body)).not.toContain(GEMINI_KEY);
   });
 });

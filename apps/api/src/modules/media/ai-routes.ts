@@ -353,7 +353,7 @@ router.get('/models', authenticate, async (_req: Request, res: Response) => {
     : fal.error ||
       'fal.ai API key is not configured. The owner can save it in Settings → AI Image & Video.';
   const geminiMessage = gemini.configured
-    ? `Google Gemini image generation is ready (${gemini.imageModel}).`
+    ? `Google Gemini API key is configured (${gemini.imageModel}). Gemini image generation only works if that key's Google Cloud project has image quota/billing active — run "Verify connection" in Social → Setup & Keys → Google Gemini API Connection to test text + image live.`
     : gemini.error ||
       'Google Gemini API key is not configured. The owner can paste it in Social → Setup & Keys → Google Gemini API Connection.';
   const anyConfigured = fal.configured || gemini.configured;
@@ -366,7 +366,12 @@ router.get('/models', authenticate, async (_req: Request, res: Response) => {
     models: [...FAL_MODELS, ...GEMINI_IMAGE_MODELS],
     messages: { fal: falMessage, gemini: geminiMessage },
     message: anyConfigured
-      ? [fal.configured ? 'fal.ai image & video generation is ready.' : '', gemini.configured ? 'Google Gemini image generation is ready.' : '']
+      ? [
+          fal.configured ? 'fal.ai image & video generation is ready.' : '',
+          gemini.configured
+            ? 'Google Gemini API key is configured (live image generation depends on Google quota/billing — verify connection to test).'
+            : '',
+        ]
           .filter(Boolean)
           .join(' ')
       : `${falMessage} ${geminiMessage}`,

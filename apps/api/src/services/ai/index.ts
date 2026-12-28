@@ -625,8 +625,8 @@ export class AIService {
     if (provider.provider === 'gemini') {
       message =
         provider.geminiSource === 'database'
-          ? `Connected to Google Gemini (${textModel}). Text + image generation available.`
-          : `Connected to Google Gemini via GEMINI_API_KEY env (${textModel}). Text + image generation available.`;
+          ? `Connected to Google Gemini (${textModel}) for text generation. Image model: ${imageModel}. Run "Verify connection" in Social → Setup & Keys to test text + image live (Google quota/billing must be active for images).`
+          : `Connected to Google Gemini via GEMINI_API_KEY env (${textModel}) for text generation. Image model: ${imageModel}. Run "Verify connection" in Social → Setup & Keys to test text + image live (Google quota/billing must be active for images).`;
     } else if (provider.provider === 'nemotron') {
       message = `Connected to Nemotron (${nemotron.model}) for text. Add a Google Gemini API key for Gemini text + image generation.`;
     } else {

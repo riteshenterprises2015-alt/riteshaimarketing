@@ -367,6 +367,21 @@ describe('Gemini HTTP error classification + messages', () => {
     expect(classifyGeminiHttpError(418, 'teapot')).toEqual({ httpStatus: 502, code: 'GEMINI_PROVIDER' });
   });
 
+  it('explains a zero-quota / free-tier 429 as a billing block, not a retry-later rate limit', () => {
+    const zeroQuotaBody = JSON.stringify(
+      errorBody(
+        "You exceeded your current quota, please check your plan and billing details. * Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-3.1-flash-image, description: Generate content requests per minute limit exceeded on Free Tier.",
+        'RESOURCE_EXHAUSTED'
+      )
+    );
+    const msg = describeGeminiError(429, zeroQuotaBody);
+    expect(msg).toMatch(/quota\/rate limit reached/i);
+    expect(msg).toMatch(/limit 0/i);
+    expect(msg).toMatch(/waiting will not help/i);
+    expect(msg).toMatch(/billing/i);
+    expect(msg).toMatch(/Free Tier/i);
+  });
+
   it('validates model ids before building request paths', () => {
     expect(assertGeminiModelId(' gemini-3.5-flash-lite ')).toBe('gemini-3.5-flash-lite');
     expect(() => assertGeminiModelId('../models?key=x')).toThrow(GeminiApiError);
@@ -609,17 +624,26 @@ describe('verifyGeminiConnection (mocked fetch)', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('passes key + text model + image model checks on success', async () => {
+  it('passes key + live text generation + live image generation checks on success', async () => {
     const fetchMock = vi.fn(async (url: any, init: any) => {
       expect(init.headers['x-goog-api-key']).toBe(SECRET_KEY);
-      if (String(url).includes('/models?pageSize=1')) {
+      const u = String(url);
+      if (u.includes('/models?pageSize=1')) {
         return jsonResponse({ models: [{ name: 'models/gemini-3.5-flash-lite' }] });
       }
-      if (String(url).endsWith('/models/gemini-3.5-flash-lite')) {
-        return jsonResponse({ name: 'models/gemini-3.5-flash-lite' });
+      if (u.endsWith('/models/gemini-3.5-flash-lite:generateContent')) {
+        const body = JSON.parse(String(init.body));
+        expect(body.generationConfig.maxOutputTokens).toBe(512);
+        expect(body.contents[0].parts[0].text).toMatch(/reply/i);
+        return jsonResponse({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'OK' }] } }] });
       }
-      if (String(url).endsWith('/models/gemini-3.1-flash-image')) {
-        return jsonResponse({ name: 'models/gemini-3.1-flash-image' });
+      if (u.endsWith('/models/gemini-3.1-flash-image:generateContent')) {
+        const body = JSON.parse(String(init.body));
+        expect(body.generationConfig.responseModalities).toEqual(['TEXT', 'IMAGE']);
+        expect(body.generationConfig.imageConfig).toEqual({ aspectRatio: '1:1' });
+        return jsonResponse({
+          candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: PNG_B64 } }] } }],
+        });
       }
       return new Response('not found', { status: 404 });
     });
@@ -636,11 +660,13 @@ describe('verifyGeminiConnection (mocked fetch)', () => {
     expect(res.checks).toHaveLength(3);
     expect(res.checks.every((c) => c.ok)).toBe(true);
     expect(res.checks[0].detail).toContain('accepted');
+    expect(res.checks[1].detail).toMatch(/live text generation succeeded/i);
+    expect(res.checks[2].detail).toMatch(/live image generation succeeded/i);
     expect(fetchMock).toHaveBeenCalledTimes(3);
     const urls = fetchMock.mock.calls.map((c: any[]) => String(c[0]));
     expect(urls[0]).toBe('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1');
-    expect(urls[1]).toContain('/v1beta/models/gemini-3.5-flash-lite');
-    expect(urls[2]).toContain('/v1beta/models/gemini-3.1-flash-image');
+    expect(urls[1]).toContain('/v1beta/models/gemini-3.5-flash-lite:generateContent');
+    expect(urls[2]).toContain('/v1beta/models/gemini-3.1-flash-image:generateContent');
     expect(JSON.stringify(res)).not.toContain(SECRET_KEY);
   });
 
@@ -669,9 +695,15 @@ describe('verifyGeminiConnection (mocked fetch)', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: any) => {
-        if (String(url).includes('/models?pageSize=1')) return jsonResponse({ models: [] });
-        if (String(url).endsWith('/models/gemini-3.5-flash-lite')) return jsonResponse({ name: 'models/gemini-3.5-flash-lite' });
-        return jsonResponse(errorBody('models/gemini-3.1-flash-image is not found', 'NOT_FOUND'), 404);
+        const u = String(url);
+        if (u.includes('/models?pageSize=1')) return jsonResponse({ models: [] });
+        if (u.endsWith('/models/gemini-3.5-flash-lite:generateContent')) {
+          return jsonResponse({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] });
+        }
+        return jsonResponse(
+          { error: { code: 404, message: 'models/gemini-3.1-flash-image is not found', status: 'NOT_FOUND' } },
+          404
+        );
       })
     );
     const res = await verifyGeminiConnection({
@@ -684,8 +716,75 @@ describe('verifyGeminiConnection (mocked fetch)', () => {
     expect(res.checks[0].ok).toBe(true);
     expect(res.checks[1].ok).toBe(true);
     expect(res.checks[2].ok).toBe(false);
-    expect(res.checks[2].detail).toMatch(/model not found/i);
-    expect(res.error).toMatch(/model not found/i);
+    expect(res.checks[2].detail).toMatch(/model was not found/i);
+    expect(res.error).toMatch(/Text generation works/i);
+    expect(res.error).toMatch(/image generation failed/i);
+    expect(res.error).toMatch(/not found/i);
+  });
+
+  it('reports partial verification honestly when text works but image hits zero free-tier quota (429)', async () => {
+    const freeTierBody = {
+      error: {
+        code: 429,
+        message:
+          'You exceeded your current quota, please check your plan and billing details. * Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-3.1-flash-image, description: Generate content requests per minute limit exceeded on Free Tier.',
+        status: 'RESOURCE_EXHAUSTED',
+        details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'RATE_LIMIT_EXCEEDED' }],
+      },
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: any) => {
+        const u = String(url);
+        if (u.includes('/models?pageSize=1')) return jsonResponse({ models: [] });
+        if (u.endsWith('/models/gemini-3.5-flash-lite:generateContent')) {
+          return jsonResponse({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] });
+        }
+        return jsonResponse(freeTierBody, 429);
+      })
+    );
+    const res = await verifyGeminiConnection({
+      apiKey: SECRET_KEY,
+      textModel: 'gemini-3.5-flash-lite',
+      imageModel: 'gemini-3.1-flash-image',
+    });
+    expect(res.ok).toBe(false);
+    expect(res.keyValid).toBe(true);
+    expect(res.checks[1].ok).toBe(true);
+    expect(res.checks[2].ok).toBe(false);
+    expect(res.checks[2].detail).toMatch(/rate limit reached/i);
+    expect(res.checks[2].detail).toMatch(/limit 0/i);
+    expect(res.checks[2].detail).toMatch(/waiting will not help/i);
+    expect(res.checks[2].detail).toMatch(/billing/i);
+    expect(res.error).toMatch(/Text generation works/i);
+    expect(res.error).toMatch(/image generation failed/i);
+    expect(JSON.stringify(res)).not.toContain(SECRET_KEY);
+  });
+
+  it('reports partial verification honestly when image works but text generation fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: any) => {
+        const u = String(url);
+        if (u.includes('/models?pageSize=1')) return jsonResponse({ models: [] });
+        if (u.endsWith('/models/gemini-3.1-flash-image:generateContent')) {
+          return jsonResponse({
+            candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: PNG_B64 } }] } }],
+          });
+        }
+        return jsonResponse(errorBody('Too many requests', 'RESOURCE_EXHAUSTED'), 429);
+      })
+    );
+    const res = await verifyGeminiConnection({
+      apiKey: SECRET_KEY,
+      textModel: 'gemini-3.5-flash-lite',
+      imageModel: 'gemini-3.1-flash-image',
+    });
+    expect(res.ok).toBe(false);
+    expect(res.checks[1].ok).toBe(false);
+    expect(res.checks[2].ok).toBe(true);
+    expect(res.error).toMatch(/Image generation works/i);
+    expect(res.error).toMatch(/text generation failed/i);
   });
 
   it('reports a network failure on the key check without throwing', async () => {

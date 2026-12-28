@@ -402,7 +402,16 @@ describe('Gemini settings routes (/api/settings/integrations/gemini)', () => {
     });
     const audit = dbMock.auditLog.create.mock.calls.find((c: any[]) => c[0].data.action === 'integration_config_verified');
     expect(audit).toBeTruthy();
-    expect(audit![0].data.details).toMatchObject({ provider: 'gemini', ok: true, source: 'database' });
+    expect(audit![0].data.details).toMatchObject({
+      provider: 'gemini',
+      ok: true,
+      keyValid: true,
+      textOk: true,
+      imageOk: true,
+      source: 'database',
+    });
+    // AuditLog.resourceId is a UUID column: must be the saved row id, not "gemini".
+    expect(audit![0].data.resourceId).toBe('ic-gemini');
     expect(JSON.stringify(audit)).not.toContain(DB_KEY);
   });
 

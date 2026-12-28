@@ -310,10 +310,14 @@ export function describeGeminiError(status: number, rawText: string): string {
     );
   }
   if (status === 429) {
-    const billingHint = GEMINI_BILLING_RE.test(lower)
-      ? ' This model may need billing enabled on the Google Cloud project (or your free-tier quota for it is zero) — check plan & billing in Google AI Studio.'
-      : '';
-    return `Gemini quota/rate limit reached. Wait a moment and try again.${billingHint}${suffix}`;
+    if (GEMINI_BILLING_RE.test(lower)) {
+      const zeroQuota = /limit:\s*0\b|free[_ ]tier/i.test(lower);
+      const billingHint = zeroQuota
+        ? " Google reports a limit 0 / Free Tier block for this model on the API key's project, so waiting will not help: enable billing or upgrade the plan for that Google Cloud / AI Studio project, then verify again."
+        : ' This model may need billing enabled on the Google Cloud project (or your free-tier quota for it is zero) — check plan & billing in Google AI Studio.';
+      return `Gemini quota/rate limit reached.${billingHint}${suffix}`;
+    }
+    return `Gemini quota/rate limit reached. Wait a moment and try again.${suffix}`;
   }
   if (status === 404) {
     return `Gemini model was not found or is not available for this API key.${suffix}`;
@@ -670,30 +674,83 @@ export interface GeminiVerifyResult {
   error?: string;
 }
 
-async function checkGeminiModelAccess(
+const VERIFY_TEXT_PROMPT = 'Reply with exactly: OK';
+const VERIFY_IMAGE_PROMPT = 'A single red apple on a plain white background, simple product photo.';
+
+/**
+ * Live text probe. Metadata checks (GET /models/{id}) pass even when the
+ * project's quota/billing blocks the model, so verification must do a real
+ * minimal generateContent call and report the provider's answer honestly.
+ */
+async function checkGeminiTextGeneration(
   apiKey: string,
-  id: 'text_model' | 'image_model',
   label: string,
   modelId: string
 ): Promise<GeminiVerifyCheck> {
   try {
     const safeId = assertGeminiModelId(modelId);
-    const resp = await geminiFetch(
+    const result = await generateGeminiText({
       apiKey,
-      `/${GEMINI_API_VERSION}/models/${encodeURIComponent(safeId)}`,
-      { method: 'GET' },
-      20000
-    );
-    const text = await resp.text();
-    if (resp.ok) {
-      return { id, label, ok: true, detail: 'Available for this API key.' };
+      model: safeId,
+      prompt: VERIFY_TEXT_PROMPT,
+      temperature: 0,
+      maxOutputTokens: 512,
+      timeoutMs: 30000,
+    });
+    if (!result.text) {
+      return {
+        id: 'text_model',
+        label,
+        ok: false,
+        detail: 'Google accepted the request but returned no text. Try again or choose another text model.',
+      };
     }
-    if (resp.status === 404) {
-      return { id, label, ok: false, detail: 'Model not found for this API key.' };
-    }
-    return { id, label, ok: false, detail: describeGeminiError(resp.status, text) };
+    return {
+      id: 'text_model',
+      label,
+      ok: true,
+      detail: `Live text generation succeeded (${safeId} replied).`,
+    };
   } catch (err: any) {
-    return { id, label, ok: false, detail: err?.message || 'Could not check this model.' };
+    return {
+      id: 'text_model',
+      label,
+      ok: false,
+      detail: err?.message || 'Could not reach Google Gemini.',
+    };
+  }
+}
+
+/** Live image probe (one small 1:1 image) with the same error mapping as Media Studio. */
+async function checkGeminiImageGeneration(
+  apiKey: string,
+  label: string,
+  modelId: string
+): Promise<GeminiVerifyCheck> {
+  try {
+    const safeId = assertGeminiModelId(modelId);
+    const model = { ...geminiDefaultImageModel(), id: safeId };
+    const result = await generateGeminiImage({
+      apiKey,
+      model,
+      prompt: VERIFY_IMAGE_PROMPT,
+      aspectRatio: '1:1',
+      timeoutMs: 60000,
+    });
+    const kb = Math.max(1, Math.round(result.buffer.length / 1024));
+    return {
+      id: 'image_model',
+      label,
+      ok: true,
+      detail: `Live image generation succeeded (${safeId}, ${kb} KB ${result.mimeType}).`,
+    };
+  } catch (err: any) {
+    return {
+      id: 'image_model',
+      label,
+      ok: false,
+      detail: err?.message || 'Could not reach Google Gemini.',
+    };
   }
 }
 
@@ -746,26 +803,28 @@ export async function verifyGeminiConnection(params: {
   }
 
   const [textCheck, imageCheck] = await Promise.all([
-    checkGeminiModelAccess(apiKey, 'text_model', `Text model (${textModel})`, textModel),
-    checkGeminiModelAccess(apiKey, 'image_model', `Image model (${imageModel})`, imageModel),
+    checkGeminiTextGeneration(apiKey, `Text model (${textModel})`, textModel),
+    checkGeminiImageGeneration(apiKey, `Image model (${imageModel})`, imageModel),
   ]);
   checks.push(textCheck, imageCheck);
 
   const ok = keyValid && textCheck.ok && imageCheck.ok;
+  let error: string | undefined;
+  if (!ok) {
+    if (!textCheck.ok && !imageCheck.ok) {
+      error = `Text generation failed (${textModel}): ${textCheck.detail} Image generation failed (${imageModel}): ${imageCheck.detail}`;
+    } else if (!textCheck.ok) {
+      error = `Image generation works, but text generation failed (${textModel}): ${textCheck.detail}`;
+    } else {
+      error = `Text generation works, but image generation failed (${imageModel}): ${imageCheck.detail}`;
+    }
+  }
   return {
     ok,
     keyValid,
     textModel,
     imageModel,
     checks,
-    ...(ok
-      ? {}
-      : {
-          error: !textCheck.ok
-            ? textCheck.detail
-            : !imageCheck.ok
-              ? imageCheck.detail
-              : keyDetail,
-        }),
+    ...(error ? { error } : {}),
   };
 }

@@ -268,7 +268,7 @@ export default function SocialPage() {
         instagram:
           'Open Social → Setup & Keys → Meta App Setup → "Check Meta setup" dabayein, red items fix karein, phir Connect Instagram phir se dabayein. Help tab me screenshots hain.',
         google_ads:
-          'Open Social → Setup & Keys → Google Ads → Google OAuth, Customer ID aur Developer Token check karein, phir Connect Google Ads phir se dabayein. Help tab me screenshots hain.',
+          'Open Social → Setup & Keys → Google OAuth Setup → "Check Google setup" dabayein. redirect_uri_mismatch ka matlab: wahan dikhaya exact Google Ads redirect URI Google Cloud Console → APIs & Services → Credentials → "Web application" OAuth client → Authorized redirect URIs me add karna hai. Google Ads card me Customer ID save karke phir Connect Google Ads dabayein. Help tab me screenshots hain.',
       };
       const platformLabel = PLATFORM_LABELS[errorPlatform as ConnectPlatform]?.label || 'Social';
       const hint =

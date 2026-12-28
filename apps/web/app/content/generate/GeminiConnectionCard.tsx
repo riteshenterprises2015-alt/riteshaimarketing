@@ -385,8 +385,8 @@ export default function GeminiConnectionCard({
                 </div>
                 <p className="text-[11px] text-slate-500">
                   Google AI Studio → Get API key se key copy karein. Save karte hi hum Google se live verify karte hain
-                  (API key, text model aur image model). Free tier available hai; kuch models ke liye Google Cloud project
-                  me billing on karna pad sakta hai.
+                  (API key, chhota text prompt aur ek chhoti image generate karke). Agar image par Google &quot;limit 0 /
+                  Free Tier&quot; quota error de to us key ke Google Cloud / AI Studio project me billing on karna hoga.
                 </p>
               </form>
             )}
@@ -422,10 +422,12 @@ export default function GeminiConnectionCard({
             <p className="text-xs font-semibold text-slate-800 mb-2 flex items-center gap-1.5">
               {verify.ok ? (
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              ) : verify.checks.some((c) => c.ok) ? (
+                <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
               ) : (
                 <AlertCircle className="w-3.5 h-3.5 text-red-600" />
               )}
-              Live verification {verify.ok ? 'passed' : 'failed'}
+              Live verification {verify.ok ? 'passed' : verify.checks.some((c) => c.ok) ? 'partial — some checks failed' : 'failed'}
             </p>
             <ul className="space-y-1.5">
               {verify.checks.map((c) => (

@@ -504,7 +504,7 @@ export default function MediaStudio({
                   <p className="font-medium">
                     {key === 'gemini' ? 'Google Gemini image generation' : 'fal.ai image & video generation'}{' '}
                     {configured
-                      ? `ready${
+                      ? `${key === 'gemini' ? 'configured' : 'ready'}${
                           p.source === 'database'
                             ? ' (saved key)'
                             : p.source === 'environment'
@@ -526,7 +526,12 @@ export default function MediaStudio({
                           ) : (
                             'Gemini text'
                           )}
-                          .
+                          . Image generation tabhi work karti hai jab is key ke Google Cloud project me image quota/billing
+                          active ho.{' '}
+                          <Link href="/social?tab=setup#gemini-connection-card" className="underline font-medium">
+                            Verify connection
+                          </Link>{' '}
+                          se live test karein.
                         </>
                       ) : (
                         'Wan 2.2, LTX Video aur Nano Banana (fal.ai) models available.'

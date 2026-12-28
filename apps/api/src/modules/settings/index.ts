@@ -629,16 +629,26 @@ router.post(
         textModel: geminiDefaultTextModel(),
         imageModel: geminiDefaultImageModel().id,
       });
+      // AuditLog.resourceId is a UUID column: use the saved integration row id
+      // (or the owner's user id when the key comes from env), never "gemini".
+      const savedRow = await db.integrationConfig
+        .findUnique({ where: { provider: GEMINI_INTEGRATION_PROVIDER }, select: { id: true } })
+        .catch(() => null);
+      const textOk = result.checks.find((c) => c.id === 'text_model')?.ok ?? false;
+      const imageOk = result.checks.find((c) => c.id === 'image_model')?.ok ?? false;
       await db.auditLog
         .create({
           data: {
             userId: req.user!.id,
             action: 'integration_config_verified',
             resourceType: 'integration_config',
-            resourceId: GEMINI_INTEGRATION_PROVIDER,
+            resourceId: savedRow?.id || req.user!.id,
             details: {
               provider: GEMINI_INTEGRATION_PROVIDER,
               ok: result.ok,
+              keyValid: result.keyValid,
+              textOk,
+              imageOk,
               source: cfg.source,
               textModel: result.textModel,
               imageModel: result.imageModel,
@@ -651,7 +661,7 @@ router.post(
         source: cfg.source,
         configured: cfg.configured,
         message: result.ok
-          ? `Google Gemini connection verified — text model (${result.textModel}) and image model (${result.imageModel}) are available.`
+          ? `Google Gemini connection verified — live text generation (${result.textModel}) and live image generation (${result.imageModel}) succeeded.`
           : result.error || 'Google Gemini connection could not be verified.',
       });
     } catch (err: any) {
