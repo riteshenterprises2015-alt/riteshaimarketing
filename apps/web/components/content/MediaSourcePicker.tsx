@@ -135,7 +135,7 @@ export default function MediaSourcePicker({
       setLibraryLoaded(true);
     } catch (e: any) {
       if (!mountedRef.current) return;
-      setLibraryError(e?.message || 'Media Library load nahi hui.');
+      setLibraryError(e?.message || 'Could not load the Media Library.');
     } finally {
       if (mountedRef.current) setLibraryLoading(false);
     }
@@ -151,7 +151,7 @@ export default function MediaSourcePicker({
   const attachFromLibrary = async (m: LibraryMedia) => {
     if (busy) return;
     if (String(m.status).toUpperCase() !== 'READY' || !m.fileUrl) {
-      fail('Ye media abhi READY nahi hai, isliye attach nahi ho sakti.');
+      fail('This media is not READY yet, so it cannot be attached.');
       return;
     }
     setLocalError('');
@@ -164,12 +164,12 @@ export default function MediaSourcePicker({
         });
         const message =
           res.message ||
-          'Media attached to the content item. Earlier approval was cleared — send for WhatsApp approval again before publishing.';
+          'Media attached to the content item. Earlier approval was cleared — send for fresh approval again before publishing.';
         succeed(message);
         await onPicked(message);
       } else {
         const label = m.originalName || m.fileUrl?.split('/').pop() || `Media ${m.id.slice(0, 8)}`;
-        const message = `Media Library se select kiya: ${label}. Draft save karte hi attach ho jayega.`;
+        const message = `Selected from Media Library: ${label}. It will be attached as soon as the draft is saved.`;
         succeed(message);
         await onPicked(message, {
           kind: 'library',
@@ -179,7 +179,7 @@ export default function MediaSourcePicker({
         });
       }
     } catch (e: any) {
-      fail(e?.message || 'Media attach nahi ho payi.');
+      fail(e?.message || 'Could not attach the media.');
     } finally {
       if (mountedRef.current) setBusy(null);
     }
@@ -188,7 +188,7 @@ export default function MediaSourcePicker({
   const uploadFromComputer = async () => {
     if (busy) return;
     if (!mediaFile) {
-      fail('Pehle image ya video file choose karein.');
+      fail('Please choose an image or video file first.');
       return;
     }
     if (mediaFile.size > MAX_UPLOAD_MB * 1024 * 1024) {
@@ -205,7 +205,7 @@ export default function MediaSourcePicker({
     setOkMsg('');
     if (!contentItemId) {
       const file = mediaFile;
-      const message = `${file.name} select kiya. Draft save karte hi upload ho jayega.`;
+      const message = `${file.name} selected. It will be uploaded as soon as the draft is saved.`;
       succeed(message);
       setMediaFile(null);
       setMediaInputKey((k) => k + 1);
@@ -224,7 +224,7 @@ export default function MediaSourcePicker({
       const res = await apiUpload<{ message?: string }>('/api/media/upload', fd);
       const message =
         res.message ||
-        'Media uploaded and attached. Earlier approval was cleared — send for fresh WhatsApp approval before publishing.';
+        'Media uploaded and attached. Earlier approval was cleared — send for fresh approval before publishing.';
       setMediaFile(null);
       setMediaInputKey((k) => k + 1);
       succeed(message);
@@ -237,14 +237,14 @@ export default function MediaSourcePicker({
   };
 
   const tabs: { key: SourceTab; label: string; icon: any; hint: string }[] = [
-    { key: 'library', label: 'Media Library se', icon: ImageIcon, hint: 'Pehle se uploaded media' },
-    { key: 'computer', label: 'Computer se upload', icon: Upload, hint: `Nayi file (max ${MAX_UPLOAD_MB} MB)` },
+    { key: 'library', label: 'From Media Library', icon: ImageIcon, hint: 'Already uploaded media' },
+    { key: 'computer', label: 'Upload from computer', icon: Upload, hint: `New file (max ${MAX_UPLOAD_MB} MB)` },
   ];
 
   return (
     <div className={`rounded-xl border border-slate-200 bg-white ${className}`} data-media-source-picker>
       <div className="rounded-t-xl border-b border-slate-200 bg-slate-50/70 p-3">
-        <p className="mb-2 text-sm font-semibold text-slate-800">Image / Video kahan se lena hai?</p>
+        <p className="mb-2 text-sm font-semibold text-slate-800">Where do you want to get the image / video from?</p>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="tablist" aria-label="Media source">
           {tabs.map((t) => {
             const active = tab === t.key;
@@ -295,8 +295,8 @@ export default function MediaSourcePicker({
           <div>
             <div className="mb-2 flex items-center justify-between gap-2">
               <p className="text-xs text-slate-500">
-                Media Library me pehle se maujood images/videos —&nbsp;
-                {contentItemId ? 'attach karne ke liye Choose dabayein.' : 'draft ke liye choose karein.'}
+                Images/videos already in the Media Library —&nbsp;
+                {contentItemId ? 'click Choose to attach.' : 'choose for the draft.'}
               </p>
               <button
                 type="button"
@@ -321,13 +321,13 @@ export default function MediaSourcePicker({
               </div>
             ) : library.length === 0 && !libraryError ? (
               <div className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-500">
-                Media Library khali hai.&nbsp;
+                The Media Library is empty.&nbsp;
                 <button
                   type="button"
                   onClick={() => setTab('computer')}
                   className="font-semibold text-brand-600 hover:underline"
                 >
-                  Computer se upload karein
+                  Upload from computer
                 </button>
                 .
               </div>
@@ -457,8 +457,8 @@ export default function MediaSourcePicker({
               )}
             </button>
             <p className="text-[11px] text-slate-500">
-              Upload hone ke baad file Media Library me bhi save rehti hai. Large videos (above {MAX_UPLOAD_MB} MB) ke
-              liye direct video URL option neeche use karein.
+              After upload, the file is also saved in the Media Library. For large videos (above {MAX_UPLOAD_MB} MB),
+              use the direct video URL option below.
             </p>
           </div>
         )}

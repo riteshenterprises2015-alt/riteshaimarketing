@@ -107,11 +107,11 @@ export default function AdminLoginRecordsPage() {
         setForbidden(true);
         setError(
           err.status === 403
-            ? 'Ye page sirf Owner ya Admin ke liye hai. Aapke account ko iski permission nahi hai.'
+            ? 'This page is only for Owners and Admins. Your account does not have permission to view it.'
             : err.message
         );
       } else {
-        setError(err?.message || 'Login records load nahi ho paye.');
+        setError(err?.message || 'Could not load login records.');
       }
       setData(null);
     } finally {
@@ -137,14 +137,14 @@ export default function AdminLoginRecordsPage() {
             </div>
             <h1 className="page-title">Access denied</h1>
             <p className="text-sm text-slate-600 mt-2">
-              Login Records sirf <strong>Owner</strong> aur <strong>Admin</strong> dekh sakte hain. Aapke account ko
-              iski permission nahi hai.
+              Login Records can only be viewed by the <strong>Owner</strong> and <strong>Admin</strong>. Your account
+              does not have permission to view it.
             </p>
             <Link
               href="/dashboard"
               className="btn-primary btn-sm mt-5"
             >
-              Dashboard par wapas jayein
+              Back to Dashboard
             </Link>
           </div>
         </div>
@@ -162,8 +162,8 @@ export default function AdminLoginRecordsPage() {
               <UserCheck className="w-6 h-6 text-brand-600" /> Login Records
             </h1>
             <p className="page-subtitle max-w-3xl">
-              Website par login karne wale customers/users ka real record — kaun, kab aur kahan se login hua. Sirf
-              Owner/Admin ko dikhta hai; passwords ya tokens kabhi save/show nahi hote.
+              A real record of customers/users who sign in to the website — who, when and from where. Visible only to
+              Owner/Admin; passwords and tokens are never stored or shown.
             </p>
           </div>
           <button
@@ -179,13 +179,13 @@ export default function AdminLoginRecordsPage() {
         <div className="alert-info mb-6 text-xs">
           {summary?.trackingSince ? (
             <>
-              <strong>Tracking shuru:</strong> {formatDateTime(summary.trackingSince)}. Isse pehle ke logins ka data
-              system me record nahi tha, isliye yahan nahi dikhta. Har naya successful login yahan turant jud jata hai.
+              <strong>Tracking started:</strong> {formatDateTime(summary.trackingSince)}. Logins before this were not
+              recorded in the system, so they are not shown here. Every new successful login appears here immediately.
             </>
           ) : (
             <>
-              Abhi tak koi login record nahi hai. Login tracking is feature ke live hone ke baad shuru hoti hai — pehla
-              successful login hote hi yahan dikhega.
+              No login records yet. Login tracking starts once this feature goes live — the first successful login will
+              appear here.
             </>
           )}
         </div>
@@ -202,10 +202,10 @@ export default function AdminLoginRecordsPage() {
         {/* Summary cards */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
           {[
-            { label: 'Total Logins', value: summary?.totalLogins, icon: LogIn, hint: 'Sabhi successful logins' },
-            { label: 'Unique Users Logged In', value: summary?.uniqueUsers, icon: UserCheck, hint: 'Alag-alag users jinhone login kiya' },
-            { label: 'Today Logins', value: summary?.todayLogins, icon: Clock, hint: 'Aaj (India time) ke logins' },
-            { label: 'Last 7 Days Logins', value: summary?.last7DaysLogins, icon: RefreshCw, hint: 'Pichhle 7 din ke logins' },
+            { label: 'Total Logins', value: summary?.totalLogins, icon: LogIn, hint: 'All successful logins' },
+            { label: 'Unique Users Logged In', value: summary?.uniqueUsers, icon: UserCheck, hint: 'Different users who have logged in' },
+            { label: 'Today Logins', value: summary?.todayLogins, icon: Clock, hint: "Today's logins (India time)" },
+            { label: 'Last 7 Days Logins', value: summary?.last7DaysLogins, icon: RefreshCw, hint: 'Logins in the last 7 days' },
             { label: 'Active Registered Users', value: summary?.activeAccounts, icon: Users, hint: summary ? `Total accounts: ${summary.totalAccounts}` : 'Registered accounts' },
           ].map((card) => (
             <div key={card.label} className="card p-4 sm:p-5">
@@ -226,7 +226,7 @@ export default function AdminLoginRecordsPage() {
           <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Registered Users — Login Summary</h2>
-              <p className="text-xs text-slate-500 mt-0.5">Saare registered accounts aur unke recorded logins.</p>
+              <p className="text-xs text-slate-500 mt-0.5">All registered accounts and their recorded logins.</p>
             </div>
             {data?.users?.length ? (
               <span className="text-xs text-slate-500">{data.users.length} accounts</span>
@@ -248,7 +248,7 @@ export default function AdminLoginRecordsPage() {
                 {loading && !data && (
                   <tr>
                     <td colSpan={6} className="px-6 py-8 text-center text-slate-500">
-                      Login records load ho rahe hain...
+                      Loading login records...
                     </td>
                   </tr>
                 )}
@@ -276,7 +276,7 @@ export default function AdminLoginRecordsPage() {
                     </td>
                     <td className="px-5 py-3 text-right font-semibold text-slate-900">{u.loginCount}</td>
                     <td className="px-5 py-3 text-xs text-slate-600">
-                      {u.lastLoginAt ? formatDateTime(u.lastLoginAt) : 'Abhi tak login nahi (tracked)'}
+                      {u.lastLoginAt ? formatDateTime(u.lastLoginAt) : 'No login yet (tracked)'}
                     </td>
                     <td className="px-5 py-3 text-xs text-slate-600">{formatDateTime(u.createdAt)}</td>
                   </tr>
@@ -284,7 +284,7 @@ export default function AdminLoginRecordsPage() {
                 {data && data.users.length === 0 && (
                   <tr>
                     <td colSpan={6} className="px-6 py-8 text-center text-slate-500">
-                      Koi registered account nahi mila.
+                      No registered accounts found.
                     </td>
                   </tr>
                 )}
@@ -299,7 +299,7 @@ export default function AdminLoginRecordsPage() {
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Recent Login Events</h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Har row ek real successful login hai (refresh token ya page load naya login nahi ginta).
+                Each row is a real successful login (a token refresh or page load does not count as a new login).
               </p>
             </div>
             {data?.pagination && (
@@ -322,7 +322,7 @@ export default function AdminLoginRecordsPage() {
                 {loading && !data && (
                   <tr>
                     <td colSpan={6} className="px-6 py-8 text-center text-slate-500">
-                      Recent logins load ho rahe hain...
+                      Loading recent logins...
                     </td>
                   </tr>
                 )}
@@ -366,7 +366,7 @@ export default function AdminLoginRecordsPage() {
                 {data && data.recent.length === 0 && (
                   <tr>
                     <td colSpan={6} className="px-6 py-8 text-center text-slate-500">
-                      Abhi tak koi login event record nahi hua. Pehla successful login hote hi yahan dikhega.
+                      No login events recorded yet. The first successful login will appear here.
                     </td>
                   </tr>
                 )}

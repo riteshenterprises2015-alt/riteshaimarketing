@@ -236,7 +236,7 @@ export default function ForgotPasswordPage() {
             {mode === 'email' && status?.emailConfigured && (
               <form onSubmit={handleEmailSubmit} className="space-y-4" noValidate>
                 <p className="text-sm text-slate-600">
-                  Apna account email daalein — hum ek one-time reset link bhejenge (valid for{' '}
+                  Enter your account email — we will send a one-time reset link (valid for{' '}
                   {status.resetTtlMinutes || 30} minutes).
                 </p>
                 <div>
@@ -252,7 +252,7 @@ export default function ForgotPasswordPage() {
                       required
                       autoComplete="email"
                       className="input pl-10 pr-4"
-                      placeholder="ragrawal183@gmail.com"
+                      placeholder="you@ritesheenterprises.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                     />
@@ -314,8 +314,8 @@ export default function ForgotPasswordPage() {
                   <ShieldCheck className="w-4 h-4 mt-0.5 shrink-0" />
                   <span>
                     {status.emailConfigured
-                      ? 'Owner recovery code se bhi password reset kar sakte hain (email delivery ki zaroorat nahi).'
-                      : 'Email delivery abhi configure nahi hai, isliye apna owner recovery code use karein.'}
+                      ? 'You can also reset your password using the owner recovery code (no email delivery needed).'
+                      : 'Email delivery is not configured yet, so please use your owner recovery code.'}
                   </span>
                 </div>
 
@@ -332,7 +332,7 @@ export default function ForgotPasswordPage() {
                       required
                       autoComplete="email"
                       className="input pl-10 pr-4"
-                      placeholder="ragrawal183@gmail.com"
+                      placeholder="you@ritesheenterprises.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                     />
@@ -359,7 +359,7 @@ export default function ForgotPasswordPage() {
                     />
                   </div>
                   <p className="text-xs text-slate-500 mt-1">
-                    Ye code owner/admin ke paas hota hai. Ise kisi ke saath share na karein.
+                    The owner/admin has this code. Do not share it with anyone.
                   </p>
                 </div>
 

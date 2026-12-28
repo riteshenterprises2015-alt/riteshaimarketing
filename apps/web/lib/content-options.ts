@@ -1,7 +1,8 @@
 export const CONTENT_FORMATS: Array<{ value: string; label: string; short: string; legacy?: boolean }> = [
   { value: 'image_post', label: 'Image Post', short: 'Image' },
   { value: 'text_post', label: 'Text Post', short: 'Text' },
-  { value: 'whatsapp_message', label: 'WhatsApp Message', short: 'WhatsApp Msg' },
+  // Legacy format kept only so older saved items still show a readable label.
+  { value: 'whatsapp_message', label: 'Message (legacy)', short: 'Message', legacy: true },
   { value: 'reel', label: 'Reel', short: 'Reel' },
   { value: 'short_video', label: 'Short Video', short: 'Short Video' },
   // Kept only so older saved items still display a readable label.

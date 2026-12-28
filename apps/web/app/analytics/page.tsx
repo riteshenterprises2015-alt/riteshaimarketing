@@ -182,7 +182,7 @@ const PLATFORM_COLORS: Record<string, string> = {
 const LIVE_PLATFORMS = ['facebook', 'instagram'];
 
 function errorMessage(reason: any): string {
-  return reason?.message || reason?.error || 'Request fail hua';
+  return reason?.message || reason?.error || 'Request failed';
 }
 
 function SectionError({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -289,7 +289,7 @@ export default function AnalyticsPage() {
       setSyncResult(res);
       await loadAll();
     } catch (err: any) {
-      setSyncError(err.message || 'Meta metrics sync fail hua');
+      setSyncError(err.message || 'Failed to sync Meta metrics');
     } finally {
       setSyncBusy(false);
     }
@@ -317,7 +317,7 @@ export default function AnalyticsPage() {
             platform: r.platform,
             externalPostId: r.externalPostId,
             title: r.title,
-            error: r.error || 'Insights fetch fail hua',
+            error: r.error || 'Failed to fetch insights',
           }));
 
   return (
@@ -328,8 +328,8 @@ export default function AnalyticsPage() {
             <span className="eyebrow">Insights</span>
             <h1 className="page-title mt-1">Marketing Analytics</h1>
             <p className="page-subtitle max-w-3xl">
-              Facebook aur Instagram ka combined real data — total views, live views, visits (link clicks), reach,
-              engagement, leads aur post-wise performance.
+              Combined real data from Facebook and Instagram — total views, live views, visits (link clicks), reach,
+              engagement, leads, and post-wise performance.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -348,7 +348,7 @@ export default function AnalyticsPage() {
                 disabled={syncBusy}
                 data-sync-metrics
                 className="btn-primary btn-sm"
-                title="Meta Graph API se live Facebook/Instagram posts ke real insights sync karein (read-only)"
+                title="Sync real insights for live Facebook/Instagram posts from the Meta Graph API (read-only)"
               >
                 {syncBusy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <TrendingUp className="h-4 w-4" />}
                 {syncBusy ? 'Syncing metrics...' : 'Sync Meta metrics'}
@@ -369,7 +369,7 @@ export default function AnalyticsPage() {
           <div className="alert-error mb-5" role="alert">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              Metrics sync fail hua: {syncError}
+              Failed to sync metrics: {syncError}
             </span>
           </div>
         )}
@@ -405,7 +405,7 @@ export default function AnalyticsPage() {
                 onClick={() => setSyncResult(null)}
                 className="text-xs font-semibold text-slate-600 hover:underline"
               >
-                Band karein
+                Dismiss
               </button>
             </div>
             {syncFailures.length > 0 && (
@@ -424,7 +424,7 @@ export default function AnalyticsPage() {
             {(syncResult.results || []).some((r) => (r.warnings || []).length > 0) && (
               <details className="mt-2">
                 <summary className="cursor-pointer text-xs font-semibold text-slate-600">
-                  Provider warnings dekhein
+                  View provider warnings
                 </summary>
                 <ul className="mt-1 space-y-1 text-[11px] text-slate-600">
                   {(syncResult.results || [])
@@ -445,8 +445,9 @@ export default function AnalyticsPage() {
           <div className="alert-error mb-5" role="alert">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span className="flex-1">
-              Kuch sections load nahi ho paye: {Object.keys(sectionErrors).map((k) => SECTION_LABELS[k as SectionKey]).join(', ')}.
-              Baaki data neeche dikh raha hai.
+              Some sections failed to load:{' '}
+              {Object.keys(sectionErrors).map((k) => SECTION_LABELS[k as SectionKey]).join(', ')}. The rest of the data
+              is shown below.
             </span>
             <button type="button" onClick={() => loadAll()} className="font-semibold underline">
               Retry
@@ -460,8 +461,8 @@ export default function AnalyticsPage() {
           </div>
         ) : !summary ? (
           <div className="card p-10 text-center">
-            <p className="text-sm font-medium text-slate-900">Analytics load nahi ho paya</p>
-            <p className="mt-1 text-sm text-slate-600">{error || 'Analytics service ne summary return nahi ki.'}</p>
+            <p className="text-sm font-medium text-slate-900">Could not load analytics</p>
+            <p className="mt-1 text-sm text-slate-600">{error || 'The analytics service did not return a summary.'}</p>
             <button type="button" onClick={() => loadAll(true)} className="btn-primary btn-sm mt-4">
               <RefreshCw className="h-4 w-4" /> Retry
             </button>
@@ -506,7 +507,7 @@ export default function AnalyticsPage() {
                     Combined Totals — Facebook + Instagram
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Last 30 days ka synced data. Live views = live published posts ke views; Visits = link clicks.
+                    Synced data for the last 30 days. Live views = views on live published posts; Visits = link clicks.
                   </p>
                 </div>
                 {summary.lastMetricsSyncAt && (
@@ -519,8 +520,8 @@ export default function AnalyticsPage() {
               {summary.views === 0 && !summary.lastMetricsSyncAt && (
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-200 bg-brand-50/70 px-4 py-3 text-xs text-slate-700">
                   <span>
-                    Abhi koi Meta insights sync nahi hua hai — isliye views, live views aur visits 0 dikh rahe hain. Ye
-                    sirf real synced data se bharte hain, koi dummy number nahi.
+                    No Meta insights have been synced yet — so views, live views, and visits show 0. These are filled
+                    only from real synced data, never dummy numbers.
                   </span>
                   {canSync && (
                     <button type="button" onClick={syncMetrics} disabled={syncBusy} className="btn-primary btn-sm">
@@ -589,8 +590,8 @@ export default function AnalyticsPage() {
                 />
               </div>
               <p className="mt-2 text-[11px] text-slate-500">
-                Visits = Meta insights ke link clicks; agar post par link clicks available nahi hain to 0. Leads/Orders
-                sirf CRM me capture hue aur post se attribute hue leads se count hote hain.
+                Visits = link clicks from Meta insights; if link clicks are not available for a post, this shows 0.
+                Leads/Orders are counted only from leads captured in the CRM and attributed to a post.
               </p>
             </section>
 
@@ -631,7 +632,7 @@ export default function AnalyticsPage() {
                 <div>
                   <h2 className="font-display text-lg font-bold text-slate-900">Post-wise Performance</h2>
                   <p className="text-xs text-slate-500">
-                    Har live Facebook / Instagram post ke real views, live views, visits, engagement aur leads.
+                    Real views, live views, visits, engagement, and leads for each live Facebook / Instagram post.
                   </p>
                 </div>
                 {totals?.lastSyncedAt && (
@@ -665,8 +666,8 @@ export default function AnalyticsPage() {
                       {posts.length === 0 && (
                         <EmptyRow colSpan={11}>
                           {postWise
-                            ? 'Abhi koi live Facebook / Instagram post nahi hai. Publish hone ke baad yahan post-wise views aur visits dikhenge.'
-                            : 'Post-wise data load nahi hua.'}
+                            ? 'There are no live Facebook / Instagram posts yet. Once posts are published, post-wise views and visits will appear here.'
+                            : 'Post-wise data failed to load.'}
                         </EmptyRow>
                       )}
                       {posts.map((p) => (
@@ -689,7 +690,7 @@ export default function AnalyticsPage() {
                                 <div className="mt-0.5 text-[10px] text-slate-400">
                                   {p.hasMetrics
                                     ? `Metrics synced ${formatDateTime(p.metricDate)}`
-                                    : 'Metrics abhi sync nahi hue'}
+                                    : 'Metrics not synced yet'}
                                 </div>
                               </div>
                             </div>
@@ -757,7 +758,7 @@ export default function AnalyticsPage() {
                 </span>
                 {!anyMetrics && posts.length > 0 && (
                   <span className="font-medium text-amber-700">
-                    In posts ke metrics abhi sync nahi hue — &ldquo;Sync Meta metrics&rdquo; dabayein.
+                    Metrics for these posts have not been synced yet — click &ldquo;Sync Meta metrics&rdquo;.
                   </span>
                 )}
               </div>
@@ -767,7 +768,7 @@ export default function AnalyticsPage() {
             <section className="mb-8" data-analytics-section="platforms">
               <div className="mb-3">
                 <h2 className="font-display text-lg font-bold text-slate-900">Platform Comparison</h2>
-                <p className="text-xs text-slate-500">Facebook aur Instagram ka side-by-side real performance.</p>
+                <p className="text-xs text-slate-500">Real side-by-side performance for Facebook and Instagram.</p>
               </div>
               {sectionErrors.platforms && (
                 <SectionError message={`Platform comparison: ${sectionErrors.platforms}`} onRetry={() => loadAll()} />
@@ -813,7 +814,7 @@ export default function AnalyticsPage() {
                       ))}
                       {fbIgPlatforms.length === 0 && (
                         <EmptyRow colSpan={11}>
-                          Koi platform data nahi mila. Published posts ke baad &ldquo;Sync Meta metrics&rdquo; dabayein.
+                          No platform data found. After publishing posts, click &ldquo;Sync Meta metrics&rdquo;.
                         </EmptyRow>
                       )}
                     </tbody>
@@ -826,7 +827,7 @@ export default function AnalyticsPage() {
             <section className="mb-8" data-analytics-section="topics">
               <div className="mb-3">
                 <h2 className="font-display text-lg font-bold text-slate-900">Best Performing Topics</h2>
-                <p className="text-xs text-slate-500">Topics ke hisaab se views aur engagement (last 30 days).</p>
+                <p className="text-xs text-slate-500">Views and engagement by topic (last 30 days).</p>
               </div>
               {sectionErrors.topics && (
                 <SectionError message={`Topic performance: ${sectionErrors.topics}`} onRetry={() => loadAll()} />
@@ -859,7 +860,7 @@ export default function AnalyticsPage() {
                       ))}
                       {topics.length === 0 && (
                         <EmptyRow colSpan={7}>
-                          Abhi koi topic performance data nahi hai. Topic se content publish karein aur metrics sync karein.
+                          No topic performance data yet. Publish content from a topic and sync metrics.
                         </EmptyRow>
                       )}
                     </tbody>
@@ -887,7 +888,7 @@ export default function AnalyticsPage() {
                   </button>
                 </div>
                 {!weeklyReport ? (
-                  <p className="text-sm text-slate-500">Weekly report load nahi hua.</p>
+                  <p className="text-sm text-slate-500">Could not load the weekly report.</p>
                 ) : (
                   <>
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-3">

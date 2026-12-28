@@ -10,7 +10,7 @@ export default function NotFound() {
         </div>
         <h1 className="text-2xl font-bold text-slate-900">Page not found</h1>
         <p className="text-slate-600 text-sm mt-2">
-          Ye page exist nahi karta ya link purana/galat hai. Neeche se sahi page kholen.
+          This page does not exist, or the link is old or incorrect. Open the right page from below.
         </p>
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <Link

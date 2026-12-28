@@ -27,7 +27,7 @@ import {
   accountForPlatform,
   formatDateTime,
   getPlatformText,
-  getPrimaryMedia,
+  getPreviewMediaList,
   latestVersionOf,
   orderedPlatforms,
   previewStatusFor,
@@ -153,6 +153,31 @@ function EmptyMedia({ label, icon }: { label: string; icon?: 'video' | 'image' }
   );
 }
 
+function PreviewMediaGallery({ media, square }: { media: PreviewMedia[]; square?: boolean }) {
+  const shown = media.slice(0, 4);
+  const extra = media.length - shown.length;
+  return (
+    <div
+      className={`grid grid-cols-2 gap-0.5 bg-slate-200 ${square ? 'aspect-square' : ''}`}
+      data-preview-media-count={media.length}
+    >
+      {shown.map((m, idx) => (
+        <div
+          key={`${m.id}-${idx}`}
+          className={`relative overflow-hidden bg-slate-100 ${square ? 'h-full min-h-0' : 'aspect-square'}`}
+        >
+          <ContentMedia media={m} variant="fill" />
+          {idx === 3 && extra > 0 && (
+            <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-lg font-bold text-white">
+              +{extra}
+            </span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function FacebookMock({
   item,
   version,
@@ -161,9 +186,11 @@ function FacebookMock({
 }: {
   item: PreviewItem;
   version: PreviewVersion | null;
-  media: PreviewMedia | null;
+  media: PreviewMedia[];
   account: PreviewAccount | null;
 }) {
+  const multi = media.length > 1;
+  const single = media[0] || null;
   const pres = getPlatformText('facebook', version, item);
   const name = account?.accountName || 'Ritesh Enterprises';
   return (
@@ -185,9 +212,13 @@ function FacebookMock({
           No caption yet — only media / link will be posted.
         </p>
       )}
-      {media ? (
+      {multi ? (
         <div className="border-y border-slate-100 bg-slate-50">
-          <ContentMedia media={media} variant="mock" />
+          <PreviewMediaGallery media={media} />
+        </div>
+      ) : single ? (
+        <div className="border-y border-slate-100 bg-slate-50">
+          <ContentMedia media={single} variant="mock" />
         </div>
       ) : (
         <div className="border-y border-slate-100">
@@ -223,12 +254,14 @@ function InstagramMock({
 }: {
   item: PreviewItem;
   version: PreviewVersion | null;
-  media: PreviewMedia | null;
+  media: PreviewMedia[];
   account: PreviewAccount | null;
 }) {
   const pres = getPlatformText('instagram', version, item);
   const username = account?.instagramAccountUsername || account?.accountName || 'riteshenterprises';
-  const video = isVideoMedia(media);
+  const multi = media.length > 1;
+  const single = media[0] || null;
+  const video = isVideoMedia(single);
   return (
     <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
       <div className="flex items-center gap-2 border-b border-slate-100 p-2.5">
@@ -237,14 +270,21 @@ function InstagramMock({
         <span className="text-[11px] text-slate-400">· Just now</span>
         <MoreHorizontal className="ml-auto h-4 w-4 shrink-0 text-slate-400" />
       </div>
-      {media ? (
+      {multi ? (
+        <div className="relative border-b border-slate-100">
+          <PreviewMediaGallery media={media} square />
+          <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">
+            1/{media.length}
+          </span>
+        </div>
+      ) : single ? (
         video ? (
           <div className="bg-black">
-            <ContentMedia media={media} variant="mock" />
+            <ContentMedia media={single} variant="mock" />
           </div>
         ) : (
           <div className="flex aspect-square max-h-[360px] w-full items-center justify-center overflow-hidden bg-slate-100">
-            <ContentMedia media={media} variant="fill" />
+            <ContentMedia media={single} variant="fill" />
           </div>
         )
       ) : (
@@ -266,7 +306,7 @@ function InstagramMock({
         ) : (
           <p className="text-xs italic text-slate-400">No caption yet.</p>
         )}
-        {!media && (
+        {media.length === 0 && (
           <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-700">
             Instagram publish fails without an image or video. Attach media to make this live.
           </p>
@@ -352,7 +392,7 @@ function InlineCorrection({
         </p>
       )}
       <p className="text-[11px] text-slate-500">
-        Saving clears any earlier approval — send the updated content for a fresh WhatsApp approval before publishing.
+        Saving clears any earlier approval — send the updated content for a fresh approval before publishing.
       </p>
       {err && (
         <p className="flex items-start gap-1.5 rounded border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-700">
@@ -397,7 +437,7 @@ export function PlatformPreviewCard({
   const [editing, setEditing] = useState(false);
   if (!LIVE_PREVIEW_PLATFORMS.includes(platform)) return null;
   const version = latestVersionOf(item);
-  const media = getPrimaryMedia(item);
+  const media = getPreviewMediaList(item);
   const account = accountForPlatform(item, platform);
   const chrome = chromeFor(platform);
   const status = previewStatusFor(item, platform);

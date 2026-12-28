@@ -1,0 +1,253 @@
+export interface BusinessSocialLinks {
+  facebook: string;
+  instagram: string;
+  youtube: string;
+  linkedin: string;
+  twitter: string;
+  website: string;
+}
+
+export interface BusinessPaymentDetails {
+  upiId: string;
+  upiName: string;
+  bankName: string;
+  accountHolder: string;
+  accountNumber: string;
+  ifsc: string;
+  branch: string;
+  googlePay: string;
+  phonePe: string;
+  paytm: string;
+  note: string;
+}
+
+export interface BusinessOtherLicense {
+  name: string;
+  number: string;
+}
+
+export interface BusinessLicenses {
+  gstin: string;
+  pan: string;
+  fssai: string;
+  foodLicense: string;
+  drugLicense: string;
+  tradeLicense: string;
+  msme: string;
+  shopEstablishment: string;
+  otherLicenses: BusinessOtherLicense[];
+}
+
+export interface BusinessPublicProfile {
+  slug: string;
+  theme: string;
+  tagline: string;
+  whatsapp: string;
+  whatsappLink: string;
+  hours: string;
+  mapUrl: string;
+  social: BusinessSocialLinks;
+  payment: BusinessPaymentDetails;
+  licenses: BusinessLicenses;
+}
+
+export interface BusinessProduct {
+  name: string;
+  category?: string;
+  details?: string;
+  price?: string;
+  photoUrl?: string;
+}
+
+export interface PublicBusinessPageData {
+  slug: string;
+  businessName: string;
+  businessType: string;
+  businessCategory: string;
+  about: string;
+  address: string;
+  location: string;
+  mobile: string;
+  email: string;
+  website: string;
+  ctaText: string;
+  ctaPhone: string;
+  ctaWebsite: string;
+  logoUrl: string;
+  profilePhotoUrl: string;
+  photos: string[];
+  items: BusinessProduct[];
+  faqs: Array<{ question: string; answer: string }>;
+  businessSegments: string[];
+  topics: string[];
+  publicProfile: BusinessPublicProfile;
+}
+
+export const EMPTY_PUBLIC_PROFILE: BusinessPublicProfile = {
+  slug: '',
+  theme: 'royal-indigo',
+  tagline: '',
+  whatsapp: '',
+  whatsappLink: '',
+  hours: '',
+  mapUrl: '',
+  social: {
+    facebook: '',
+    instagram: '',
+    youtube: '',
+    linkedin: '',
+    twitter: '',
+    website: '',
+  },
+  payment: {
+    upiId: '',
+    upiName: '',
+    bankName: '',
+    accountHolder: '',
+    accountNumber: '',
+    ifsc: '',
+    branch: '',
+    googlePay: '',
+    phonePe: '',
+    paytm: '',
+    note: '',
+  },
+  licenses: {
+    gstin: '',
+    pan: '',
+    fssai: '',
+    foodLicense: '',
+    drugLicense: '',
+    tradeLicense: '',
+    msme: '',
+    shopEstablishment: '',
+    otherLicenses: [],
+  },
+};
+
+const str = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+
+/** Normalize arbitrary JSON from the API into the full public profile shape. */
+export function normalizePublicProfile(raw: any): BusinessPublicProfile {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const social = src.social && typeof src.social === 'object' ? src.social : {};
+  const payment = src.payment && typeof src.payment === 'object' ? src.payment : {};
+  const licenses = src.licenses && typeof src.licenses === 'object' ? src.licenses : {};
+  const otherLicenses = (Array.isArray(licenses.otherLicenses) ? licenses.otherLicenses : [])
+    .filter((entry: any) => entry && typeof entry === 'object')
+    .map((entry: any) => ({ name: str(entry.name), number: str(entry.number) }))
+    .filter((entry: { name: string; number: string }) => entry.name || entry.number);
+  return {
+    slug: str(src.slug),
+    theme: str(src.theme) || 'royal-indigo',
+    tagline: str(src.tagline),
+    whatsapp: str(src.whatsapp),
+    whatsappLink: str(src.whatsappLink),
+    hours: str(src.hours),
+    mapUrl: str(src.mapUrl),
+    social: {
+      facebook: str(social.facebook),
+      instagram: str(social.instagram),
+      youtube: str(social.youtube),
+      linkedin: str(social.linkedin),
+      twitter: str(social.twitter),
+      website: str(social.website),
+    },
+    payment: {
+      upiId: str(payment.upiId),
+      upiName: str(payment.upiName),
+      bankName: str(payment.bankName),
+      accountHolder: str(payment.accountHolder),
+      accountNumber: str(payment.accountNumber),
+      ifsc: str(payment.ifsc),
+      branch: str(payment.branch),
+      googlePay: str(payment.googlePay),
+      phonePe: str(payment.phonePe),
+      paytm: str(payment.paytm),
+      note: str(payment.note),
+    },
+    licenses: {
+      gstin: str(licenses.gstin),
+      pan: str(licenses.pan),
+      fssai: str(licenses.fssai),
+      foodLicense: str(licenses.foodLicense),
+      drugLicense: str(licenses.drugLicense),
+      tradeLicense: str(licenses.tradeLicense),
+      msme: str(licenses.msme),
+      shopEstablishment: str(licenses.shopEstablishment),
+      otherLicenses,
+    },
+  };
+}
+
+/** URL-safe slug — mirrors the API's slugifyBusinessName(). */
+export function slugifyBusinessSlug(value: string): string {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80)
+    .replace(/-+$/g, '');
+}
+
+/** Effective public page slug from the saved profile (owner slug first, else business name). */
+export function effectivePublicSlug(publicSlug: string | null | undefined, publicProfileSlug: string, businessName: string): string {
+  return (
+    slugifyBusinessSlug(publicSlug || '') ||
+    slugifyBusinessSlug(publicProfileSlug) ||
+    slugifyBusinessSlug(businessName) ||
+    'business'
+  );
+}
+
+/** Public path served by the web app. */
+export function publicBusinessPath(slug: string): string {
+  return `/business/${encodeURIComponent(slug || 'business')}`;
+}
+
+/** Digits-only phone number accepted by wa.me (defaults to India country code for 10-digit numbers). */
+export function normalizeWhatsAppNumber(raw: string | null | undefined): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) return `91${digits}`;
+  return digits;
+}
+
+/** Build a wa.me link with an optional prefilled message. */
+export function buildWhatsAppLink(number: string | null | undefined, message?: string): string {
+  const digits = normalizeWhatsAppNumber(number);
+  if (!digits) return '';
+  const base = `https://wa.me/${digits}`;
+  return message ? `${base}?text=${encodeURIComponent(message)}` : base;
+}
+
+/** Normalize a social/website link entered with or without https://. */
+export function normalizeExternalLink(raw: string | null | undefined): string {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  if (/^https?:\/\//i.test(value)) return value;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(value)) return `https://${value}`;
+  return value;
+}
+
+/** Convert an address to a Google Maps search URL (owner mapUrl wins when provided). */
+export function buildMapLink(address: string, explicitMapUrl?: string | null): string {
+  const explicit = normalizeExternalLink(explicitMapUrl || '');
+  if (explicit) return explicit;
+  const query = String(address || '').trim();
+  if (!query) return '';
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+export function telLink(phone: string | null | undefined): string {
+  const cleaned = String(phone || '').replace(/[^\d+]/g, '');
+  return cleaned ? `tel:${cleaned}` : '';
+}
+
+export function mailLink(email: string | null | undefined): string {
+  const value = String(email || '').trim();
+  return value ? `mailto:${value}` : '';
+}

@@ -62,7 +62,7 @@ export default function TopicsPage() {
             <span className="eyebrow">Ideas</span>
             <h1 className="page-title mt-1">Content Topics</h1>
             <p className="page-subtitle">
-              Business topics aur customer problems — har topic ke andar multiple posts organise karein.
+              Business topics and customer problems — organize multiple posts under each topic.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -150,7 +150,7 @@ export default function TopicsPage() {
                 {!loading && topics.length === 0 && (
                   <tr>
                     <td colSpan={5} className="px-6 py-10 text-center text-slate-500">
-                      Abhi koi topic nahi hai. Naya topic add karein.
+                      No topics yet. Add a new topic.
                     </td>
                   </tr>
                 )}

@@ -19,10 +19,96 @@ export interface BusinessFaq {
 
 export interface BusinessItem {
   name: string;
+  category?: string;
   details?: string;
   price?: string;
   photoUrl?: string;
 }
+
+export interface BusinessPublicProfile {
+  /** URL slug for the public business page (empty = auto-generated from business name). */
+  slug: string;
+  theme: string;
+  tagline: string;
+  whatsapp: string;
+  whatsappLink: string;
+  hours: string;
+  mapUrl: string;
+  social: {
+    facebook: string;
+    instagram: string;
+    youtube: string;
+    linkedin: string;
+    twitter: string;
+    website: string;
+  };
+  payment: {
+    upiId: string;
+    upiName: string;
+    bankName: string;
+    accountHolder: string;
+    accountNumber: string;
+    ifsc: string;
+    branch: string;
+    googlePay: string;
+    phonePe: string;
+    paytm: string;
+    note: string;
+  };
+  licenses: {
+    gstin: string;
+    pan: string;
+    fssai: string;
+    foodLicense: string;
+    drugLicense: string;
+    tradeLicense: string;
+    msme: string;
+    shopEstablishment: string;
+    otherLicenses: Array<{ name: string; number: string }>;
+  };
+}
+
+export const DEFAULT_PUBLIC_PROFILE: BusinessPublicProfile = {
+  slug: '',
+  theme: 'royal-indigo',
+  tagline: '',
+  whatsapp: '',
+  whatsappLink: '',
+  hours: '',
+  mapUrl: '',
+  social: {
+    facebook: '',
+    instagram: '',
+    youtube: '',
+    linkedin: '',
+    twitter: '',
+    website: '',
+  },
+  payment: {
+    upiId: '',
+    upiName: '',
+    bankName: '',
+    accountHolder: '',
+    accountNumber: '',
+    ifsc: '',
+    branch: '',
+    googlePay: '',
+    phonePe: '',
+    paytm: '',
+    note: '',
+  },
+  licenses: {
+    gstin: '',
+    pan: '',
+    fssai: '',
+    foodLicense: '',
+    drugLicense: '',
+    tradeLicense: '',
+    msme: '',
+    shopEstablishment: '',
+    otherLicenses: [],
+  },
+};
 
 export interface BusinessProfileData {
   businessName: string;
@@ -45,6 +131,7 @@ export interface BusinessProfileData {
   faqs: BusinessFaq[];
   items: BusinessItem[];
   photos: string[];
+  publicProfile: BusinessPublicProfile;
 }
 
 /**
@@ -73,6 +160,7 @@ export const DEFAULT_BUSINESS_PROFILE: BusinessProfileData = {
   faqs: [],
   items: [],
   photos: [],
+  publicProfile: DEFAULT_PUBLIC_PROFILE,
 };
 
 function asString(value: unknown): string {
@@ -106,17 +194,94 @@ function parseItems(value: unknown): BusinessItem[] {
     if (!entry || typeof entry !== 'object') continue;
     const name = asString((entry as any).name);
     if (!name) continue;
+    const category = asString((entry as any).category);
     const details = asString((entry as any).details);
     const price = asString((entry as any).price);
     const photoUrl = asString((entry as any).photoUrl);
     out.push({
       name,
+      ...(category ? { category } : {}),
       ...(details ? { details } : {}),
       ...(price ? { price } : {}),
       ...(photoUrl ? { photoUrl } : {}),
     });
   }
   return out;
+}
+
+/** Normalize arbitrary stored JSON into the full public-profile shape. */
+export function parsePublicProfile(value: unknown): BusinessPublicProfile {
+  const src = value && typeof value === 'object' ? (value as any) : {};
+  const social = src.social && typeof src.social === 'object' ? src.social : {};
+  const payment = src.payment && typeof src.payment === 'object' ? src.payment : {};
+  const licenses = src.licenses && typeof src.licenses === 'object' ? src.licenses : {};
+  const otherRaw = Array.isArray(licenses.otherLicenses) ? licenses.otherLicenses : [];
+  const otherLicenses = otherRaw
+    .filter((entry: any) => entry && typeof entry === 'object')
+    .map((entry: any) => ({ name: asString(entry.name), number: asString(entry.number) }))
+    .filter((entry: { name: string; number: string }) => entry.name || entry.number)
+    .slice(0, 20);
+  return {
+    slug: asString(src.slug),
+    theme: asString(src.theme) || DEFAULT_PUBLIC_PROFILE.theme,
+    tagline: asString(src.tagline),
+    whatsapp: asString(src.whatsapp),
+    whatsappLink: asString(src.whatsappLink),
+    hours: asString(src.hours),
+    mapUrl: asString(src.mapUrl),
+    social: {
+      facebook: asString(social.facebook),
+      instagram: asString(social.instagram),
+      youtube: asString(social.youtube),
+      linkedin: asString(social.linkedin),
+      twitter: asString(social.twitter),
+      website: asString(social.website),
+    },
+    payment: {
+      upiId: asString(payment.upiId),
+      upiName: asString(payment.upiName),
+      bankName: asString(payment.bankName),
+      accountHolder: asString(payment.accountHolder),
+      accountNumber: asString(payment.accountNumber),
+      ifsc: asString(payment.ifsc),
+      branch: asString(payment.branch),
+      googlePay: asString(payment.googlePay),
+      phonePe: asString(payment.phonePe),
+      paytm: asString(payment.paytm),
+      note: asString(payment.note),
+    },
+    licenses: {
+      gstin: asString(licenses.gstin),
+      pan: asString(licenses.pan),
+      fssai: asString(licenses.fssai),
+      foodLicense: asString(licenses.foodLicense),
+      drugLicense: asString(licenses.drugLicense),
+      tradeLicense: asString(licenses.tradeLicense),
+      msme: asString(licenses.msme),
+      shopEstablishment: asString(licenses.shopEstablishment),
+      otherLicenses,
+    },
+  };
+}
+
+/** URL-safe slug from any text (used for public business page links). */
+export function slugifyBusinessName(value: unknown): string {
+  const slug = asString(value)
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80)
+    .replace(/-+$/g, '');
+  return slug;
+}
+
+/** Effective public slug: owner-defined slug, otherwise derived from the business name. */
+export function resolvePublicSlug(profile: Pick<BusinessProfileData, 'businessName' | 'publicProfile'>): string {
+  const custom = slugifyBusinessName(profile.publicProfile?.slug);
+  if (custom) return custom;
+  return slugifyBusinessName(profile.businessName) || 'business';
 }
 
 /** Convert a Prisma BusinessProfile row into the normalized profile shape. */
@@ -145,6 +310,7 @@ export function serializeBusinessProfile(row: any): BusinessProfileData {
     faqs: parseFaqs(row.faqs),
     items: parseItems(row.items),
     photos: asStringArray(row.photos),
+    publicProfile: parsePublicProfile(row.publicProfile),
   };
 }
 

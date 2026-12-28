@@ -11,19 +11,17 @@ import {
   XCircle,
   Edit3,
   FileText,
+  ClipboardCheck,
   RefreshCw,
   AlertCircle,
   Send,
   Sparkles,
   Plus,
-  Phone,
   CalendarClock,
   Eye,
   Pencil,
   History,
   Image as ImageIcon,
-  Copy,
-  Check,
   Trash2,
 } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -38,7 +36,6 @@ import {
   type PreviewMedia,
   type PreviewVersion,
 } from '@/lib/content-preview';
-import { manualApprovalShare } from '@/lib/whatsapp-manual';
 import ContentMedia from '@/components/content/ContentMedia';
 import PlatformPreviewGrid from '@/components/content/PlatformPreview';
 
@@ -64,8 +61,6 @@ const ContentMediaManager = dynamic(
   () => import('@/components/content/ContentEditForm').then((m) => m.ContentMediaManager),
   { ssr: false, loading: () => <EditorSkeleton /> }
 );
-
-const OWNER_WHATSAPP = process.env.NEXT_PUBLIC_OWNER_WHATSAPP || '+919604919747';
 
 interface ContentVersion extends PreviewVersion {
   createdAt: string;
@@ -127,8 +122,6 @@ export default function ContentDetailPage() {
   const [tab, setTab] = useState<TabKey>('previews');
   const [busy, setBusy] = useState<string | null>(null);
   const [canDecide, setCanDecide] = useState(false);
-  const [manualMode, setManualMode] = useState(false);
-  const [copiedManual, setCopiedManual] = useState<'message' | 'code' | ''>('');
 
   const [showVersionForm, setShowVersionForm] = useState(false);
   const [vHook, setVHook] = useState('');
@@ -162,21 +155,6 @@ export default function ContentDetailPage() {
     load();
   }, [load]);
 
-  // Manual WhatsApp approval mode: no automatic API message is sent; the owner
-  // copies/opens the request and decides on the website.
-  useEffect(() => {
-    let active = true;
-    api
-      .get<{ manual?: boolean; approvalMode?: string }>('/api/whatsapp/status')
-      .then((s) => {
-        if (active) setManualMode(s.manual === true || s.approvalMode === 'manual');
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, []);
-
   // Keep editable quick-control inputs in sync with loaded data.
   useEffect(() => {
     if (!item) return;
@@ -206,23 +184,19 @@ export default function ContentDetailPage() {
     try {
       const res = await api.post<any>('/api/whatsapp/send-for-approval', {
         content_item_id: item.id,
-        whatsapp_to: OWNER_WHATSAPP,
       });
-      if (res.manual) {
-        setManualMode(true);
-        setNotice(res.message || 'Manual WhatsApp approval request ready. Send the message from your own WhatsApp, then Approve or Reject it on the website.');
-      } else {
-        const base = res.message || 'Approval request created.';
-        setNotice(
-          res.sent
-            ? `${base} Approval ID ${res.approvalId}. Review it on the Approvals page.`
-            : base
-        );
-      }
+      setNotice(
+        res.manual
+          ? 'Approval request created. Review it below and approve or reject it on this page.'
+          : res.sent
+            ? `Approval request sent to the owner. Approval ID ${res.approvalId}. Review it on the Approvals page.`
+            : 'Approval request created. Review it on the Approvals page.'
+      );
       await load();
       setTab('approvals');
     } catch (err: any) {
-      setError(err.message || 'Failed to send approval request');
+      const raw = String(err?.message || '');
+      setError(/whatsapp/i.test(raw) ? 'Could not send the approval request. Please try again.' : raw || 'Failed to send approval request');
     } finally {
       setBusy(null);
     }
@@ -284,7 +258,7 @@ export default function ContentDetailPage() {
   const deleteContent = async () => {
     if (!item) return;
     const ok = window.confirm(
-      `"${item.title}" delete karein?\n\nDraft kabhi publish nahi hua to wo permanently delete ho jayega. Agar ye post publish ho chuka hai to delete nahi hoga — archive ho jayega aur live post, uske metrics aur history safe rahenge.`
+      `Delete "${item.title}"?\n\nA draft that was never published is deleted permanently. A post that has already been published is not deleted — it is archived instead, and the live post, its metrics and history stay safe.`
     );
     if (!ok) return;
     setError('');
@@ -296,28 +270,15 @@ export default function ContentDetailPage() {
       );
       if (res?.archived) {
         setNotice(
-          res.message ||
-            'Ye content publish ho chuka hai, isliye delete nahi kiya — archive kar diya gaya. Live post aur history safe hain.'
+          'This content has already been published, so it was archived instead of deleted. The live post and its history are safe.'
         );
         await load();
         return;
       }
-      router.push(`/content/items?notice=${encodeURIComponent(res?.message || 'Content delete ho gaya.')}`);
+      router.push(`/content/items?notice=${encodeURIComponent('Content deleted.')}`);
     } catch (err: any) {
-      setError(err.message || 'Content delete nahi ho paya');
+      setError(err.message || 'Could not delete the content.');
       setBusy(null);
-    }
-  };
-
-  const copyText = async (text: string, which: 'message' | 'code') => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedManual(which);
-      window.setTimeout(() => {
-        setCopiedManual((cur) => (cur === which ? '' : cur));
-      }, 2000);
-    } catch {
-      setError('Copy nahi ho paya. Message preview se text select karke manually copy karein.');
     }
   };
 
@@ -337,10 +298,8 @@ export default function ContentDetailPage() {
       });
       setNotice(
         res.createdRevision
-          ? 'Target URL saved as a new DRAFT version — the earlier live post stays unchanged. Send the updated content for fresh WhatsApp approval.'
-          : trimmed
-          ? 'Target URL saved. Any earlier approval was cleared — send the updated content for WhatsApp approval.'
-          : 'Target URL removed. Any earlier approval was cleared — send the updated content for WhatsApp approval.'
+          ? 'Target URL saved as a new DRAFT version — the earlier live post stays unchanged. Send the updated content for fresh approval.'
+          : 'Target URL saved. Any earlier approval was cleared — send the updated content for approval.'
       );
       await load();
     } catch (err: any) {
@@ -400,7 +359,7 @@ export default function ContentDetailPage() {
         hashtags: vHashtags.split(/\s+/).map((h) => h.trim()).filter(Boolean),
       });
       setNotice(
-        `Version ${res.version.versionNumber} added. Earlier approval was cleared — send this version for WhatsApp approval.`
+        `Version ${res.version.versionNumber} added. Earlier approval was cleared — send this version for approval.`
       );
       setVHook('');
       setVCaption('');
@@ -456,38 +415,14 @@ export default function ContentDetailPage() {
     Array.isArray(pendingApproval?.previewPlatforms) && pendingApproval!.previewPlatforms!.length > 0
       ? pendingApproval!.previewPlatforms!.map(String)
       : (item.targetPlatforms || []).map(String);
-  const manualShare =
-    manualMode && pendingApproval
-      ? manualApprovalShare({
-          approvalId: pendingApproval.id,
-          title: item.title,
-          caption:
-            pendingApproval.previewCaption ??
-            latestVersion?.caption ??
-            latestVersion?.hook ??
-            latestVersion?.script ??
-            item.title,
-          targetUrl: pendingApproval.previewTargetUrl ?? item.targetUrl,
-          platforms: pendingPlatforms,
-          mediaUrl: pendingApproval.previewMediaUrl,
-          expiresAt: pendingApproval.expiresAt,
-          whatsappTo: pendingApproval.whatsappTo,
-        })
-      : null;
-  const approvalButtonLabel = manualMode
-    ? hasPending
-      ? 'Show manual approval details'
-      : 'Create manual approval request'
-    : hasPending
-      ? 'Resend WhatsApp approval'
-      : 'Send for WhatsApp approval';
+  const approvalButtonLabel = hasPending ? 'Resend approval request' : 'Send for approval';
 
   const tabs: Array<{ key: TabKey; label: string; count?: number; icon: any }> = [
     { key: 'previews', label: 'Live Previews', icon: Eye },
     { key: 'edit', label: 'Edit', icon: Pencil },
     { key: 'details', label: 'Overview', icon: FileText },
     { key: 'versions', label: 'Versions', count: item.versions.length, icon: History },
-    { key: 'approvals', label: 'Approvals', count: item.approvals.length, icon: Phone },
+    { key: 'approvals', label: 'Approvals', count: item.approvals.length, icon: CheckCircle2 },
     { key: 'media', label: 'Media', count: item.media.length, icon: ImageIcon },
   ];
 
@@ -579,14 +514,10 @@ export default function ContentDetailPage() {
                 disabled={busy !== null || item.versions.length === 0}
                 title={
                   item.versions.length === 0
-                    ? 'Add a version first (manual version ya Edit content)'
-                    : manualMode
-                      ? hasPending
-                        ? 'Manual approval mode: koi automatic WhatsApp message nahi bheja jayega — neeche Open WhatsApp / Copy message use karein'
-                        : 'Manual approval request banayein (app WhatsApp message nahi bhejega; aap khud bhejenge)'
-                      : hasPending
-                        ? 'Pending approval ka WhatsApp message dobara bhejein (same approval code)'
-                        : ''
+                    ? 'Add a version first using the Edit tab or Add manual version'
+                    : hasPending
+                      ? 'Resend the pending approval request (same approval code)'
+                      : 'Send this content to the owner for approval'
                 }
                 className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
               >
@@ -607,8 +538,8 @@ export default function ContentDetailPage() {
                 data-delete-content
                 title={
                   item.status === 'PUBLISHED'
-                    ? 'Publish ho chuka content delete nahi hota — ye archive hoga (live post aur history safe)'
-                    : 'Content delete karein'
+                    ? 'Published content is not deleted — it is archived, keeping the live post and history safe'
+                    : 'Delete this content'
                 }
                 className="ml-auto px-4 py-2 border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-sm font-medium rounded-md disabled:opacity-50 flex items-center gap-2"
               >
@@ -625,141 +556,11 @@ export default function ContentDetailPage() {
                 This item has no content version yet. Use &ldquo;Edit content&rdquo; or &ldquo;Add manual version&rdquo;, then send it for approval.
               </p>
             )}
-            {hasPending && !manualMode && (
+            {hasPending && (
               <p className="text-xs text-amber-700 mt-2">
-                A WhatsApp approval request is pending (sent to {pendingApproval?.whatsappTo || OWNER_WHATSAPP}, expires {formatDateTime(pendingApproval?.expiresAt)}). Agar WhatsApp par message nahi mila ho to &ldquo;Resend WhatsApp approval&rdquo; dabayein — same approval code dobara bheja jayega.
+                An approval request is pending (expires {formatDateTime(pendingApproval?.expiresAt)}). If needed, click
+                &ldquo;Resend approval request&rdquo; — the same approval code is used again.
               </p>
-            )}
-            {manualMode && (
-              <div
-                id="manual-whatsapp-panel"
-                className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950"
-              >
-                <div className="flex items-start gap-2">
-                  <Phone className="w-4 h-4 mt-0.5 shrink-0 text-blue-700" />
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold">Manual WhatsApp approval mode</p>
-                    {manualShare && pendingApproval ? (
-                      <>
-                        <p className="text-xs text-blue-900 mt-0.5">
-                          Approval code{' '}
-                          <span className="font-mono font-semibold">{manualShare.approvalCode}</span> (expires{' '}
-                          {formatDateTime(pendingApproval.expiresAt)}). App ne koi automatic WhatsApp message nahi bheja —
-                          apne WhatsApp Business App se message bhejein, phir yahin Approve ya Reject karein. Approve hone ke
-                          baad scheduled content due time par auto-publish hoga.
-                        </p>
-                        <ol className="text-xs text-blue-900 mt-2 list-decimal pl-4 space-y-0.5">
-                          <li>
-                            &ldquo;Open WhatsApp&rdquo; dabayein (message pre-filled khulega) ya &ldquo;Copy message&rdquo;
-                            karke apne WhatsApp me paste karein.
-                          </li>
-                          <li>
-                            Owner number{' '}
-                            <span className="font-medium">
-                              {pendingApproval.whatsappTo || OWNER_WHATSAPP}
-                            </span>{' '}
-                            par message send karein.
-                          </li>
-                          <li>
-                            Website par <span className="font-medium">Approve</span> /{' '}
-                            <span className="font-medium">Reject</span> /{' '}
-                            <span className="font-medium">Request modification</span> choose karein.
-                          </li>
-                        </ol>
-                        <div className="flex flex-wrap items-center gap-2 mt-3">
-                          <a
-                            id="manual-open-whatsapp"
-                            href={manualShare.whatsappUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-3 py-1.5 rounded-md bg-green-600 hover:bg-green-700 text-white text-xs font-medium inline-flex items-center gap-1.5"
-                          >
-                            <Phone className="w-3.5 h-3.5" /> Open WhatsApp
-                          </a>
-                          <button
-                            id="manual-copy-message"
-                            type="button"
-                            onClick={() => copyText(manualShare.message, 'message')}
-                            className="px-3 py-1.5 rounded-md border border-blue-300 bg-white hover:bg-blue-50 text-blue-800 text-xs font-medium inline-flex items-center gap-1.5"
-                          >
-                            {copiedManual === 'message' ? (
-                              <Check className="w-3.5 h-3.5 text-green-600" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                            {copiedManual === 'message' ? 'Message copied' : 'Copy message'}
-                          </button>
-                          <button
-                            id="manual-copy-code"
-                            type="button"
-                            onClick={() => copyText(manualShare.approvalCode, 'code')}
-                            className="px-3 py-1.5 rounded-md border border-blue-300 bg-white hover:bg-blue-50 text-blue-800 text-xs font-medium inline-flex items-center gap-1.5"
-                          >
-                            {copiedManual === 'code' ? (
-                              <Check className="w-3.5 h-3.5 text-green-600" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                            {copiedManual === 'code'
-                              ? 'Code copied'
-                              : `Copy code (${manualShare.approvalCode})`}
-                          </button>
-                          {canDecide && (
-                            <>
-                              <button
-                                id="manual-approve-btn"
-                                type="button"
-                                onClick={() => decide(pendingApproval.id, 'approved')}
-                                disabled={busy !== null}
-                                className="px-3 py-1.5 rounded-md bg-green-50 text-green-700 hover:bg-green-100 border border-green-200 flex items-center gap-1 text-xs font-medium disabled:opacity-50"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" /> Approve
-                              </button>
-                              <button
-                                id="manual-reject-btn"
-                                type="button"
-                                onClick={() => decide(pendingApproval.id, 'rejected')}
-                                disabled={busy !== null}
-                                className="px-3 py-1.5 rounded-md bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 flex items-center gap-1 text-xs font-medium disabled:opacity-50"
-                              >
-                                <XCircle className="w-3.5 h-3.5" /> Reject
-                              </button>
-                              <button
-                                id="manual-modify-btn"
-                                type="button"
-                                onClick={() => {
-                                  const notes = window.prompt('What modification is needed?');
-                                  if (notes !== null && notes.trim()) {
-                                    decide(pendingApproval.id, 'modification_requested', notes.trim());
-                                  }
-                                }}
-                                disabled={busy !== null}
-                                className="px-3 py-1.5 rounded-md bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200 flex items-center gap-1 text-xs font-medium disabled:opacity-50"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" /> Request modification
-                              </button>
-                            </>
-                          )}
-                        </div>
-                        <details className="mt-2">
-                          <summary className="text-xs cursor-pointer font-medium text-blue-800">
-                            Message preview
-                          </summary>
-                          <pre className="mt-1 whitespace-pre-wrap break-words rounded bg-white/80 border border-blue-200 p-2 text-xs text-slate-800 max-h-48 overflow-auto">
-                            {manualShare.message}
-                          </pre>
-                        </details>
-                      </>
-                    ) : (
-                      <p className="text-xs text-blue-900 mt-0.5">
-                        Manual mode active hai: app automatic WhatsApp message nahi bhejega. Upar &ldquo;Create manual
-                        approval request&rdquo; dabayein, phir code/message copy karke apne WhatsApp se bhejein aur website
-                        par Approve / Reject karein.
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </div>
             )}
           </div>
 
@@ -806,7 +607,7 @@ export default function ContentDetailPage() {
                   <p>
                     Spot something wrong? Click <strong>Correct here</strong> on any platform card to fix the text right there.
                     Saving a correction updates the preview and clears any earlier approval, so the corrected post is approved
-                    on WhatsApp again before it goes live.
+                    again before it goes live.
                   </p>
                 </div>
 
@@ -817,7 +618,7 @@ export default function ContentDetailPage() {
                       <p className="font-semibold">This post is already live.</p>
                       <p>
                         Any correction to text, media, URL, platforms or schedule is saved as a new DRAFT version — the live post
-                        stays unchanged and the new version needs fresh WhatsApp approval before publishing.
+                        stays unchanged and the new version needs fresh approval before publishing.
                       </p>
                     </div>
                   </div>
@@ -878,7 +679,7 @@ export default function ContentDetailPage() {
                         <div>
                           <p className="text-sm text-slate-900">Latest approval request — {String(item.approvals[0].decision).replace(/_/g, ' ')}</p>
                           <p className="text-xs text-slate-500">
-                            WhatsApp: {item.approvals[0].whatsappTo} · Expires {new Date(item.approvals[0].expiresAt).toLocaleString('en-IN')}
+                            Expires {new Date(item.approvals[0].expiresAt).toLocaleString('en-IN')}
                           </p>
                         </div>
                       </div>
@@ -946,9 +747,8 @@ export default function ContentDetailPage() {
                         </button>
                       </div>
                       <p className="text-[11px] text-slate-500 mt-1">
-                        {manualMode
-                          ? 'Saving a schedule clears any old approval. Manual WhatsApp approval mode active hai — content item kholkar approval request banayein; approve hone ke baad post scheduled time par auto-publish hogi.'
-                          : 'Saving a schedule clears any old approval and sends a WhatsApp approval request. Due approved posts are published only after the owner approves.'}
+                        Saving a schedule clears any old approval. Approved posts are published automatically at the
+                        scheduled time.
                       </p>
                     </div>
                   </div>
@@ -1001,7 +801,7 @@ export default function ContentDetailPage() {
                       <label htmlFor="v-caption" className="block text-xs font-medium text-slate-600 mb-1">Caption / Message</label>
                       <textarea id="v-caption" rows={3} value={vCaption} onChange={(e) => setVCaption(e.target.value)}
                         className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white text-sm"
-                        placeholder="Main post text or WhatsApp message" />
+                        placeholder="Main post text shown to customers" />
                     </div>
                     <div>
                       <label htmlFor="v-script" className="block text-xs font-medium text-slate-600 mb-1">Script (for reels / videos)</label>
@@ -1075,7 +875,7 @@ export default function ContentDetailPage() {
               <div className="space-y-4" data-tab-panel="approvals">
                 {item.approvals.length === 0 && (
                   <div className="text-center py-8">
-                    <Phone className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                    <ClipboardCheck className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                     <p className="text-sm text-slate-500 mb-3">No approval requests yet for this content item.</p>
                     <button
                       type="button"
@@ -1083,8 +883,7 @@ export default function ContentDetailPage() {
                       disabled={busy !== null || item.versions.length === 0}
                       className="px-4 py-2 bg-green-600 text-white text-sm rounded-md disabled:opacity-50 inline-flex items-center gap-2"
                     >
-                      <Send className="w-4 h-4" />{' '}
-                      {manualMode ? 'Create manual approval request' : 'Send for WhatsApp approval'}
+                      <Send className="w-4 h-4" /> Send for approval
                     </button>
                   </div>
                 )}
@@ -1104,8 +903,7 @@ export default function ContentDetailPage() {
                             {expired ? 'Expired' : info.label}
                           </span>
                           <p className="text-xs text-slate-500 mt-2">
-                            {manualMode ? 'For manual WhatsApp send to' : 'Sent to'}{' '}
-                            <span className="font-mono">{a.whatsappTo}</span> · Expires {new Date(a.expiresAt).toLocaleString('en-IN')}
+                            Expires {new Date(a.expiresAt).toLocaleString('en-IN')}
                           </p>
                           {a.decidedAt && (
                             <p className="text-xs text-slate-500">Decided {new Date(a.decidedAt).toLocaleString('en-IN')}</p>

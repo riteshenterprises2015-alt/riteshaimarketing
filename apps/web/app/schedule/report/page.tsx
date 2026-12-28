@@ -71,17 +71,17 @@ interface ReportResponse {
 }
 
 const BUCKETS = [
-  { key: 'live', label: 'Live ho gaye', hint: 'Published ho chuke posts', tone: 'text-emerald-700', icon: CheckCircle2 },
-  { key: 'upcoming', label: 'Baki hain', hint: 'Aane wale scheduled posts', tone: 'text-brand-700', icon: Clock },
-  { key: 'due', label: 'Hona baki hai', hint: 'Due time nikal gaya, live nahi hue', tone: 'text-amber-700', icon: AlertTriangle },
-  { key: 'unscheduled', label: 'Unscheduled drafts', hint: 'Bina schedule wale drafts', tone: 'text-slate-700', icon: FileEdit },
+  { key: 'live', label: 'Live', hint: 'Posts that have been published', tone: 'text-emerald-700', icon: CheckCircle2 },
+  { key: 'upcoming', label: 'Upcoming', hint: 'Upcoming scheduled posts', tone: 'text-brand-700', icon: Clock },
+  { key: 'due', label: 'Overdue', hint: 'Due time has passed, not live yet', tone: 'text-amber-700', icon: AlertTriangle },
+  { key: 'unscheduled', label: 'Unscheduled drafts', hint: 'Drafts without a schedule', tone: 'text-slate-700', icon: FileEdit },
 ] as const;
 
 const BUCKET_BADGES: Record<string, { label: string; cls: string }> = {
-  live: { label: 'Live ho gaya', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700' },
-  upcoming: { label: 'Baki hai', cls: 'border-blue-200 bg-blue-50 text-blue-700' },
-  due: { label: 'Hona baki hai', cls: 'border-amber-200 bg-amber-50 text-amber-800' },
-  other: { label: 'Report me nahi', cls: 'border-slate-200 bg-slate-100 text-slate-700' },
+  live: { label: 'Live', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700' },
+  upcoming: { label: 'Upcoming', cls: 'border-blue-200 bg-blue-50 text-blue-700' },
+  due: { label: 'Overdue', cls: 'border-amber-200 bg-amber-50 text-amber-800' },
+  other: { label: 'Not in report', cls: 'border-slate-200 bg-slate-100 text-slate-700' },
 };
 
 function formatDay(date: string): string {
@@ -117,7 +117,7 @@ export default function ScheduleReportPage() {
       setData(res);
     } catch (err: any) {
       setData(null);
-      setError(err.message || 'Schedule report load nahi ho paya');
+      setError(err.message || 'Could not load the schedule report');
     } finally {
       setLoading(false);
     }
@@ -165,8 +165,8 @@ export default function ScheduleReportPage() {
               <BarChart3 className="h-6 w-6 text-brand-600" /> Day-wise Schedule Report
             </h1>
             <p className="page-subtitle max-w-3xl">
-              Kis din kitne post hue, kitne live hue, kitne failed hue, kitne views aaye aur kitne lead/order aaye — sab
-              ek jagah.
+              How many posts went out each day, how many went live, how many failed, how many views came in, and how
+              many leads/orders arrived — all in one place.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -225,21 +225,21 @@ export default function ScheduleReportPage() {
             <p className="mt-0.5 font-display text-xl font-extrabold text-emerald-700">
               {loading && !data ? '—' : fmt(summary.livePosts)}
             </p>
-            <p className="text-[11px] text-slate-500">Facebook + Instagram par live</p>
+            <p className="text-[11px] text-slate-500">Live on Facebook + Instagram</p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-3.5">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Failed publishes</p>
             <p className="mt-0.5 font-display text-xl font-extrabold text-red-700">
               {loading && !data ? '—' : fmt(summary.failedPosts)}
             </p>
-            <p className="text-[11px] text-slate-500">Provider ne reject kiya</p>
+            <p className="text-[11px] text-slate-500">Rejected by the provider</p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-3.5">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total tracked items</p>
             <p className="mt-0.5 font-display text-xl font-extrabold text-slate-900">
               {loading && !data ? '—' : fmt(summary.tracked)}
             </p>
-            <p className="text-[11px] text-slate-500">Schedule ya publish date wale</p>
+            <p className="text-[11px] text-slate-500">Items with a schedule or publish date</p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-3.5">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Report updated</p>
@@ -254,9 +254,9 @@ export default function ScheduleReportPage() {
         <section className="mb-8">
           <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
             <div>
-              <h2 className="font-display text-lg font-bold text-slate-900">Din-wise report</h2>
+              <h2 className="font-display text-lg font-bold text-slate-900">Day-wise report</h2>
               <p className="text-xs text-slate-500">
-                Har din ke scheduled posts, live hue posts, failed publishes, views aur leads/orders.
+                Scheduled posts, posts that went live, failed publishes, views, and leads/orders for each day.
               </p>
             </div>
           </div>
@@ -265,9 +265,9 @@ export default function ScheduleReportPage() {
               <table className="w-full text-left text-sm" data-report-days-table>
                 <thead className="border-b border-slate-100 bg-slate-50/80">
                   <tr>
-                    <th className="th">Din (IST)</th>
+                    <th className="th">Day (IST)</th>
                     <th className="th text-right">Scheduled</th>
-                    <th className="th text-right">Post hue (published)</th>
+                    <th className="th text-right">Published</th>
                     <th className="th text-right">Live posts</th>
                     <th className="th text-right">Failed</th>
                     <th className="th text-right">Views</th>
@@ -281,15 +281,15 @@ export default function ScheduleReportPage() {
                   {loading && days.length === 0 && (
                     <tr>
                       <td colSpan={10} className="px-6 py-10 text-center text-sm text-slate-500">
-                        Report load ho raha hai...
+                        Loading report...
                       </td>
                     </tr>
                   )}
                   {!loading && days.length === 0 && (
                     <tr>
                       <td colSpan={10} className="px-6 py-10 text-center text-sm text-slate-500">
-                        Abhi koi scheduled ya published post nahi hai — jab content schedule ya publish hoga, yahan
-                        din-wise report dikhegi.
+                        There are no scheduled or published posts yet — once content is scheduled or published, the
+                        day-wise report will appear here.
                       </td>
                     </tr>
                   )}
@@ -314,11 +314,12 @@ export default function ScheduleReportPage() {
             </div>
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-            Views / reach / clicks sirf tab dikhte hain jab Meta insights sync hue ho (Analytics page par{' '}
+            Views / reach / clicks are shown only when Meta insights have been synced (via{' '}
             <Link href="/analytics" className="font-semibold text-brand-700 hover:underline">
               Sync metrics
-            </Link>
-            ). Leads/orders sirf tab count hote hain jab koi lead post se attribute hua ho — warna 0, fake data nahi.
+            </Link>{' '}
+            on the Analytics page). Leads/orders are counted only when a lead is attributed to a post — otherwise 0,
+            never fake data.
           </p>
         </section>
 
@@ -329,18 +330,18 @@ export default function ScheduleReportPage() {
               <h2 className="font-display text-lg font-bold text-slate-900">
                 {bucket && bucket !== 'unscheduled'
                   ? `Posts — ${BUCKETS.find((b) => b.key === bucket)?.label}`
-                  : 'Saare tracked posts'}
+                  : 'All tracked posts'}
               </h2>
               <p className="text-xs text-slate-500">
                 {bucket ? (
                   <>
-                    Bucket filter active hai.{' '}
+                    A bucket filter is active.{' '}
                     <Link href="/schedule/report" className="font-semibold text-brand-700 hover:underline">
-                      Filter hatao
+                      Clear filter
                     </Link>
                   </>
                 ) : (
-                  'Kisi bhi post ko kholkar preview, edit ya publish status dekhein.'
+                  'Open any post to view its preview, edit it, or check its publish status.'
                 )}
               </p>
             </div>
@@ -353,11 +354,11 @@ export default function ScheduleReportPage() {
                 {fmt(summary.unscheduled)} unscheduled draft{summary.unscheduled === 1 ? '' : 's'}
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                Unscheduled drafts ka time set nahi hai, isliye ye kisi din ki report me nahi aate. Inhe schedule karne ke
-                liye Schedule page ke &ldquo;Unscheduled drafts&rdquo; section me jayein.
+                Unscheduled drafts have no time set, so they do not appear in any day&apos;s report. To schedule them, go
+                to the &ldquo;Unscheduled drafts&rdquo; section on the Schedule page.
               </p>
               <Link href="/schedule" className="btn-primary btn-sm mt-4">
-                <CalendarClock className="h-4 w-4" /> Schedule page kholein
+                <CalendarClock className="h-4 w-4" /> Open Schedule page
               </Link>
             </div>
           ) : (
@@ -367,7 +368,7 @@ export default function ScheduleReportPage() {
                   <thead className="border-b border-slate-100 bg-slate-50/80">
                     <tr>
                       <th className="th">Post</th>
-                      <th className="th">Din</th>
+                      <th className="th">Day</th>
                       <th className="th">Status</th>
                       <th className="th text-right">Live / Failed posts</th>
                       <th className="th text-right">Views</th>
@@ -380,7 +381,7 @@ export default function ScheduleReportPage() {
                     {loading && items.length === 0 && (
                       <tr>
                         <td colSpan={8} className="px-6 py-10 text-center text-sm text-slate-500">
-                          Posts load ho rahe hain...
+                          Loading posts...
                         </td>
                       </tr>
                     )}
@@ -388,10 +389,10 @@ export default function ScheduleReportPage() {
                       <tr>
                         <td colSpan={8} className="px-6 py-10 text-center text-sm text-slate-500">
                           {bucket
-                            ? 'Is bucket me abhi koi post nahi hai.'
-                            : 'Abhi koi scheduled ya published post nahi hai.'}{' '}
+                            ? 'There are no posts in this bucket yet.'
+                            : 'There are no scheduled or published posts yet.'}{' '}
                           <Link href="/content/items" className="font-semibold text-brand-700 hover:underline">
-                            Content library kholein
+                            Open content library
                           </Link>
                           .
                         </td>

@@ -110,7 +110,6 @@ export default function SchedulePage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const [manualMode, setManualMode] = useState(false);
 
   const [monthCursor, setMonthCursor] = useState<Date>(() => startOfMonth(new Date()));
   const [selectedKey, setSelectedKey] = useState<string>(() => toLocalDateKey(new Date()));
@@ -136,16 +135,6 @@ export default function SchedulePage() {
 
   useEffect(() => {
     load();
-    let active = true;
-    api
-      .get<{ manual?: boolean; approvalMode?: string }>('/api/whatsapp/status')
-      .then((s) => {
-        if (active) setManualMode(s.manual === true || s.approvalMode === 'manual');
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
   }, [load]);
 
   // Item lists keyed by local calendar day.
@@ -226,8 +215,8 @@ export default function SchedulePage() {
     },
     {
       key: 'upcoming',
-      label: 'Baki hain',
-      hint: 'Aane wale scheduled posts',
+      label: 'Upcoming',
+      hint: 'Scheduled for the coming days',
       value: stats.upcoming ?? localSummary.upcoming,
       tone: 'hover:border-brand-300 hover:bg-brand-50/60',
       valueTone: 'text-brand-700',
@@ -235,8 +224,8 @@ export default function SchedulePage() {
     },
     {
       key: 'due',
-      label: 'Hona baki hai',
-      hint: 'Due ho gaye, abhi live nahi',
+      label: 'Due pending',
+      hint: 'Past due, not live yet',
       value: stats.duePending ?? localSummary.duePending,
       tone: 'hover:border-amber-300 hover:bg-amber-50/60',
       valueTone: 'text-amber-700',
@@ -245,7 +234,7 @@ export default function SchedulePage() {
     {
       key: 'unscheduled',
       label: 'Unscheduled drafts',
-      hint: 'Bina time/channel wale drafts',
+      hint: 'Drafts without a time or channel',
       value: stats.unscheduled ?? unscheduled.length,
       tone: 'hover:border-slate-300 hover:bg-slate-50',
       valueTone: 'text-slate-700',
@@ -342,8 +331,8 @@ export default function SchedulePage() {
               <CalendarClock className="w-6 h-6 text-brand-600" /> Content Schedule
             </h1>
             <p className="page-subtitle max-w-2xl">
-              Day-wise view of which post goes live when — aur har post ka live preview. Kisi bhi post ko preview se hi
-              correct karein.
+              A day-wise view of which post goes live when — with a live preview of every post. Correct any post right
+              from its preview.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -356,7 +345,7 @@ export default function SchedulePage() {
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
             <Link href="/schedule/report" className="btn-primary btn-sm">
-              <BarChart3 className="w-4 h-4" /> Report dekhein
+              <BarChart3 className="w-4 h-4" /> View report
             </Link>
             <Link href="/content/items" className="btn-secondary btn-sm">
               All content
@@ -375,10 +364,10 @@ export default function SchedulePage() {
           </div>
         )}
 
-        {/* Clickable summary — har number par click karke day-wise report khulti hai */}
+        {/* Clickable summary — click any number to open the day-wise report */}
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Schedule summary — number par click karke day-wise report dekhein
+            Schedule summary — click a number to see the day-wise report
           </p>
           <Link href="/schedule/report" className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline">
             Full report <ArrowRight className="h-3.5 w-3.5" />
@@ -696,9 +685,9 @@ export default function SchedulePage() {
             <div>
               <h2 className="text-base font-semibold text-slate-900">Unscheduled drafts ({unscheduled.length})</h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                {manualMode
-                  ? 'Pick a date and time to put a draft on the calendar. Manual WhatsApp approval mode active hai — schedule karne par koi automatic approval request nahi jayegi. Content item kholkar manual approval request banayein; approve hone ke baad post scheduled date/time par auto-publish hoga.'
-                  : 'Pick a date and time to put a draft on the calendar. Scheduling automatically sends a WhatsApp approval request to the owner. Once the owner approves, the post goes live automatically at the scheduled date/time — no second approval is needed.'}
+                Pick a date and time to put a draft on the calendar. Scheduling sends an approval request to the
+                owner. Once the owner approves, the post goes live automatically at the scheduled date and time — no
+                second approval is needed.
               </p>
             </div>
           </div>
@@ -769,7 +758,7 @@ export default function SchedulePage() {
                         ) : (
                           <CalendarClock className="w-3.5 h-3.5" />
                         )}
-                        {manualMode ? 'Schedule (manual approval)' : 'Schedule & send for approval'}
+                        Schedule &amp; send for approval
                       </button>
                       <Link
                         href={`/content/items/${item.id}`}

@@ -123,11 +123,10 @@ export default function LoginPage() {
             </Link>
 
             <h2 className="mt-10 font-display text-3xl font-extrabold leading-tight">
-              Content, approval aur publishing — ek hi jagah.
+              Content, approval and publishing — all in one place.
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-indigo-100/85">
-              Facebook aur Instagram publishing, manual WhatsApp approvals aur live analytics — sab owner approval ke
-              saath.
+              Facebook and Instagram publishing, owner approval and live analytics — all with owner oversight.
             </p>
           </div>
 
@@ -136,7 +135,7 @@ export default function LoginPage() {
               <ShieldAlert className="h-3.5 w-3.5 text-amber-200" /> Owner-approved publishing only
             </p>
             <p className="flex items-center gap-2 text-indigo-100/80">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" /> Real data — no fake numbers
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" /> Real data, no fake numbers
             </p>
           </div>
         </div>

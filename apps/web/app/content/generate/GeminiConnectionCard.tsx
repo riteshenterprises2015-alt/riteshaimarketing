@@ -132,11 +132,11 @@ export default function GeminiConnectionCard({
     setVerify(null);
     const key = apiKey.trim().replace(/^["']|["']$/g, '').trim();
     if (key.length < 10) {
-      setErr('Gemini API key paste karein (Google AI Studio → Get API key se copy karein).');
+      setErr('Paste the Gemini API key (copy it from Google AI Studio → Get API key).');
       return;
     }
     if (/\s/.test(key)) {
-      setErr('Gemini API key me spaces ya line breaks nahi hone chahiye.');
+      setErr('The Gemini API key must not contain spaces or line breaks.');
       return;
     }
     setBusy(true);
@@ -161,7 +161,7 @@ export default function GeminiConnectionCard({
   const handleRemove = async () => {
     if (
       !window.confirm(
-        'Saved Gemini API key remove karein? Text aur image generation tab tak Gemini se nahi hoga jab tak nayi key save na karein (ya server GEMINI_API_KEY env na ho).'
+        'Remove the saved Gemini API key? Text and image generation will not work through Gemini until you save a new key (unless a server GEMINI_API_KEY env is set).'
       )
     ) {
       return;
@@ -207,7 +207,7 @@ export default function GeminiConnectionCard({
         </div>
         <p className="text-xs text-red-700 mt-2 flex items-start gap-1.5">
           <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-          {loadError || 'Google Gemini connection status load nahi hua.'}
+          {loadError || 'Could not load the Google Gemini connection status.'}
         </p>
       </div>
     );
@@ -234,8 +234,8 @@ export default function GeminiConnectionCard({
               </span>
             </h2>
             <p className="text-xs text-slate-600 mt-1">
-              Ek hi Gemini API key se text (hooks, scripts, captions, hashtags) aur images (Nano Banana models) generate
-              hoti hain. Key encrypted save hoti hai aur API response me kabhi wapas nahi aati.
+              A single Gemini API key generates both text (hooks, scripts, captions, hashtags) and images (Nano Banana
+              models). The key is saved encrypted and is never returned in API responses.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -275,10 +275,10 @@ export default function GeminiConnectionCard({
                 <p>
                   <span className="font-medium">Google Gemini connected</span>{' '}
                   {savedInApp
-                    ? `— key Social → Setup & Keys me save hai (encrypted${
+                    ? `— key is saved in Social → Setup & Keys (encrypted${
                         gemini.updatedAt ? `, ${new Date(gemini.updatedAt).toLocaleString('en-IN')}` : ''
                       }).`
-                    : '— server GEMINI_API_KEY env use ho rahi hai.'}
+                    : '— the server GEMINI_API_KEY env is being used.'}
                 </p>
                 <p className="text-[11px] sm:text-xs text-emerald-800/90 break-words">
                   Text model: <span className="font-mono">{gemini.textModel}</span> · Image model:{' '}
@@ -289,8 +289,8 @@ export default function GeminiConnectionCard({
               <p>
                 {gemini.error ||
                   (isOwner
-                    ? 'Gemini API key save nahi hai. Neeche key paste karke Save dabayein — usi key se text aur image generation live ho jayegi (jab tak koi aur env text provider set na ho, text MOCK mode me rahega).'
-                    : 'Gemini API key abhi save nahi hai. Owner Social → Setup & Keys me key paste karke connect kar sakte hain.')}
+                    ? 'The Gemini API key is not saved. Paste a key below and click Save — text and image generation will go live with that key (until another env text provider is set, text will stay in MOCK mode).'
+                    : 'The Gemini API key is not saved yet. The owner can paste the key in Social → Setup & Keys to connect.')}
               </p>
             )}
           </div>
@@ -384,9 +384,10 @@ export default function GeminiConnectionCard({
                   </button>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Google AI Studio → Get API key se key copy karein. Save karte hi hum Google se live verify karte hain
-                  (API key, chhota text prompt aur ek chhoti image generate karke). Agar image par Google &quot;limit 0 /
-                  Free Tier&quot; quota error de to us key ke Google Cloud / AI Studio project me billing on karna hoga.
+                  Copy the key from Google AI Studio → Get API key. As soon as you save it, we verify it live with
+                  Google (using the API key, a short text prompt and generating a small image). If Google returns a
+                  &quot;limit 0 / Free Tier&quot; quota error for images, billing must be enabled on that key&apos;s
+                  Google Cloud / AI Studio project.
                 </p>
               </form>
             )}
@@ -399,8 +400,8 @@ export default function GeminiConnectionCard({
 
         {!isOwner && (
           <p className="mt-3 text-xs text-slate-500">
-            Gemini connection owner Social → Setup & Keys se manage karte hain. Aap text aur image generate kar sakte
-            hain jab connection live ho.
+            The owner manages the Gemini connection from Social → Setup &amp; Keys. You can generate text and images
+            once the connection is live.
           </p>
         )}
 

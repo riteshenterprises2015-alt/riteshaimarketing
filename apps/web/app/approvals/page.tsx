@@ -6,23 +6,18 @@ import {
   CheckCircle,
   XCircle,
   Edit3,
-  Phone,
   RefreshCw,
   AlertCircle,
   Clock,
-  Copy,
-  Check,
+  ClipboardCheck,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { isAdminOrOwner } from '@/lib/auth';
 import ContentMedia from '@/components/content/ContentMedia';
-import { manualApprovalShare } from '@/lib/whatsapp-manual';
-
-const OWNER_WHATSAPP = process.env.NEXT_PUBLIC_OWNER_WHATSAPP || '+919604919747';
 
 interface ApprovalItem {
   id: string;
-  whatsappTo: string;
+  whatsappTo?: string;
   decision: string;
   expiresAt: string;
   createdAt: string;
@@ -72,15 +67,14 @@ export default function ApprovalsPage() {
   const [notice, setNotice] = useState('');
   const [pendingAction, setPendingAction] = useState<{ approvalId: string; action: string } | null>(null);
   const [canDecide, setCanDecide] = useState(false);
-  const [manualMode, setManualMode] = useState(false);
-  const [copiedId, setCopiedId] = useState('');
 
   const load = async () => {
     try {
       const data = await api.get<{ approvals: ApprovalItem[] }>('/api/whatsapp/approvals/pending');
       setApprovals(data.approvals || []);
     } catch (err: any) {
-      setError(err.message || 'Failed to load approvals');
+      const raw = String(err?.message || '');
+      setError(/whatsapp/i.test(raw) ? 'Failed to load approvals.' : raw || 'Failed to load approvals');
     } finally {
       setLoading(false);
     }
@@ -89,22 +83,7 @@ export default function ApprovalsPage() {
   useEffect(() => {
     setCanDecide(isAdminOrOwner());
     load();
-    api
-      .get<{ manual?: boolean; approvalMode?: string }>('/api/whatsapp/status')
-      .then((s) => setManualMode(s.manual === true || s.approvalMode === 'manual'))
-      .catch(() => undefined);
   }, []);
-
-  const copyManualMessage = async (approvalId: string, text: string) => {
-    setError('');
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedId(approvalId);
-      window.setTimeout(() => setCopiedId((cur) => (cur === approvalId ? '' : cur)), 2000);
-    } catch {
-      setError('Copy nahi ho paya. Content item page par "Message preview" se manually copy karein.');
-    }
-  };
 
   const decisionInfo = (decision: string) =>
     DECISION_LABELS[String(decision).toUpperCase()] || DECISION_LABELS.PENDING;
@@ -146,7 +125,15 @@ export default function ApprovalsPage() {
                 decision: action.toUpperCase(),
                 decidedAt: new Date().toISOString(),
                 modificationNotes: action === 'modification_requested' ? notes || null : a.modificationNotes,
-                contentItem: { ...a.contentItem, status: action === 'approved' ? 'APPROVED' : action === 'rejected' ? 'REJECTED' : 'MODIFICATION_REQUESTED' },
+                contentItem: {
+                  ...a.contentItem,
+                  status:
+                    action === 'approved'
+                      ? 'APPROVED'
+                      : action === 'rejected'
+                        ? 'REJECTED'
+                        : 'MODIFICATION_REQUESTED',
+                },
               }
             : a
         )
@@ -160,7 +147,8 @@ export default function ApprovalsPage() {
           : `${label} — content status updated.`
       );
     } catch (err: any) {
-      setError(err.message || `Failed to ${action}`);
+      const raw = String(err?.message || '');
+      setError(/whatsapp/i.test(raw) ? 'Could not record the decision. Please try again.' : raw || `Failed to ${action}`);
     } finally {
       setPendingAction(null);
     }
@@ -177,7 +165,9 @@ export default function ApprovalsPage() {
     );
   }
 
-  const pendingCount = approvals.filter((a) => String(a.decision).toUpperCase() === 'PENDING' && !isExpired(a.expiresAt)).length;
+  const pendingCount = approvals.filter(
+    (a) => String(a.decision).toUpperCase() === 'PENDING' && !isExpired(a.expiresAt)
+  ).length;
 
   return (
     <div className="app-page">
@@ -185,11 +175,9 @@ export default function ApprovalsPage() {
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
             <span className="eyebrow">Owner review</span>
-            <h1 className="page-title mt-1">WhatsApp Approvals</h1>
+            <h1 className="page-title mt-1">Content Approvals</h1>
             <p className="page-subtitle max-w-3xl">
-              {manualMode
-                ? `Manual mode: approval message copy karke apne WhatsApp (${OWNER_WHATSAPP}) se bhejein, phir yahan Approve / Reject karein.`
-                : `Review and approve content sent to the owner's WhatsApp (${OWNER_WHATSAPP}) before publishing.`}
+              Review and approve content sent by your team before it is published.
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -199,7 +187,10 @@ export default function ApprovalsPage() {
               </span>
             )}
             <button
-              onClick={() => { setLoading(true); load(); }}
+              onClick={() => {
+                setLoading(true);
+                load();
+              }}
               className="btn-secondary btn-sm"
             >
               <RefreshCw className="w-4 h-4" /> Refresh
@@ -221,38 +212,16 @@ export default function ApprovalsPage() {
         )}
 
         <div className="mb-6 flex items-start gap-3 rounded-2xl border border-brand-200 bg-brand-50 p-4 text-brand-950">
-          <Phone className="w-5 h-5 mt-0.5 shrink-0 text-brand-600" />
+          <ClipboardCheck className="w-5 h-5 mt-0.5 shrink-0 text-brand-600" />
           <div>
-            <p className="text-sm font-bold">
-              {manualMode ? 'Manual WhatsApp approval mode' : 'How approvals work'}
-            </p>
+            <p className="text-sm font-bold">How approvals work</p>
             <p className="mt-1 text-xs leading-relaxed text-brand-900/85">
-              {manualMode ? (
-                <>
-                  Is mode me app koi automatic WhatsApp API message nahi bhejta. Har pending request ke saath{' '}
-                  <strong>Open WhatsApp</strong> aur <strong>Copy message</strong> buttons hain — message apne WhatsApp
-                  Business App se owner number ({OWNER_WHATSAPP}) par bhejein, phir yahan <strong>Approve</strong> /{' '}
-                  <strong>Reject</strong> / <strong>Modify</strong> dabayein. Sirf website par approved content publish
-                  hota hai. Approve kiye hue scheduled posts apne scheduled time par{' '}
-                  <strong>automatically publish</strong> hote hain; unscheduled approved posts Social page se manually
-                  publish karein. Pending requests 48 ghante me expire ho jati hain. Automatic WhatsApp connection
-                  (Twilio/Meta) abhi{' '}
-                  <Link href="/coming-soon#whatsapp-connection" className="font-semibold underline">
-                    Coming Soon
-                  </Link>{' '}
-                  hai — Manual mode active rakhein taaki approval workflow chalta rahe.
-                </>
-              ) : (
-                <>
-                  Send a composed post (message + URL + image/video preview) to WhatsApp from a content item page, or
-                  set a schedule so the approval request is sent automatically before the scheduled time. Approve,
-                  reject, or request a modification here or on WhatsApp. Only <strong>approved</strong> content with a
-                  valid, unexpired approval is published. Once you approve a scheduled post, it goes live{' '}
-                  <strong>automatically at its scheduled time</strong> — no second approval is needed. Unscheduled
-                  approved posts can be published from the Social page. Rejected, expired, edited or unapproved content
-                  is never auto-published. Pending requests expire after 48 hours.
-                </>
-              )}
+              Send a composed post (message + link + image/video preview) for approval from a content item page, or set
+              a schedule so the approval request is created automatically. Approve, reject, or request a change here.
+              Only <strong>approved</strong> content with a valid, unexpired approval is published. Once you approve a
+              scheduled post, it goes live <strong>automatically at its scheduled time</strong> — no second approval is
+              needed. Unscheduled approved posts can be published from the Social page. Rejected, expired, edited or
+              unapproved content is never auto-published. Pending requests expire after 48 hours.
             </p>
           </div>
         </div>
@@ -260,13 +229,11 @@ export default function ApprovalsPage() {
         {approvals.length === 0 ? (
           <div className="card p-8 text-center sm:p-10">
             <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-200 bg-amber-50">
-              <Phone className="w-8 h-8 text-amber-600" />
+              <ClipboardCheck className="w-8 h-8 text-amber-600" />
             </div>
             <h3 className="section-title mb-2">No approval requests yet</h3>
             <p className="mx-auto mb-5 max-w-lg text-sm text-slate-600">
-              {manualMode
-                ? 'Open a content item and click “Create manual approval request” to get an approval code and message.'
-                : 'Open a content item and click “Send for WhatsApp approval” to create a request.'}
+              Open a content item and click &ldquo;Send for approval&rdquo; to create a request.
             </p>
             <Link href="/content/items" className="btn-primary btn-sm">
               Open content library
@@ -280,7 +247,6 @@ export default function ApprovalsPage() {
                   <tr>
                     <th className="px-4 py-3 font-medium text-slate-500">Content</th>
                     <th className="px-4 py-3 font-medium text-slate-500">Caption / Hook</th>
-                    <th className="px-4 py-3 font-medium text-slate-500">{manualMode ? 'Send to (manual)' : 'Sent to'}</th>
                     <th className="px-4 py-3 font-medium text-slate-500">Status</th>
                     <th className="px-4 py-3 font-medium text-slate-500">Expires</th>
                     <th className="px-4 py-3 font-medium text-slate-500 text-right">Action</th>
@@ -299,23 +265,13 @@ export default function ApprovalsPage() {
                       a.contentVersion?.hook ||
                       a.contentVersion?.script ||
                       '';
-                    const manualShare =
-                      manualMode && decisionUpper === 'PENDING' && !expired
-                        ? manualApprovalShare({
-                            approvalId: a.id,
-                            title: a.contentItem.title,
-                            caption: rowCaption || 'No caption',
-                            targetUrl: a.previewTargetUrl,
-                            platforms: Array.isArray(a.previewPlatforms) ? a.previewPlatforms.map(String) : [],
-                            mediaUrl: a.previewMediaUrl,
-                            expiresAt: a.expiresAt,
-                            whatsappTo: a.whatsappTo,
-                          })
-                        : null;
                     return (
                       <tr key={a.id} className={`hover:bg-slate-50 transition ${expired ? 'bg-red-50/60' : ''}`}>
                         <td className="px-4 py-4">
-                          <Link href={`/content/items/${a.contentItem.id}`} className="font-medium text-slate-900 hover:text-blue-600">
+                          <Link
+                            href={`/content/items/${a.contentItem.id}`}
+                            className="font-medium text-slate-900 hover:text-blue-600"
+                          >
                             {a.contentItem.title}
                           </Link>
                           <div className="text-xs text-slate-500 mt-0.5">
@@ -337,12 +293,6 @@ export default function ApprovalsPage() {
                           <div className="line-clamp-3 text-xs whitespace-pre-wrap">
                             {rowCaption || 'No caption'}
                           </div>
-                          {manualShare && (
-                            <div className="mt-1.5 text-[11px] text-slate-600">
-                              Approval code:{' '}
-                              <span className="font-mono font-semibold text-slate-900">{manualShare.approvalCode}</span>
-                            </div>
-                          )}
                           {a.previewTargetUrl && (
                             <a
                               href={a.previewTargetUrl}
@@ -378,9 +328,12 @@ export default function ApprovalsPage() {
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-4 text-xs text-slate-600 font-mono">{a.whatsappTo}</td>
                         <td className="px-4 py-4">
-                          <span className={`inline-block px-2 py-1 rounded-full text-xs font-medium border ${expired ? DECISION_LABELS.EXPIRED.color : info.color}`}>
+                          <span
+                            className={`inline-block px-2 py-1 rounded-full text-xs font-medium border ${
+                              expired ? DECISION_LABELS.EXPIRED.color : info.color
+                            }`}
+                          >
                             {expired ? 'Expired' : info.label}
                           </span>
                           {decisionUpper === 'MODIFICATION_REQUESTED' && a.modificationNotes && (
@@ -398,32 +351,6 @@ export default function ApprovalsPage() {
                             <span className="text-xs font-medium text-amber-700">Waiting for owner/admin decision</span>
                           ) : decisionUpper === 'PENDING' && !expired ? (
                             <div className="flex flex-wrap items-center justify-end gap-2">
-                              {manualShare && (
-                                <>
-                                  <a
-                                    href={manualShare.whatsappUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="px-2.5 py-1.5 rounded bg-green-600 hover:bg-green-700 text-white inline-flex items-center gap-1 text-xs font-medium transition"
-                                    title="Open WhatsApp with the approval message pre-filled"
-                                  >
-                                    <Phone className="w-3.5 h-3.5" /> Open WhatsApp
-                                  </a>
-                                  <button
-                                    type="button"
-                                    onClick={() => copyManualMessage(a.id, manualShare.message)}
-                                    className="px-2.5 py-1.5 rounded bg-white text-blue-700 hover:bg-blue-50 border border-blue-200 inline-flex items-center gap-1 text-xs font-medium transition"
-                                    title="Copy the full approval message"
-                                  >
-                                    {copiedId === a.id ? (
-                                      <Check className="w-3.5 h-3.5 text-green-600" />
-                                    ) : (
-                                      <Copy className="w-3.5 h-3.5" />
-                                    )}
-                                    {copiedId === a.id ? 'Copied' : 'Copy message'}
-                                  </button>
-                                </>
-                              )}
                               <button
                                 onClick={() => handleAction(a.id, a.contentItem.id, 'approved', scheduledFor)}
                                 disabled={busy}
@@ -444,7 +371,13 @@ export default function ApprovalsPage() {
                                 onClick={() => {
                                   const notes = window.prompt('What modification is needed?');
                                   if (notes !== null && notes.trim()) {
-                                    handleAction(a.id, a.contentItem.id, 'modification_requested', scheduledFor, notes.trim());
+                                    handleAction(
+                                      a.id,
+                                      a.contentItem.id,
+                                      'modification_requested',
+                                      scheduledFor,
+                                      notes.trim()
+                                    );
                                   }
                                 }}
                                 disabled={busy}
@@ -456,7 +389,9 @@ export default function ApprovalsPage() {
                             </div>
                           ) : (
                             <span className="text-xs font-medium text-slate-500">
-                              {expired ? 'Expired' : `Decided${a.decidedAt ? ` ${new Date(a.decidedAt).toLocaleDateString('en-IN')}` : ''}`}
+                              {expired
+                                ? 'Expired'
+                                : `Decided${a.decidedAt ? ` ${new Date(a.decidedAt).toLocaleDateString('en-IN')}` : ''}`}
                             </span>
                           )}
                         </td>

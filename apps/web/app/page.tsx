@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Clock,
   FileText,
-  MessageCircle,
   ShieldCheck,
   Share2,
   Sparkles,
@@ -17,41 +16,40 @@ const LIVE_FEATURES = [
   {
     icon: FileText,
     title: 'FMCG & Medical content library',
-    desc: 'Ready topic-wise content — image, text, WhatsApp message, reel, PDF and blog — built for Ritesh Enterprises.',
+    desc: 'Ready topic-wise content — image, text, social post, reel, PDF and blog — built for Ritesh Enterprises.',
   },
   {
     icon: Share2,
     title: 'Facebook & Instagram publishing',
-    desc: 'Har user apne connected Facebook Page aur Instagram account se approved content publish karta hai.',
+    desc: 'Every user publishes approved content to their connected Facebook Page and Instagram account.',
   },
   {
-    icon: MessageCircle,
-    title: 'Owner approval via WhatsApp',
-    desc: 'Manual WhatsApp approval active hai — kuch bhi owner ke approve kiye bina publish nahi hota.',
+    icon: ShieldCheck,
+    title: 'Owner approval before publishing',
+    desc: 'Nothing is published without the owner approving it first.',
   },
   {
     icon: Users,
     title: 'Lead management',
-    desc: 'Leads capture karein, suggested replies approve karein aur WhatsApp par bhejein — auto-reply kabhi nahi.',
+    desc: 'Capture leads and approve suggested replies — never auto-reply.',
   },
   {
     icon: BarChart3,
     title: 'Live analytics',
-    desc: 'Dashboards aur analytics sirf real data dikhate hain — koi fake numbers nahi.',
+    desc: 'Dashboards and analytics show only real data — no fake numbers.',
   },
   {
     icon: ShieldCheck,
     title: 'Secure setup',
-    desc: 'Integration keys owner-only hain aur encrypted storage me rehti hain.',
+    desc: 'Integration keys are owner-only and stored encrypted.',
   },
 ];
 
 const ROADMAP = [
-  { icon: Sparkles, label: 'AI Generator', desc: 'Caption, hook aur script drafts' },
-  { icon: Sparkles, label: 'AI Content Creator', desc: 'Business Profile se poori post' },
-  { icon: Sparkles, label: 'AI Image Creator', desc: 'Prompt se professional visuals' },
-  { icon: MessageCircle, label: 'WhatsApp Connection Setup', desc: 'Automatic approval delivery' },
-  { icon: Share2, label: 'LinkedIn & YouTube', desc: 'B2B posts aur video publishing' },
+  { icon: Sparkles, label: 'AI Generator', desc: 'Caption, hook and script drafts' },
+  { icon: Sparkles, label: 'AI Content Creator', desc: 'Complete posts from your Business Profile' },
+  { icon: Sparkles, label: 'AI Image Creator', desc: 'Professional visuals from prompts' },
+  { icon: Share2, label: 'LinkedIn & YouTube', desc: 'B2B posts and video publishing' },
   { icon: Zap, label: 'Ads & Google Ads', desc: 'Campaign dashboard with approval safety' },
 ];
 
@@ -106,15 +104,15 @@ export default function HomePage() {
               <Sparkles className="h-3.5 w-3.5" /> Marketing automation, simplified
             </span>
             <h1 className="mt-5 font-display text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl md:text-6xl">
-              Content se approval tak,{' '}
+              From content to approval to{' '}
               <span className="bg-gradient-to-r from-indigo-300 via-violet-300 to-amber-200 bg-clip-text text-transparent">
-                publish tak
+                publishing
               </span>{' '}
-              — ek hi platform par.
+              — all on one platform.
             </h1>
             <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
-              Ritesh Enterprises ke liye banaya gaya marketing workflow — MargERP content library, owner approval aur
-              Facebook / Instagram publishing. Har post owner ke approve karne ke baad hi live hoti hai.
+              A marketing workflow built for Ritesh Enterprises — the MargERP content library, owner approval and
+              Facebook / Instagram publishing. Every post goes live only after the owner approves it.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Link
@@ -139,13 +137,13 @@ export default function HomePage() {
 
             <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-xs font-medium text-slate-300">
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Owner approval pehle
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Owner approval first
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Facebook &amp; Instagram live
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Manual WhatsApp approvals
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Real data, no fake numbers
               </span>
             </div>
           </div>
@@ -158,10 +156,10 @@ export default function HomePage() {
           <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-indigo-300">Live right now</p>
-              <h2 className="mt-1.5 font-display text-2xl font-bold sm:text-3xl">Jo aaj kaam karta hai</h2>
+              <h2 className="mt-1.5 font-display text-2xl font-bold sm:text-3xl">What works today</h2>
             </div>
             <p className="max-w-md text-sm text-slate-400">
-              Simple workflow: content likho, owner se approval lo, phir Facebook / Instagram par publish karo.
+              Simple workflow: create content, get owner approval, then publish to Facebook / Instagram.
             </p>
           </div>
 
@@ -194,17 +192,17 @@ export default function HomePage() {
                 <span className="inline-flex items-center gap-2 rounded-full border border-amber-300/25 bg-amber-300/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.16em] text-amber-200">
                   <Clock className="h-3.5 w-3.5" /> Coming Soon
                 </span>
-                <h2 className="mt-3 font-display text-2xl font-bold sm:text-3xl">Roadmap par kya aa raha hai</h2>
+                <h2 className="mt-3 font-display text-2xl font-bold sm:text-3xl">What&apos;s coming on the roadmap</h2>
                 <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-400">
-                  Naye AI tools, ads platforms aur extra connections launch hote hi Coming Soon tab se access honge.
-                  Saved keys encrypted aur safe hain.
+                  New AI tools, ads platforms and extra connections will be available from the Coming Soon tab as they
+                  launch. Saved keys are encrypted and safe.
                 </p>
               </div>
               <Link
                 href="/coming-soon"
                 className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-indigo-900 transition hover:bg-indigo-50"
               >
-                Full roadmap dekhein <ArrowRight className="h-4 w-4" />
+                View full roadmap <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
 

@@ -10,7 +10,7 @@ import {
   Shield,
   LayoutDashboard,
   BarChart3,
-  MessageCircle,
+  ClipboardCheck,
   Share2,
   Users,
   Mail,
@@ -18,6 +18,7 @@ import {
   HelpCircle,
   UserCheck,
   Rocket,
+  Package,
 } from 'lucide-react';
 import { removeToken, getUser, isAuthenticated, AuthUser } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -32,9 +33,10 @@ const NAV_ITEMS: Array<{
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { name: 'Leads', href: '/leads', icon: Users },
   { name: 'Content', href: '/content', icon: Mail },
+  { name: 'Product Master', href: '/products', icon: Package },
   { name: 'Schedule', href: '/schedule', icon: CalendarClock },
   { name: 'Social', href: '/social', icon: Share2 },
-  { name: 'Approvals', href: '/approvals', icon: MessageCircle },
+  { name: 'Approvals', href: '/approvals', icon: ClipboardCheck },
   { name: 'Analytics', href: '/analytics', icon: BarChart3 },
   { name: 'Login Records', href: '/admin/login-records', icon: UserCheck, adminOnly: true },
   { name: 'Coming Soon', href: '/coming-soon', icon: Rocket, highlight: true },

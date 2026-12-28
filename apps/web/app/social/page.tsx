@@ -61,7 +61,7 @@ const PLATFORMS: Array<{
     icon: Smartphone,
     tile: 'border-blue-200 bg-blue-50 text-[#1877F2]',
     button: 'bg-[#1877F2] hover:bg-[#0f66d6]',
-    desc: 'Apna Facebook Page connect karein. Linked Instagram business accounts automatically discover ho jate hain.',
+    desc: 'Connect your Facebook Page. Linked Instagram business accounts are discovered automatically.',
   },
   {
     key: 'instagram',
@@ -70,7 +70,7 @@ const PLATFORMS: Array<{
     icon: ImageIcon,
     tile: 'border-pink-200 bg-gradient-to-br from-amber-50 via-pink-50 to-purple-50 text-pink-600',
     button: 'bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:brightness-110',
-    desc: 'Instagram business account Facebook Login ke through connect hota hai. Reels, images aur captions publish karein.',
+    desc: 'Instagram business accounts connect through Facebook Login. Publish reels, images and captions.',
   },
 ];
 
@@ -231,14 +231,14 @@ export default function SocialPage() {
     if (oauthError) {
       const setupHints: Record<string, string> = {
         facebook:
-          'Social → Setup & Keys → Meta App Setup → "Check Meta setup" dabayein, red items fix karein, phir Connect Facebook phir se dabayein. Help tab me steps hain.',
+          'Open Social → Setup & Keys → Meta App Setup, click "Check Meta setup", fix any red items, then click Connect Facebook again. The Help tab has the steps.',
         instagram:
-          'Social → Setup & Keys → Meta App Setup → "Check Meta setup" dabayein, red items fix karein, phir Connect Instagram phir se dabayein. Help tab me steps hain.',
+          'Open Social → Setup & Keys → Meta App Setup, click "Check Meta setup", fix any red items, then click Connect Instagram again. The Help tab has the steps.',
       };
       const label = isSupportedPlatform(errorPlatform) ? PLATFORM_MAP[errorPlatform].label : platformLabel(errorPlatform);
       const hint = isSupportedPlatform(errorPlatform)
         ? setupHints[errorPlatform]
-        : 'Facebook ya Instagram connect karein. Baaki platforms abhi Coming Soon tab me hain.';
+        : 'Connect Facebook or Instagram. Other platforms are currently listed on the Coming Soon tab.';
       if (oauthError === 'oauth_access_denied') {
         setError(
           `${label} login was cancelled or the required permissions were not granted. Click Connect again and approve all requested permissions.` +
@@ -358,7 +358,7 @@ export default function SocialPage() {
       anyStarted = true;
       setAutoChecks((prev) => ({
         ...prev,
-        [acc.id]: { status: 'checking', message: 'Live connection check chal raha hai…' },
+        [acc.id]: { status: 'checking', message: 'Running live connection check…' },
       }));
       api
         .post<any>(`/api/social/accounts/${acc.id}/test`)
@@ -457,7 +457,7 @@ export default function SocialPage() {
     setBusyId(id);
     setAutoChecks((prev) => ({
       ...prev,
-      [id]: { status: 'checking', message: 'Live connection check chal raha hai…' },
+      [id]: { status: 'checking', message: 'Running live connection check…' },
     }));
     try {
       const res = await api.post<any>(`/api/social/accounts/${id}/test`);
@@ -620,8 +620,8 @@ export default function SocialPage() {
               <span className="eyebrow">Publishing hub</span>
               <h1 className="page-title mt-0.5">Social</h1>
               <p className="page-subtitle max-w-2xl">
-                Facebook Page aur Instagram connect karein, owner-approved content publish karein aur publishing
-                history dekhein. Har user ke accounts sirf usi ke liye hain.
+                Connect your Facebook Page and Instagram, publish owner-approved content, and view your publishing
+                history. Each user&apos;s accounts are private to them.
               </p>
             </div>
           </div>
@@ -690,7 +690,7 @@ export default function SocialPage() {
             href="/coming-soon"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition hover:text-brand-700"
           >
-            Naye features roadmap par hain <ExternalLink className="h-3.5 w-3.5" />
+            New features on the roadmap <ExternalLink className="h-3.5 w-3.5" />
           </Link>
         </div>
 
@@ -715,10 +715,10 @@ export default function SocialPage() {
                 <div className="flex items-start gap-2.5">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                   <div>
-                    <p className="font-semibold">Meta App setup baaki hai</p>
+                    <p className="font-semibold">Meta App setup is still pending</p>
                     <p className="mt-0.5 text-xs text-amber-800">
-                      Facebook aur Instagram dono ek hi Meta App se connect hote hain. App ID &amp; App Secret save
-                      karte hi Connect buttons active ho jayenge.
+                      Facebook and Instagram both connect through the same Meta App. The Connect buttons become active
+                      as soon as you save the App ID &amp; App Secret.
                     </p>
                   </div>
                 </div>
@@ -740,11 +740,11 @@ export default function SocialPage() {
                 <div>
                   <h2 className="section-title">Connect a Platform</h2>
                   <p className="mt-0.5 text-sm text-slate-500">
-                    Facebook Page aur Instagram — dono Meta App se judte hain.
+                    Facebook Page and Instagram both connect through Meta App.
                   </p>
                 </div>
                 <p className="text-xs text-slate-500">
-                  Setup keys sirf owner save kar sakta hai
+                  Only the owner can save setup keys
                   {isOwner ? (
                     <>
                       {' · '}
@@ -760,7 +760,7 @@ export default function SocialPage() {
                     <>
                       {' · '}
                       <Link href="/help" className="font-semibold text-brand-600 hover:underline">
-                        Help dekhein
+                        View Help
                       </Link>
                     </>
                   )}
@@ -792,7 +792,7 @@ export default function SocialPage() {
                       <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{p.desc}</p>
                       {p.key === 'instagram' && instagramLinked && platformAccounts.length === 0 && (
                         <p className="mt-3 text-xs text-emerald-700">
-                          Facebook Page ke saath linked Instagram account connect ho chuka hai.
+                          The linked Instagram account is already connected through your Facebook Page.
                         </p>
                       )}
 
@@ -828,7 +828,7 @@ export default function SocialPage() {
                           </>
                         ) : isOwner ? (
                           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs leading-relaxed text-amber-900">
-                            Meta App ID &amp; App Secret save nahi hain. Dono platforms ke liye yahi ek setup hai.
+                            Meta App ID &amp; App Secret are not saved yet. The same setup is used for both platforms.
                             <button
                               type="button"
                               onClick={() => openSetupCard('meta-app-card')}
@@ -839,8 +839,8 @@ export default function SocialPage() {
                           </div>
                         ) : (
                           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs leading-relaxed text-amber-900">
-                            Owner ne abhi platform keys save nahi ki hain. Owner ke save karte hi yahan Connect button
-                            active ho jayega.{' '}
+                            The owner has not saved the platform keys yet. The Connect button becomes active as soon
+                            as the owner saves them.{' '}
                             <Link href="/help" className="font-semibold underline">
                               Help
                             </Link>
@@ -861,7 +861,7 @@ export default function SocialPage() {
                   <p className="mt-0.5 text-sm text-slate-500">
                     {autoCheckedAt
                       ? `Live connection check: ${autoCheckedAt}`
-                      : 'Connected accounts ka read-only live check apne aap hota hai.'}
+                      : 'Connected accounts are checked automatically with a read-only live check.'}
                   </p>
                 </div>
                 <span className="badge border-slate-200 bg-white text-slate-600">
@@ -877,10 +877,10 @@ export default function SocialPage() {
                   <h3 className="font-display text-lg font-bold text-slate-900">No accounts connected yet</h3>
                   <p className="mx-auto mt-1.5 max-w-lg text-sm leading-relaxed text-slate-600">
                     {anyConfigured
-                      ? 'Upar diye Connect buttons se apna Facebook Page ya Instagram account link karein. Connect ke baad yahan live status dikhega.'
+                      ? 'Use the Connect buttons above to link your Facebook Page or Instagram account. Live status appears here after connecting.'
                       : isOwner
-                        ? 'Pehle Setup & Keys me Meta App ID & App Secret save karein — uske baad Connect buttons active ho jayenge.'
-                        : 'Owner ke Meta App keys save hone ke baad Connect buttons active ho jayenge. Steps ke liye Help tab kholein.'}
+                        ? 'First save the Meta App ID & App Secret in Setup & Keys — the Connect buttons become active after that.'
+                        : 'The Connect buttons become active once the owner saves the Meta App keys. Open the Help tab for steps.'}
                   </p>
                 </div>
               ) : (
@@ -1034,8 +1034,8 @@ export default function SocialPage() {
                   <div>
                     <h2 className="section-title">Publish Approved Content</h2>
                     <p className="mt-0.5 text-sm text-slate-600">
-                      Sirf owner-approved content publish hota hai, aur sirf apne connected Facebook / Instagram account
-                      par.
+                      Only owner-approved content is published, and only to your connected Facebook / Instagram
+                      account.
                     </p>
                   </div>
                 </div>
@@ -1061,10 +1061,10 @@ export default function SocialPage() {
                     </select>
                     {approvedContent.length === 0 && (
                       <p className="mt-1.5 text-xs text-amber-700">
-                        No approved content yet. Pehle post likhein, WhatsApp approval bhejein aur owner se approve
-                        karwayein.{' '}
+                        No approved content yet. Create a post, send it for approval, and get it approved by the
+                        owner.{' '}
                         <Link href="/content/items/create" className="font-semibold underline">
-                          Naya content likhein
+                          Create new content
                         </Link>
                       </p>
                     )}
@@ -1129,13 +1129,13 @@ export default function SocialPage() {
                       <ShieldCheck className="h-4 w-4" /> Publishing safety gate
                     </p>
                     <p>
-                      Publishing yahan turant hoti hai aur sirf tab kaam karti hai jab content APPROVED ho aur owner
-                      approval exact message, URL, media aur platforms se match karta ho.
+                      Publishing here is immediate and only works when the content is APPROVED and the owner approval
+                      matches the exact message, URL, media and platforms.
                     </p>
                     <p className="mt-1.5">
-                      Scheduled posting ke liye content item kholkar <strong>Scheduled for</strong> set karein aur
-                      WhatsApp approval bhejein. Approved scheduled posts due time par auto-publish hote hain; rejected,
-                      expired ya edited content kabhi auto-publish nahi hota.
+                      For scheduled posting, open the content item, set <strong>Scheduled for</strong>, and send it for
+                      approval. Approved scheduled posts auto-publish at the due time; rejected, expired or edited
+                      content is never auto-published.
                     </p>
                   </div>
 
@@ -1164,7 +1164,7 @@ export default function SocialPage() {
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="section-title">Publishing History</h2>
-                  <p className="mt-0.5 text-sm text-slate-500">Har publish attempt ka real record.</p>
+                  <p className="mt-0.5 text-sm text-slate-500">A real record of every publish attempt.</p>
                 </div>
                 <span className="badge border-slate-200 bg-white text-slate-600">
                   {published.length} records
@@ -1272,12 +1272,12 @@ export default function SocialPage() {
               <div>
                 <p className="font-semibold">Owner-only Setup &amp; Keys</p>
                 <p className="mt-0.5 text-xs leading-relaxed text-amber-800">
-                  Secrets encrypted save hote hain aur API kabhi wapas nahi dikhata. Yahan Meta App ID &amp; App Secret
-                  save karte hi Facebook aur Instagram ke Connect buttons active ho jate hain. Steps ke liye{' '}
+                  Secrets are saved encrypted and the API never returns them. As soon as you save the Meta App ID
+                  &amp; App Secret here, the Facebook and Instagram Connect buttons become active. Open the{' '}
                   <Link href="/help" className="font-semibold underline">
                     Help tab
                   </Link>{' '}
-                  kholein.
+                  for steps.
                 </p>
               </div>
             </div>
@@ -1286,8 +1286,8 @@ export default function SocialPage() {
               <MetaSetupCard meta={integrations.meta} onUpdated={handleMetaUpdated} />
             ) : (
               <div className="card p-8 text-center text-sm text-slate-600">
-                <p className="font-semibold text-slate-900">Meta App setup card load nahi ho paya.</p>
-                <p className="mt-1">{integrationsError || 'Integration status load nahi ho saka. Try again.'}</p>
+                <p className="font-semibold text-slate-900">Could not load the Meta App setup card.</p>
+                <p className="mt-1">{integrationsError || 'Integration status could not be loaded. Please try again.'}</p>
                 <button type="button" onClick={refreshAll} disabled={refreshing} className="btn-primary btn-sm mt-4">
                   <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Try again
                 </button>
@@ -1295,9 +1295,9 @@ export default function SocialPage() {
             )}
 
             <p className="text-xs text-slate-500">
-              Baaki integrations (AI tools, ads aur extra connections) abhi roadmap par hain.{' '}
+              Other integrations (AI tools, ads and extra connections) are on the roadmap.{' '}
               <Link href="/coming-soon" className="font-semibold text-brand-600 hover:underline">
-                Coming Soon tab dekhein
+                View the Coming Soon tab
               </Link>
             </p>
           </section>

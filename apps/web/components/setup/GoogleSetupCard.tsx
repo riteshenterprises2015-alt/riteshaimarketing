@@ -55,11 +55,11 @@ export default function GoogleSetupCard({
     setErr('');
     setOk('');
     if (clientId.trim().length < 8) {
-      setErr('Google OAuth Client ID daalein (Google Cloud Console → Credentials → OAuth 2.0 Client IDs).');
+      setErr('Enter the Google OAuth Client ID (Google Cloud Console → Credentials → OAuth 2.0 Client IDs).');
       return;
     }
     if (!clientSecret.trim() && !google.clientSecretSaved) {
-      setErr('Google OAuth Client Secret daalein (pehli baar save karne par zaroori hai).');
+      setErr('Enter the Google OAuth Client Secret (required when saving for the first time).');
       return;
     }
     setBusy(true);
@@ -81,7 +81,7 @@ export default function GoogleSetupCard({
   const handleRemove = async () => {
     if (
       !window.confirm(
-        'Saved Google OAuth Client ID & Secret remove karein? YouTube aur Google Ads connect tab tak kaam nahi karenge jab tak naye credentials save na karein (jab tak server env keys na hon).'
+        'Remove the saved Google OAuth Client ID & Secret? YouTube and Google Ads connect will not work until you save new credentials (unless server env keys are set).'
       )
     ) {
       return;
@@ -143,10 +143,10 @@ export default function GoogleSetupCard({
         </div>
       </div>
       <p className="text-sm text-slate-600 mb-4">
-        Ek hi Google Cloud OAuth Client (Web application) YouTube Connect aur Google Ads Connect dono ke liye use hota
-        hai. Yahan Client ID &amp; Client Secret save karte hi <span className="font-medium">/social</span> par YouTube
-        ka Connect button active ho jata hai aur <span className="font-medium">/ads</span> se Google Ads connect kiya ja
-        sakta hai.
+        A single Google Cloud OAuth Client (Web application) is used for both YouTube Connect and Google Ads Connect.
+        As soon as you save the Client ID &amp; Client Secret here, the YouTube Connect button becomes active on{' '}
+        <span className="font-medium">/social</span> and Google Ads can be connected from{' '}
+        <span className="font-medium">/ads</span>.
       </p>
 
       {google.error && (
@@ -181,8 +181,8 @@ export default function GoogleSetupCard({
         <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-sm flex items-start gap-2">
           <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
           <span>
-            Abhi koi Google OAuth credentials save nahi hain — isliye /social par YouTube “Not configured” dikhta hai
-            aur /ads par Connect Google Ads button nahi aata.
+            No Google OAuth credentials are saved yet — that is why YouTube shows “Not configured” on /social and the
+            Connect Google Ads button is not shown on /ads.
           </span>
         </div>
       )}
@@ -190,8 +190,8 @@ export default function GoogleSetupCard({
       {/* Redirect URIs to whitelist */}
       <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
         <p className="text-sm font-medium text-slate-800">
-          Google Cloud Console → Credentials → OAuth 2.0 Client ID (Web application) → Authorized redirect URIs me ye
-          exact URIs add karein:
+          In Google Cloud Console → Credentials → OAuth 2.0 Client ID (Web application) → Authorized redirect URIs, add
+          these exact URIs:
         </p>
         {(
           [
@@ -217,9 +217,9 @@ export default function GoogleSetupCard({
           </div>
         ))}
         <p className="text-xs text-slate-500">
-          Same Google Cloud project me <span className="font-medium">YouTube Data API v3</span> aur (Google Ads ke liye){' '}
-          <span className="font-medium">Google Ads API</span> enable karein. OAuth consent screen “Testing” mode me ho
-          to apna Google account Test users me add karein. Details:{' '}
+          In the same Google Cloud project, enable <span className="font-medium">YouTube Data API v3</span> and (for
+          Google Ads) <span className="font-medium">Google Ads API</span>. If the OAuth consent screen is in “Testing”
+          mode, add your Google account under Test users. Details:{' '}
           <a
             href="https://console.cloud.google.com/apis/credentials"
             target="_blank"
@@ -333,7 +333,7 @@ export default function GoogleSetupCard({
             <span>
               {verifyResult.ok
                 ? 'Google OAuth client is ready — YouTube Connect and Connect Google Ads will work.'
-                : verifyResult.error || 'Google setup me kuch points baaki hain — neeche wale fix karein, phir dobara check karein.'}
+                : verifyResult.error || 'Some points are still pending in the Google setup — fix the ones below, then check again.'}
             </span>
           </p>
           <ul className="mt-2 space-y-1.5">

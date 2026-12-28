@@ -269,18 +269,25 @@ export function isReadyPreviewMedia(media: PreviewMedia | null | undefined): boo
 }
 
 /**
- * Mirror of resolveLatestMedia(): prefer READY image/video attached to the
- * latest version, otherwise the newest READY image/video on the item.
+ * All READY image/video media for the preview, ordered so media attached to the
+ * latest version comes first (multi-image / carousel posts).
+ */
+export function getPreviewMediaList(item: { media?: PreviewMedia[]; versions?: PreviewVersion[] } | null | undefined): PreviewMedia[] {
+  const candidates = (item?.media || []).filter(isReadyPreviewMedia);
+  if (candidates.length === 0) return [];
+  const latest = latestVersionOf(item);
+  if (!latest) return candidates;
+  const preferred = candidates.filter((m) => m.contentVersionId === latest.id);
+  const others = candidates.filter((m) => m.contentVersionId !== latest.id);
+  return [...preferred, ...others];
+}
+
+/**
+ * Primary READY image/video for single-media previews: prefer media attached
+ * to the latest version, otherwise the first READY image/video on the item.
  */
 export function getPrimaryMedia(item: { media?: PreviewMedia[]; versions?: PreviewVersion[] } | null | undefined): PreviewMedia | null {
-  const candidates = (item?.media || []).filter(isReadyPreviewMedia);
-  if (candidates.length === 0) return null;
-  const latest = latestVersionOf(item);
-  if (latest) {
-    const preferred = candidates.find((m) => m.contentVersionId === latest.id);
-    if (preferred) return preferred;
-  }
-  return candidates[0];
+  return getPreviewMediaList(item)[0] || null;
 }
 
 export function publishedUrlFor(pub: PreviewPublished | null | undefined): string | null {
@@ -375,7 +382,7 @@ export function previewStatusFor(
       key: 'no_version',
       tone: 'slate',
       label: 'No content yet',
-      detail: 'Add a caption / message first, then send it for WhatsApp approval.',
+      detail: 'Add a caption / message first, then send it for approval.',
     };
   }
 
@@ -469,7 +476,7 @@ export function previewStatusFor(
       key: 'pending',
       tone: 'amber',
       label: 'Waiting for owner approval',
-      detail: `WhatsApp request sent${pending.whatsappTo ? ` to ${pending.whatsappTo}` : ''}. Expires ${formatDateTime(pending.expiresAt)}.`,
+      detail: `Approval request sent to the owner. Expires ${formatDateTime(pending.expiresAt)}.`,
       versionNumber: version.versionNumber,
       ...earlierLive,
     };
@@ -507,7 +514,7 @@ export function previewStatusFor(
       key: 'pending',
       tone: 'amber',
       label: 'Fresh approval needed',
-      detail: 'The earlier WhatsApp approval request is no longer pending. Send it for approval again.',
+      detail: 'The earlier approval request is no longer pending. Send it for approval again.',
       versionNumber: version.versionNumber,
       ...earlierLive,
     };
@@ -518,7 +525,7 @@ export function previewStatusFor(
       key: 'scheduled_draft',
       tone: 'blue',
       label: `Scheduled · ${formatDateTime(item.scheduledFor)}`,
-      detail: 'Draft — not approved yet. Send it for WhatsApp approval before the scheduled publish.',
+      detail: 'Draft — not approved yet. Send it for approval before the scheduled publish.',
       versionNumber: version.versionNumber,
       ...earlierLive,
     };
@@ -530,7 +537,7 @@ export function previewStatusFor(
     label: 'Draft · approval needed',
     detail: scheduleMs
       ? 'Scheduled time has passed and the content is not approved. Reschedule it and send for approval.'
-      : 'Not live yet. Send it for WhatsApp approval before publishing.',
+      : 'Not live yet. Send it for approval before publishing.',
     versionNumber: version.versionNumber,
     ...earlierLive,
   };

@@ -198,3 +198,78 @@
     background-size: 44px 44px;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Public single-page business website (theme variables set inline per theme)
+   --------------------------------------------------------------------------- */
+.biz-root {
+  background: var(--bp-bg);
+  color: var(--bp-text);
+  min-height: 100vh;
+}
+.biz-hero {
+  background: var(--bp-hero);
+  color: var(--bp-hero-text);
+}
+.biz-card {
+  background: var(--bp-surface);
+  border: 1px solid var(--bp-line);
+  border-radius: 1rem;
+}
+.biz-soft {
+  background: var(--bp-soft);
+}
+.biz-muted {
+  color: var(--bp-muted);
+}
+.biz-line {
+  border-color: var(--bp-line);
+}
+.biz-chip {
+  background: var(--bp-chip-bg);
+  color: var(--bp-chip-text);
+}
+.biz-primary-text {
+  color: var(--bp-primary);
+}
+.biz-btn-primary {
+  background: var(--bp-primary);
+  color: var(--bp-on-primary);
+}
+.biz-btn-primary:hover {
+  filter: brightness(1.08);
+}
+.biz-btn-outline {
+  background: var(--bp-surface);
+  color: var(--bp-text);
+  border: 1px solid var(--bp-line);
+}
+.biz-btn-outline:hover {
+  background: var(--bp-soft);
+}
+.biz-tab {
+  color: var(--bp-muted);
+}
+.biz-tab:hover {
+  color: var(--bp-text);
+  background: var(--bp-soft);
+}
+.biz-tab[data-active='true'] {
+  background: var(--bp-primary);
+  color: var(--bp-on-primary);
+  box-shadow: 0 8px 20px -10px var(--bp-primary);
+}
+.biz-input {
+  background: var(--bp-surface);
+  border: 1px solid var(--bp-line);
+  color: var(--bp-text);
+}
+.biz-divider {
+  border-top: 1px solid var(--bp-line);
+}
+.biz-ring {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bp-primary) 22%, transparent);
+}
+.biz-shadow {
+  box-shadow: 0 18px 40px -24px color-mix(in srgb, var(--bp-text) 45%, transparent);
+}

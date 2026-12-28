@@ -59,9 +59,9 @@ interface TopicsOverviewResponse {
 }
 
 const STEPS = [
-  { n: '1', title: 'Content likho', desc: 'Title, post ka text aur photo/video choose karein — live preview saath dikhta hai.' },
-  { n: '2', title: 'Owner approval', desc: 'WhatsApp approval request bhejein, owner Approve karega.' },
-  { n: '3', title: 'Publish karein', desc: 'Social page se abhi publish karein ya time set karein.' },
+  { n: '1', title: 'Write content', desc: 'Choose a title, post text, and photo/video — the live preview updates alongside.' },
+  { n: '2', title: 'Owner approval', desc: 'Send an approval request; the owner reviews and approves it.' },
+  { n: '3', title: 'Publish', desc: 'Publish now from the Social page, or schedule it for a later time.' },
 ];
 
 const STATUS_DOT: Record<string, string> = {
@@ -111,19 +111,19 @@ export default function ContentHubPage() {
       setStats(Array.isArray(statsRes.value) ? statsRes.value : []);
     } else {
       setStats([]);
-      failures.push(`Stats: ${(statsRes.reason as any)?.message || 'load nahi hue'}`);
+      failures.push(`Stats: ${(statsRes.reason as any)?.message || 'failed to load'}`);
     }
     if (recentRes.status === 'fulfilled') {
       setRecent(Array.isArray(recentRes.value) ? recentRes.value : []);
     } else {
       setRecent([]);
-      failures.push(`Recent content: ${(recentRes.reason as any)?.message || 'load nahi hua'}`);
+      failures.push(`Recent content: ${(recentRes.reason as any)?.message || 'failed to load'}`);
     }
     if (overviewRes.status === 'fulfilled') {
       setOverview(overviewRes.value || { topics: [], standalone: { contentCount: 0, recentItems: [] } });
     } else {
       setOverview(null);
-      failures.push(`Topic-wise content: ${(overviewRes.reason as any)?.message || 'load nahi hua'}`);
+      failures.push(`Topic-wise content: ${(overviewRes.reason as any)?.message || 'failed to load'}`);
     }
     if (failures.length) setError(failures.join(' · '));
     setLoading(false);
@@ -150,8 +150,8 @@ export default function ContentHubPage() {
             <span className="eyebrow">Content studio</span>
             <h1 className="page-title mt-1">Content</h1>
             <p className="page-subtitle max-w-2xl">
-              Yahan se MargERP ka marketing content banayein, owner se approval lein aur Facebook / Instagram par
-              publish karein — sab ek jagah.
+              Create MargERP marketing content, get owner approval, and publish to Facebook / Instagram — all in one
+              place.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -159,7 +159,7 @@ export default function ContentHubPage() {
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
             <Link href="/content/items/create" className="btn-primary btn-sm">
-              <Plus className="h-4 w-4" /> Naya Content Likho
+              <Plus className="h-4 w-4" /> Create New Content
             </Link>
           </div>
         </div>
@@ -171,9 +171,9 @@ export default function ContentHubPage() {
               <Search className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-lg font-extrabold text-slate-900">Searching Content</h2>
+              <h2 className="font-display text-lg font-extrabold text-slate-900">Search Content</h2>
               <p className="text-xs text-slate-500">
-                Title, topic, caption ya hashtag se apna content turant dhundein — ya neeche topic-wise browse karein.
+                Find your content instantly by title, topic, caption, or hashtag — or browse topic-wise below.
               </p>
             </div>
           </div>
@@ -188,12 +188,12 @@ export default function ContentHubPage() {
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Content search karein — e.g. billing, offer, MargERP, hashtag..."
+                placeholder="Search content — e.g. billing, offer, MargERP, hashtag..."
                 className="input pl-9"
               />
             </div>
             <button type="submit" className="btn-primary shrink-0">
-              <Search className="h-4 w-4" /> Content dhundein
+              <Search className="h-4 w-4" /> Search Content
             </button>
           </form>
         </div>
@@ -245,7 +245,7 @@ export default function ContentHubPage() {
                 <Layers className="h-5 w-5 text-brand-600" /> Topic-wise Content
               </h2>
               <p className="text-xs text-slate-500">
-                Har topic ke andar multiple content ho sakte hain — kisi bhi topic par click karke uske saare posts dekhein.
+                Each topic can contain multiple content items — click any topic to view all of its posts.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -253,30 +253,30 @@ export default function ContentHubPage() {
                 <FolderOpen className="h-4 w-4" /> Manage Topics
               </Link>
               <Link href="/content/items" className="btn-ghost btn-sm">
-                Saara content <ArrowRight className="h-3.5 w-3.5" />
+                All content <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
           </div>
 
           {loading && !overview ? (
-            <div className="card p-8 text-center text-sm text-slate-500">Topic-wise content load ho raha hai...</div>
+            <div className="card p-8 text-center text-sm text-slate-500">Loading topic-wise content...</div>
           ) : !overview ? (
             <div className="card p-8 text-center text-sm text-slate-500">
-              Topic-wise content load nahi ho paya.{' '}
+              Could not load topic-wise content.{' '}
               <button type="button" onClick={load} className="font-semibold text-brand-600 hover:underline">
-                Dobara try karein
+                Try again
               </button>
             </div>
           ) : topics.length === 0 && standalone.contentCount === 0 ? (
             <div className="card p-8 text-center">
               <FolderOpen className="mx-auto h-8 w-8 text-slate-300" />
-              <p className="mt-2 text-sm text-slate-600">Abhi koi content ya topic nahi hai.</p>
+              <p className="mt-2 text-sm text-slate-600">There is no content or topic yet.</p>
               <div className="mt-3 flex flex-wrap justify-center gap-2">
                 <Link href="/content/items/create" className="btn-primary btn-sm">
-                  <Plus className="h-4 w-4" /> Pehla content likhein
+                  <Plus className="h-4 w-4" /> Write your first content
                 </Link>
                 <Link href="/content/topics/create" className="btn-secondary btn-sm">
-                  <FolderOpen className="h-4 w-4" /> Topic banayein
+                  <FolderOpen className="h-4 w-4" /> Create a topic
                 </Link>
               </div>
             </div>
@@ -308,7 +308,7 @@ export default function ContentHubPage() {
                   </div>
                   <div className="min-h-[44px] flex-1 p-2">
                     {topic.recentItems.length === 0 ? (
-                      <p className="px-2 py-3 text-xs text-slate-400">Is topic me abhi koi content nahi hai.</p>
+                      <p className="px-2 py-3 text-xs text-slate-400">No content in this topic yet.</p>
                     ) : (
                       topic.recentItems.map((it) => <TopicItemRow key={it.id} item={it} />)
                     )}
@@ -318,13 +318,13 @@ export default function ContentHubPage() {
                       href={`/content/items?topicId=${topic.id}`}
                       className="inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline"
                     >
-                      Saara dekhein ({topic.contentCount}) <ArrowRight className="h-3.5 w-3.5" />
+                      View all ({topic.contentCount}) <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
                     <Link
                       href={`/content/items/create?topicId=${topic.id}`}
                       className="inline-flex items-center gap-1 font-medium text-slate-600 hover:text-slate-900"
                     >
-                      <Plus className="h-3.5 w-3.5" /> Naya likhein
+                      <Plus className="h-3.5 w-3.5" /> Write new
                     </Link>
                   </div>
                 </div>
@@ -342,10 +342,10 @@ export default function ContentHubPage() {
                         href="/content/items?topicId=none"
                         className="font-semibold text-slate-900 hover:text-brand-700"
                       >
-                        Alag content (bina topic)
+                        Standalone content (no topic)
                       </Link>
                       <p className="mt-0.5 text-[11px] text-slate-500">
-                        {standalone.contentCount} {standalone.contentCount === 1 ? 'content' : 'contents'} — kisi topic se juda nahi
+                        {standalone.contentCount} {standalone.contentCount === 1 ? 'content' : 'contents'} — not linked to any topic
                       </p>
                     </div>
                   </div>
@@ -355,7 +355,7 @@ export default function ContentHubPage() {
                 </div>
                 <div className="min-h-[44px] flex-1 p-2">
                   {standalone.recentItems.length === 0 ? (
-                    <p className="px-2 py-3 text-xs text-slate-400">Koi standalone content nahi hai.</p>
+                    <p className="px-2 py-3 text-xs text-slate-400">No standalone content yet.</p>
                   ) : (
                     standalone.recentItems.map((it) => <TopicItemRow key={it.id} item={it} />)
                   )}
@@ -365,13 +365,13 @@ export default function ContentHubPage() {
                     href="/content/items?topicId=none"
                     className="inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline"
                   >
-                    Saara dekhein ({standalone.contentCount}) <ArrowRight className="h-3.5 w-3.5" />
+                    View all ({standalone.contentCount}) <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                   <Link
                     href="/content/items/create"
                     className="inline-flex items-center gap-1 font-medium text-slate-600 hover:text-slate-900"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Naya likhein
+                    <Plus className="h-3.5 w-3.5" /> Write new
                   </Link>
                 </div>
               </div>
@@ -382,10 +382,10 @@ export default function ContentHubPage() {
         {/* Quick nav */}
         <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { href: '/content/items', label: 'Content Library', desc: 'Saara content — topic, format ya status se dhundein', icon: ListChecks },
-            { href: '/content/topics', label: 'Topics', desc: 'Customer problems aur features ke topics', icon: FolderOpen },
-            { href: '/approvals', label: 'Approvals', desc: 'Owner approval queue (WhatsApp)', icon: CheckCircle2 },
-            { href: '/social', label: 'Publish', desc: 'Approved content Facebook / Instagram par bhejein', icon: Share2 },
+            { href: '/content/items', label: 'Content Library', desc: 'All content — search by topic, format, or status', icon: ListChecks },
+            { href: '/content/topics', label: 'Topics', desc: 'Topics for customer problems and features', icon: FolderOpen },
+            { href: '/approvals', label: 'Approvals', desc: 'Owner approval queue', icon: CheckCircle2 },
+            { href: '/social', label: 'Publish', desc: 'Publish approved content to Facebook / Instagram', icon: Share2 },
           ].map((q) => (
             <Link key={q.href} href={q.href} className="card card-hover group p-4">
               <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl border border-brand-100 bg-gradient-to-br from-brand-50 to-violet-50 text-brand-600">
@@ -401,10 +401,10 @@ export default function ContentHubPage() {
         <div className="table-shell">
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
             <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <PenLine className="h-4 w-4 text-brand-600" /> Haal hi me update hua content
+              <PenLine className="h-4 w-4 text-brand-600" /> Recently updated content
             </h2>
             <Link href="/content/items" className="text-xs font-semibold text-brand-600 hover:underline">
-              Saara dekhein
+              View all
             </Link>
           </div>
           <div className="overflow-x-auto">
@@ -423,16 +423,16 @@ export default function ContentHubPage() {
                 {loading && (
                   <tr>
                     <td colSpan={6} className="px-6 py-10 text-center text-sm text-slate-500">
-                      Content load ho raha hai...
+                      Loading content...
                     </td>
                   </tr>
                 )}
                 {!loading && recent.length === 0 && (
                   <tr>
                     <td colSpan={6} className="px-6 py-10 text-center text-sm text-slate-500">
-                      Abhi koi content nahi hai.{' '}
+                      No content yet.{' '}
                       <Link href="/content/items/create" className="font-semibold text-brand-600 hover:underline">
-                        Pehla content likhein
+                        Create your first content
                       </Link>
                       .
                     </td>

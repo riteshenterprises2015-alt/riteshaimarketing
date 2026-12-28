@@ -70,11 +70,11 @@ export default function LinkedInSetupCard({
     setErr('');
     setOk('');
     if (clientId.trim().length < 6) {
-      setErr('LinkedIn Client ID daalein (LinkedIn Developer app → Auth tab se copy karein).');
+      setErr('Enter the LinkedIn Client ID (copy it from your LinkedIn Developer app → Auth tab).');
       return;
     }
     if (!clientSecret.trim() && !linkedin.clientSecretSaved) {
-      setErr('LinkedIn Client Secret daalein (pehli baar save karne par zaroori hai).');
+      setErr('Enter the LinkedIn Client Secret (required when saving for the first time).');
       return;
     }
     setBusy(true);
@@ -96,7 +96,7 @@ export default function LinkedInSetupCard({
   const handleRemove = async () => {
     if (
       !window.confirm(
-        'Saved LinkedIn Client ID & Secret remove karein? LinkedIn Connect tab tak kaam nahi karega jab tak naye credentials save na karein (jab tak server env keys na hon).'
+        'Remove the saved LinkedIn Client ID & Secret? LinkedIn Connect will not work until you save new credentials (unless server env keys are set).'
       )
     ) {
       return;
@@ -143,9 +143,9 @@ export default function LinkedInSetupCard({
         </div>
       </div>
       <p className="text-sm text-slate-600 mb-4">
-        LinkedIn app ka Client ID &amp; Client Secret yahan save karein. Save karte hi{' '}
-        <span className="font-medium">/social</span> par LinkedIn ka Connect button active ho jata hai — usse apna
-        LinkedIn account authorize karein. Publish hamesha owner approval ke baad hi hota hai.
+        Save your LinkedIn app&apos;s Client ID &amp; Client Secret here. As soon as you save, the LinkedIn Connect
+        button becomes active on <span className="font-medium">/social</span> — use it to authorize your LinkedIn
+        account. Publishing always happens only after owner approval.
       </p>
 
       {linkedin.error && (
@@ -180,8 +180,8 @@ export default function LinkedInSetupCard({
         <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-sm flex items-start gap-2">
           <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
           <span>
-            Abhi koi LinkedIn OAuth credentials save nahi hain — isliye /social par LinkedIn “Not configured” dikhta hai
-            aur Connect button active nahi hai.
+            No LinkedIn OAuth credentials are saved yet — that is why LinkedIn shows “Not configured” on /social and
+            the Connect button is not active.
           </span>
         </div>
       )}
@@ -215,24 +215,24 @@ export default function LinkedInSetupCard({
               >
                 LinkedIn Developer Portal <ExternalLink className="w-3 h-3" />
               </a>{' '}
-              par app kholein ya “Create app” se nayi app banayein.
+              to open your app or create a new one with “Create app”.
             </li>
             <li>
-              App ke <span className="font-medium">Auth</span> tab me upar wala redirect URI “Authorized redirect URLs
-              for your app” me exact add karein.
+              In the app&apos;s <span className="font-medium">Auth</span> tab, add the redirect URI above exactly under
+              “Authorized redirect URLs for your app”.
             </li>
             <li>
-              <span className="font-medium">Products</span> tab me “Share on LinkedIn” aur “Sign In with LinkedIn using
-              OpenID Connect” products add karein (scopes: <code>openid</code>, <code>profile</code>,{' '}
+              In the <span className="font-medium">Products</span> tab, add the “Share on LinkedIn” and “Sign In with
+              LinkedIn using OpenID Connect” products (scopes: <code>openid</code>, <code>profile</code>,{' '}
               <code>w_member_social</code>).
             </li>
-            <li>Auth tab se Client ID &amp; Client Secret copy karke neeche save karein.</li>
+            <li>Copy the Client ID &amp; Client Secret from the Auth tab and save them below.</li>
             <li>
-              Save ke baad{' '}
+              After saving, go to{' '}
               <Link href="/social" className="text-blue-600 hover:underline font-medium">
                 /social
               </Link>{' '}
-              par <span className="font-medium">Connect LinkedIn</span> par click karke authorize karein.
+              and click <span className="font-medium">Connect LinkedIn</span> to authorize.
             </li>
           </ol>
         </div>
@@ -352,7 +352,7 @@ export default function LinkedInSetupCard({
               {verifyResult.ok
                 ? 'LinkedIn OAuth app is ready — Connect LinkedIn will work.'
                 : verifyResult.error ||
-                  'LinkedIn setup me kuch points baaki hain — neeche wale fix karein, phir dobara check karein.'}
+                  'Some points are still pending in the LinkedIn setup — fix the ones below, then check again.'}
             </span>
           </p>
           <ul className="mt-2 space-y-1.5">

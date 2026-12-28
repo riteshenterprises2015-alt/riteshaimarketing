@@ -427,7 +427,7 @@ export default function AdsPage() {
             <IndianRupee className="w-4 h-4" /> Where do leads from ads go?
           </p>
           <p>
-            Inbound leads from Meta Lead Ads, Facebook/Instagram comments and WhatsApp are captured in{' '}
+            Inbound leads from Meta Lead Ads and Facebook/Instagram comments are captured in{' '}
             <Link href="/leads" className="text-blue-600 hover:underline font-medium">Leads</Link>. AI-suggested responses are never sent automatically — the owner approves them first.
           </p>
         </div>

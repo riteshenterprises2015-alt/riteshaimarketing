@@ -99,11 +99,11 @@ function ChangePasswordCard() {
         <div>
           <h2 className="section-title">Password &amp; Security</h2>
           <p className="mt-1 text-sm leading-relaxed text-slate-600">
-            Apna password yahan se badal sakte hain. Agar aap logged out hain aur password bhool gaye hain to{' '}
+            Change your password here. If you are logged out and forgot your password, use the{' '}
             <Link href="/forgot-password" className="font-semibold text-brand-600 hover:underline">
               Forgot password
             </Link>{' '}
-            page use karein (email reset link ya owner recovery code).
+            page (email reset link or owner recovery code).
           </p>
         </div>
       </div>
@@ -246,15 +246,20 @@ export default function SettingsPage() {
               <Shield className="h-6 w-6 text-brand-600" /> Settings &amp; Account
             </h1>
             <p className="page-subtitle max-w-3xl">
-              Your profile, Business Profile, password aur security. Facebook / Instagram accounts aur Meta App keys{' '}
+              Your profile, Business Profile, public business page, password and security. Facebook / Instagram
+              accounts and Meta App keys are managed on the{' '}
               <Link href="/social" className="font-semibold text-brand-600 hover:underline">
                 Social
               </Link>{' '}
-              page par manage hote hain. Manual WhatsApp approval{' '}
+              page. Content approvals are managed on the{' '}
               <Link href="/approvals" className="font-semibold text-brand-600 hover:underline">
                 Approvals
               </Link>{' '}
-              page par active hai.
+              page. Products are managed in{' '}
+              <Link href="/products" className="font-semibold text-brand-600 hover:underline">
+                Product Master
+              </Link>
+              .
             </p>
           </div>
           <button onClick={load} disabled={loading} className="btn-secondary btn-sm">
@@ -280,7 +285,7 @@ export default function SettingsPage() {
                 </div>
                 <div>
                   <h2 className="section-title">Your Profile</h2>
-                  <p className="mt-0.5 text-sm text-slate-500">Account details jo aap login ke liye use karte hain.</p>
+                  <p className="mt-0.5 text-sm text-slate-500">Account details you use to sign in.</p>
                 </div>
               </div>
               {!me ? (
@@ -319,13 +324,13 @@ export default function SettingsPage() {
               <div className="flex flex-wrap items-start justify-between gap-4 bg-gradient-to-r from-brand-50 via-white to-violet-50 p-5 sm:p-6">
                 <div className="max-w-2xl">
                   <h2 className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
-                    <Share2 className="h-4 w-4 text-brand-600" /> Social &amp; WhatsApp Connections
+                    <Share2 className="h-4 w-4 text-brand-600" /> Social Connections
                   </h2>
                   <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                    Facebook Page aur Instagram publishing ki saari connections{' '}
-                    <span className="font-semibold text-slate-800">Social</span> page par milti hain. Owner Meta App
-                    keys wahi se save hoti hain. Manual WhatsApp approval{' '}
-                    <span className="font-semibold text-slate-800">Approvals</span> page par chalta hai.
+                    All Facebook Page and Instagram publishing connections live on the{' '}
+                    <span className="font-semibold text-slate-800">Social</span> page, where the owner also saves Meta
+                    App keys. Content approvals run from the{' '}
+                    <span className="font-semibold text-slate-800">Approvals</span> page.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -338,11 +343,11 @@ export default function SettingsPage() {
                 </div>
               </div>
               <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3 text-xs text-slate-500 sm:px-6">
-                Naye AI tools, ads platforms aur extra connections ab{' '}
+                New AI tools, ads platforms and extra connections are listed in the{' '}
                 <Link href="/coming-soon" className="font-semibold text-brand-600 hover:underline">
                   Coming Soon
                 </Link>{' '}
-                tab me hain.
+                tab.
               </div>
             </div>
 

@@ -11,7 +11,7 @@ const PUBLIC_PATHS = ['/', '/login', '/register', '/forgot-password', '/reset-pa
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
   const router = useRouter();
-  const isPublic = PUBLIC_PATHS.includes(pathname);
+  const isPublic = PUBLIC_PATHS.includes(pathname) || pathname === '/business' || pathname.startsWith('/business/');
   const [authed, setAuthed] = useState<boolean | null>(isPublic ? true : null);
 
   useEffect(() => {

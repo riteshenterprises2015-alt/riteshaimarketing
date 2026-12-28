@@ -368,20 +368,20 @@ export default function MediaStudio({
   }) => {
     const model = models.find((m) => m.id === input.modelId);
     if (!model) {
-      setFormError('Pehle model select karein.');
+      setFormError('Select a model first.');
       return;
     }
     const text = input.prompt.trim();
     if (text.length < 3) {
-      setFormError('Prompt likhein (min 3 characters).');
+      setFormError('Enter a prompt (min 3 characters).');
       return;
     }
     const provider = modelProvider(model);
     if (!providers[provider]?.configured) {
       setFormError(
         provider === 'gemini'
-          ? 'Google Gemini API key save nahi hai. Upar "Google Gemini API Connection" card me key paste karein (ya server GEMINI_API_KEY set karein).'
-          : 'fal.ai API key save nahi hai. Owner Settings → AI Image & Video me key save karein.'
+          ? 'Google Gemini API key is not saved. Paste a key in the "Google Gemini API Connection" card above (or set GEMINI_API_KEY on the server).'
+          : 'fal.ai API key is not saved. Ask the owner to save a key in Settings → AI Image & Video.'
       );
       return;
     }
@@ -425,7 +425,7 @@ export default function MediaStudio({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedModel) {
-      setFormError('Model select karein.');
+      setFormError('Select a model.');
       return;
     }
     void runGeneration({
@@ -461,7 +461,7 @@ export default function MediaStudio({
         contentItemId: job.contentItemId || '',
       });
     } else {
-      setNotice('Prompt aur settings form me load ho gayi hain — check karke Generate dabayein.');
+      setNotice('Prompt and settings have been loaded into the form — review them and click Generate.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
@@ -526,22 +526,22 @@ export default function MediaStudio({
                           ) : (
                             'Gemini text'
                           )}
-                          . Image generation tabhi work karti hai jab is key ke Google Cloud project me image quota/billing
-                          active ho.{' '}
+                          . Image generation only works when image quota/billing is active in the Google Cloud project for
+                          this key. Use{' '}
                           <Link href="/social?tab=setup#gemini-connection-card" className="underline font-medium">
                             Verify connection
                           </Link>{' '}
-                          se live test karein.
+                          to run a live test.
                         </>
                       ) : (
-                        'Wan 2.2, LTX Video aur Nano Banana (fal.ai) models available.'
+                        'Wan 2.2, LTX Video, and Nano Banana (fal.ai) models are available.'
                       )
                     ) : (
                       <>
                         {p.message ||
                           (key === 'gemini'
-                            ? 'Owner Social → Setup & Keys me "Google Gemini API Connection" card me key paste karke save karein.'
-                            : 'Owner Settings → AI Image & Video me fal.ai key save karein.')}{' '}
+                            ? 'Ask the owner to paste and save a key in the "Google Gemini API Connection" card in Social → Setup & Keys.'
+                            : 'Ask the owner to save a fal.ai key in Settings → AI Image & Video.')}{' '}
                         {key === 'gemini' ? (
                           <Link href="/social?tab=setup#gemini-connection-card" className="underline font-medium">
                             Open Gemini connection in Social → Setup &amp; Keys
@@ -569,8 +569,8 @@ export default function MediaStudio({
               <Sparkles className="w-5 h-5 text-purple-600" /> AI Image &amp; Video Studio
             </h1>
             <p className="text-sm text-slate-600 mt-1">
-              Google Gemini (Nano Banana image models) aur fal.ai (Wan 2.2 &amp; LTX Video, Nano Banana image) — dono
-              providers ek hi Studio me. Output yahan preview hota hai; owner approval ke bina kuch publish nahi hota.
+              Google Gemini (Nano Banana image models) and fal.ai (Wan 2.2 &amp; LTX Video, Nano Banana image) — both
+              providers in one Studio. Output is previewed here; nothing is published without owner approval.
             </p>
           </div>
           <form onSubmit={handleSubmit} className="p-5 space-y-5">
@@ -700,8 +700,8 @@ export default function MediaStudio({
               selectedModel.aspectRatios.length === 0 &&
               selectedModel.resolutions.length === 0 && (
                 <p className="text-xs text-slate-500">
-                  {selectedModel.label} apne default framing/resolution par generate karta hai (custom aspect ratio ya
-                  resolution options nahi hain).
+                  {selectedModel.label} generates at its default framing/resolution (no custom aspect ratio or
+                  resolution options).
                 </p>
               )}
 
@@ -726,8 +726,8 @@ export default function MediaStudio({
                 )}
               </select>
               <p className="text-xs text-slate-500 mt-1">
-                Attach karne par: output READY hote hi item ke Media tab me dikhega aur item ki purani approval clear ho
-                jayegi — phir WhatsApp approval dobara bhejein.
+                When attached: as soon as the output is READY it appears in the item&apos;s Media tab, and any previous
+                approval on the item is cleared — then send it for approval again.
               </p>
             </div>
 
@@ -775,9 +775,9 @@ export default function MediaStudio({
               )}
             </div>
             <p className="text-xs text-slate-500">
-              Gemini image generation me 5–30 seconds lag sakte hain; fal.ai video generation me 1–3 minute — page open
-              rakhein, status auto-refresh hota hai. Generation cost aapke Google AI Studio / fal.ai account ke hisaab se
-              lagti hai.
+              Gemini image generation can take 5–30 seconds; fal.ai video generation takes 1–3 minutes — keep the page
+              open, status refreshes automatically. Generation costs are billed according to your Google AI Studio /
+              fal.ai account.
             </p>
           </form>
         </div>
@@ -806,7 +806,7 @@ export default function MediaStudio({
             {!activeJob ? (
               <div className="text-sm text-slate-500 py-6 text-center">
                 <Video className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                Abhi koi active generation nahi hai. Left me model + prompt choose karke Generate dabayein.
+                No active generation yet. Choose a model and prompt on the left, then click Generate.
               </div>
             ) : (
               <div className="space-y-3">
@@ -876,8 +876,8 @@ export default function MediaStudio({
                             <Link2 className="w-3.5 h-3.5" /> Open content item
                           </Link>
                           <span className="text-xs text-slate-500 w-full">
-                            Attached to &ldquo;{activeJob.contentItem.title}&rdquo;. Media tab me dikhega — WhatsApp
-                            approval bhejein.
+                            Attached to &ldquo;{activeJob.contentItem.title}&rdquo;. It will appear in the Media tab —
+                            send it for approval.
                           </span>
                         </>
                       )}
@@ -895,12 +895,12 @@ export default function MediaStudio({
         <div className="mb-4">
           <h2 className="text-sm font-semibold text-slate-900">Recent AI generations</h2>
           <p className="text-xs text-slate-500">
-            Latest 30 generations (Google Gemini + fal.ai) — READY outputs yahan se open ya reuse kar sakte hain.
+            Latest 30 generations (Google Gemini + fal.ai) — READY outputs can be opened or reused from here.
           </p>
         </div>
         {jobs.length === 0 ? (
           <p className="text-sm text-slate-500 py-6 text-center">
-            Abhi tak koi AI generation nahi hui. Pehla image ya video generate karein.
+            No AI generations yet. Generate your first image or video.
           </p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">

@@ -61,11 +61,11 @@ export default function MetaSetupCard({
     const id = appId.trim();
     const secret = appSecret.trim();
     if (!id) {
-      setErr('Meta App ID daalein.');
+      setErr('Enter the Meta App ID.');
       return;
     }
     if (!secret && !meta.appSecretSaved) {
-      setErr('Meta App Secret daalein.');
+      setErr('Enter the Meta App Secret.');
       return;
     }
     setBusy(true);
@@ -128,9 +128,9 @@ export default function MetaSetupCard({
         </div>
       </div>
       <p className="text-sm text-slate-600 mb-4">
-        Facebook Page aur Instagram dono <span className="font-medium">ek hi Meta app</span> se connect hote hain. Yahan
-        App ID &amp; App Secret save karte hi <span className="font-medium">/social</span> page par dono ke Connect
-        buttons active ho jate hain.
+        Facebook Page and Instagram both connect through a <span className="font-medium">single Meta app</span>. As soon
+        as you save the App ID &amp; App Secret here, the Connect buttons for both become active on the{' '}
+        <span className="font-medium">/social</span> page.
       </p>
 
       {meta.envManaged ? (
@@ -164,8 +164,8 @@ export default function MetaSetupCard({
         <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-sm flex items-start gap-2">
           <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
           <span>
-            Abhi koi Meta app credentials save nahi hain — isliye /social par Facebook &amp; Instagram “Not configured”
-            dikhte hain aur Connect button nahi aata.
+            No Meta app credentials are saved yet — that is why Facebook &amp; Instagram show “Not configured” on
+            /social and the Connect button is not available.
           </span>
         </div>
       )}
@@ -174,8 +174,8 @@ export default function MetaSetupCard({
         <div className="mt-4 rounded-lg border border-slate-200 bg-white p-4">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <p className="text-sm text-slate-700">
-              <span className="font-medium">Last step:</span> Meta app me App Domains, Redirect URIs aur Permissions
-              set karne ke baad yahan live check chalao.
+              <span className="font-medium">Last step:</span> after setting App Domains, Redirect URIs and Permissions
+              in the Meta app, run a live check here.
             </p>
             <button
               id="meta-verify-btn"
@@ -207,7 +207,7 @@ export default function MetaSetupCard({
                 <span>
                   {verifyResult.ok
                     ? 'Meta app is ready — Connect Facebook / Instagram on the Social page will now work.'
-                    : 'Meta app me kuch settings baaki hain — neeche wale points fix karo, phir dobara check karo.'}
+                    : 'Some settings are still pending in the Meta app — fix the points below, then check again.'}
                 </span>
               </p>
               <ul className="mt-2 space-y-1.5">
@@ -232,10 +232,10 @@ export default function MetaSetupCard({
       {!meta.envManaged && (
         <>
           <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm">
-            <p className="font-semibold text-slate-900 mb-2">Meta app banane ke steps (once):</p>
+            <p className="font-semibold text-slate-900 mb-2">Steps to create a Meta app (one time):</p>
             <ol className="list-decimal pl-5 space-y-2 text-slate-700">
               <li>
-                Kholo{' '}
+                Open{' '}
                 <a
                   href="https://developers.facebook.com/apps/"
                   target="_blank"
@@ -244,20 +244,22 @@ export default function MetaSetupCard({
                 >
                   developers.facebook.com/apps <ExternalLink className="w-3 h-3" />
                 </a>{' '}
-                → <span className="font-medium">Create App</span> → app type{' '}
-                <span className="font-medium">Business</span> (ya Other → Business) chuno.
+                → <span className="font-medium">Create App</span> → choose app type{' '}
+                <span className="font-medium">Business</span> (or Other → Business).
               </li>
               <li>
-                App → <span className="font-medium">App Settings → Basic</span> se{' '}
-                <span className="font-medium">App ID</span> aur <span className="font-medium">App Secret</span> copy
-                karo. Usi page par <span className="font-medium">App Domains</span> me{' '}
-                <code>riteshe-api.vercel.app</code> add karke <span className="font-medium">Save changes</span> dabao.
+                From App → <span className="font-medium">App Settings → Basic</span>, copy the{' '}
+                <span className="font-medium">App ID</span> and <span className="font-medium">App Secret</span>. On the
+                same page, add <code>riteshe-api.vercel.app</code> under{' '}
+                <span className="font-medium">App Domains</span> and click{' '}
+                <span className="font-medium">Save changes</span>.
               </li>
               <li>
-                App me <span className="font-medium">Facebook Login for Business</span> (ya Facebook Login) product add
-                karo → uski <span className="font-medium">Settings</span> me{' '}
-                <span className="font-medium">Client OAuth Login</span> + <span className="font-medium">Web OAuth Login</span>{' '}
-                ON rakho, aur <span className="font-medium">Valid OAuth Redirect URIs</span> me ye dono exact URLs daalo:
+                Add the <span className="font-medium">Facebook Login for Business</span> (or Facebook Login) product to
+                the app → in its <span className="font-medium">Settings</span>, turn ON{' '}
+                <span className="font-medium">Client OAuth Login</span> +{' '}
+                <span className="font-medium">Web OAuth Login</span>, and add these two exact URLs under{' '}
+                <span className="font-medium">Valid OAuth Redirect URIs</span>:
                 <div className="mt-1.5 space-y-1">
                   <code className="block break-all bg-white border border-slate-200 rounded px-2 py-1 text-xs text-slate-800 select-all">
                     {meta.redirectUris.facebook}
@@ -268,23 +270,23 @@ export default function MetaSetupCard({
                 </div>
               </li>
               <li>
-                <span className="font-medium">Permissions</span> (use case / App Review → Permissions and Features) me
-                ye 5 add/enable karo: <code>pages_show_list</code>, <code>pages_read_engagement</code>,{' '}
+                Under <span className="font-medium">Permissions</span> (use case / App Review → Permissions and
+                Features), add/enable these 5: <code>pages_show_list</code>, <code>pages_read_engagement</code>,{' '}
                 <code>pages_manage_posts</code>, <code>instagram_basic</code>, <code>instagram_content_publish</code>.
               </li>
               <li>
-                <span className="font-medium">App mode:</span> Development mode me sirf app ke Admin / Developer /
-                Tester hi login kar sakte hain — apna Facebook account app ke roles me add rakho (ya app ko Live karo).
-                Facebook Page aur usse linked{' '}
-                <span className="font-medium">Instagram Professional/Business</span> account ready rakho.
+                <span className="font-medium">App mode:</span> In Development mode, only the app&apos;s Admin /
+                Developer / Tester can log in — keep your Facebook account added to the app roles (or switch the app to
+                Live). Keep a Facebook Page and its linked{' '}
+                <span className="font-medium">Instagram Professional/Business</span> account ready.
               </li>
               <li>
-                Credentials niche save karo → <span className="font-medium">Check Meta setup</span> dabao → sab green
-                hone par{' '}
+                Save the credentials below → click <span className="font-medium">Check Meta setup</span> → once
+                everything is green, click <span className="font-medium">Connect Facebook</span> on{' '}
                 <Link href="/social" className="text-blue-600 font-medium hover:underline">
                   /social
-                </Link>{' '}
-                se <span className="font-medium">Connect Facebook</span> dabao.
+                </Link>
+                .
               </li>
             </ol>
           </div>
@@ -323,7 +325,7 @@ export default function MetaSetupCard({
                 />
                 {meta.appSecretSaved && (
                   <p className="text-xs text-slate-500 mt-1">
-                    Secret already saved (hidden). Sirf App ID badalna ho to secret blank chhod do.
+                    Secret already saved (hidden). If you only want to change the App ID, leave the secret blank.
                   </p>
                 )}
               </div>

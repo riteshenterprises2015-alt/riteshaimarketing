@@ -115,7 +115,7 @@ export default function WeeklyReportPage() {
     try {
       const res = await api.post<any>('/api/analytics/send-weekly-report');
       if (res.sent) {
-        setSendNotice(res.message || (res.mock ? 'Simulated in MOCK WhatsApp mode (not delivered).' : 'Weekly report sent via WhatsApp.'));
+        setSendNotice(res.message || (res.mock ? 'Simulated in MOCK mode (not delivered).' : 'Weekly report sent.'));
       } else {
         setSendNotice('Failed to send: ' + (res.error || 'unknown error'));
       }
@@ -172,11 +172,11 @@ export default function WeeklyReportPage() {
                 className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md transition flex items-center gap-2 disabled:opacity-50"
               >
                 <Phone className="w-4 h-4" />
-                {sending ? 'Sending...' : 'Send via WhatsApp'}
+                {sending ? 'Sending...' : 'Send Weekly Report'}
               </button>
             ) : (
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2">
-                Only owner/admin can send this report via WhatsApp
+                Only the owner/admin can send this report
               </span>
             )}
           </div>
@@ -372,7 +372,7 @@ export default function WeeklyReportPage() {
                 className="px-6 py-3 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md transition flex items-center gap-2 disabled:opacity-50"
               >
                 <Phone className="w-4 h-4" />
-                {sending ? 'Sending...' : 'Send Report via WhatsApp'}
+                {sending ? 'Sending...' : 'Send Report'}
               </button>
             )}
           </div>

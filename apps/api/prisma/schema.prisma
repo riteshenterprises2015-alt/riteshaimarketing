@@ -144,6 +144,9 @@ model BusinessProfile {
   faqs             Json?
   items            Json?
   photos           Json?
+  // Public business website settings: theme, social links, payments/UPI/bank,
+  // licences, WhatsApp CTA, map/hours. Additive nullable JSON column.
+  publicProfile    Json?
   updatedAt        DateTime @updatedAt
 }
 

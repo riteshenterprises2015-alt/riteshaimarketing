@@ -34,7 +34,7 @@ const SOURCE_LABEL: Record<string, string> = {
   INSTAGRAM_COMMENT: 'Instagram Comment',
   INSTAGRAM_DM: 'Instagram DM',
   META_LEAD_AD: 'Meta Lead Ad',
-  WHATSAPP_DIRECT: 'WhatsApp Direct',
+  WHATSAPP_DIRECT: 'Direct message',
   WEBSITE: 'Website',
   REFERRAL: 'Referral',
   OTHER: 'Other',
@@ -165,10 +165,10 @@ export default function LeadsPage() {
       const res = await api.post<any>(`/api/leads/${leadId}/activities/${activityId}/approve-send`);
       setNotice(
         res.mock
-          ? 'Approved. WhatsApp message simulated in MOCK mode (not delivered to a real phone).'
+          ? 'Approved. Message simulated in test mode (not delivered to a real phone).'
           : res.whatsappSent
-          ? 'Approved and sent via WhatsApp.'
-          : `Approved, but WhatsApp send failed: ${res.error || 'unknown error'}`
+          ? 'Approved and sent.'
+          : `Approved, but sending failed: ${res.error || 'unknown error'}`
       );
       await loadLeadActivities(leadId);
     } catch (err: any) {
@@ -208,7 +208,7 @@ export default function LeadsPage() {
             <span className="eyebrow">Pipeline</span>
             <h1 className="page-title mt-1">Lead Management</h1>
             <p className="page-subtitle">
-              Leads captured from Facebook/Instagram, Meta Lead Ads, website and WhatsApp.
+              Leads captured from Facebook/Instagram, Meta Lead Ads, website and direct messages.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -417,7 +417,7 @@ export default function LeadsPage() {
                   <MessageCircle className="w-4 h-4" /> Suggested responses &amp; activity
                 </h3>
                 <p className="text-xs text-slate-500 mt-1">
-                  Suggestions are never sent automatically. {canApprove ? 'As owner/admin you can approve and send them via WhatsApp.' : 'Only an owner or admin can approve and send a suggested response.'}
+                  Suggestions are never sent automatically. {canApprove ? 'As owner/admin you can approve and send them.' : 'Only an owner or admin can approve and send a suggested response.'}
                 </p>
               </div>
 
@@ -433,7 +433,7 @@ export default function LeadsPage() {
                       type="text"
                       value={inbound}
                       onChange={(e) => setInbound(e.target.value)}
-                      placeholder="e.g. MargERP ki price kya hai? Demo chahiye."
+                      placeholder="e.g. What is the MargERP price? I would like a demo."
                       className="flex-1 py-2 px-3 border border-slate-300 rounded-lg bg-white text-slate-900 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
                     />
                     <button
@@ -446,7 +446,7 @@ export default function LeadsPage() {
                     </button>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-1.5">
-                    Creates a suggestion for approval and notifies the owner on WhatsApp. Nothing is sent to the lead yet.
+                    Creates a suggestion for approval and notifies the owner. Nothing is sent to the lead yet.
                   </p>
                 </div>
               )}
@@ -490,7 +490,7 @@ export default function LeadsPage() {
                               className="px-3 py-1.5 bg-blue-600 text-white text-xs font-medium rounded-md hover:bg-blue-700 disabled:opacity-50 inline-flex items-center gap-1.5"
                             >
                               {busyId === activity.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                              Approve &amp; Send via WhatsApp
+                              Approve &amp; Send
                             </button>
                             <span className="text-[11px] text-amber-800">Sends to {selectedLead.phone}</span>
                           </div>

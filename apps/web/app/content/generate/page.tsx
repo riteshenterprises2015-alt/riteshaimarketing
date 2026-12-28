@@ -217,22 +217,22 @@ export default function AIGeneratorPage() {
               <ComingSoonBadge />
             </div>
             <p className="text-slate-600 text-sm mt-3">
-              AI se text, image aur video generate karna abhi <strong>Coming Soon</strong> hai. Google Gemini API
-              connection bhi jaldi live hoga.
+              Generating text, images, and video with AI is <strong>Coming Soon</strong>. The Google Gemini API
+              connection will also go live soon.
             </p>
 
             <div className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
-              <p className="text-sm font-semibold">Tab tak content banana aasan hai — 3 simple steps:</p>
+              <p className="text-sm font-semibold">Until then, creating content is easy — 3 simple steps:</p>
               <ol className="list-decimal pl-5 mt-2 space-y-1.5 text-sm">
                 <li>
-                  <strong>Content likhein:</strong> title aur post ka text bhar kar save karein.
+                  <strong>Write content:</strong> enter the title and post text, then save.
                 </li>
                 <li>
-                  <strong>Photo / video lagayein (optional):</strong> Media Library se chunein ya computer se upload karein.
+                  <strong>Add a photo / video (optional):</strong> choose from the Media Library or upload from your computer.
                 </li>
                 <li>
-                  <strong>Approval ke baad publish:</strong> owner approval ke liye bhejein, phir Social page se publish
-                  ya schedule karein.
+                  <strong>Publish after approval:</strong> send it for owner approval, then publish or schedule it from
+                  the Social page.
                 </li>
               </ol>
             </div>
@@ -242,7 +242,7 @@ export default function AIGeneratorPage() {
                 href="/content/items/create"
                 className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-md inline-flex items-center gap-2"
               >
-                <FileText className="w-4 h-4" /> Naya Content Likho
+                <FileText className="w-4 h-4" /> Create New Content
               </Link>
               <Link
                 href="/content/items"
@@ -259,7 +259,7 @@ export default function AIGeneratorPage() {
             </div>
 
             <p className="text-xs text-slate-500 mt-4">
-              Aapki saved Gemini API key aur settings safe hain — feature launch hone par wahi use honge.
+              Your saved Gemini API key and settings are safe — they will be used when the feature launches.
             </p>
           </div>
         </div>
@@ -272,7 +272,7 @@ export default function AIGeneratorPage() {
     if (!fileList || fileList.length === 0) return;
     const incoming = Array.from(fileList);
     if (documents.length + incoming.length > MAX_DOCS) {
-      setDocError(`Ek baar me maximum ${MAX_DOCS} documents attach kar sakte hain.`);
+      setDocError(`You can attach up to ${MAX_DOCS} documents at a time.`);
       return;
     }
     setReadingDocs(true);
@@ -336,7 +336,7 @@ export default function AIGeneratorPage() {
     setNotice('');
     const trimmed = prompt.trim();
     if (!trimmed) {
-      setError('Prompt likhein — kya generate karna hai wo describe karein.');
+      setError('Enter a prompt — describe what you want to generate.');
       return;
     }
     setLoading(true);
@@ -365,7 +365,7 @@ export default function AIGeneratorPage() {
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
-    setNotice('Copied to clipboard. Content me paste karke save kar sakte hain.');
+    setNotice('Copied to clipboard. Paste it into your content and save.');
   };
 
   const bannerTone =
@@ -391,7 +391,7 @@ export default function AIGeneratorPage() {
         <p className="text-xs opacity-80 break-words">
           {aiStatus?.message ||
             (aiStatus?.mock
-              ? 'Google Gemini API key Social → Setup & Keys me save karein (ya server par NEMOTRON_API_KEY + MOCK_AI=false set karein) real generation ke liye.'
+              ? 'Save a Google Gemini API key in Social → Setup & Keys (or set NEMOTRON_API_KEY + MOCK_AI=false on the server) for real generation.'
               : 'Connected to the configured AI provider.')}
         </p>
       </div>
@@ -447,8 +447,9 @@ export default function AIGeneratorPage() {
           </div>
           {queryItemId && (
             <div className="mb-5 p-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-900 text-sm">
-              Studio output content item <span className="font-mono text-xs">{queryItemId}</span> ke saath attach hoga
-              (READY hone par). Purani approval clear ho jayegi — phir WhatsApp approval bhejein.
+              Studio output will be attached to content item{' '}
+              <span className="font-mono text-xs">{queryItemId}</span> (once READY). Any previous approval will be
+              cleared — then send it for approval again.
             </div>
           )}
           <MediaStudio initialItemId={queryItemId} refreshSignal={refreshTick} />
@@ -479,12 +480,12 @@ export default function AIGeneratorPage() {
               <div className="p-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-900 text-sm flex items-start gap-2">
                 <Info className="w-4 h-4 mt-0.5 shrink-0" />
                 <span>
-                  AI Generator ab content me direct save nahi karta. Yahan se generate karke copy karein, phir content
-                  item{' '}
+                  The AI Generator does not save directly to content. Generate and copy here, then paste the result
+                  into content item{' '}
                   <Link href={`/content/items/${queryItemId}`} className="font-medium underline">
                     {queryItemId.slice(0, 8)}…
-                  </Link>{' '}
-                  me paste karein.
+                  </Link>
+                  .
                 </span>
               </div>
             )}
@@ -495,8 +496,8 @@ export default function AIGeneratorPage() {
                   <Sparkles className="w-5 h-5 text-blue-600" /> AI Content Generator
                 </h1>
                 <p className="text-slate-600 text-sm mt-1">
-                  Simple: prompt likhein, zarurat ho to document attach karein aur Generate dabayein. Business details,
-                  items, topics aur FAQs Settings ke Business Profile se automatically use hote hain.
+                  Simple: enter a prompt, attach documents if needed, and click Generate. Business details, items,
+                  topics, and FAQs are automatically used from the Business Profile in Settings.
                 </p>
               </div>
 
@@ -510,20 +511,20 @@ export default function AIGeneratorPage() {
                 <form onSubmit={handleGenerate} className="space-y-5">
                   <div>
                     <label htmlFor="ai-prompt" className="block text-sm font-medium text-slate-700 mb-2">
-                      Aap kya generate karna chahte hain? <span className="text-red-500">*</span>
+                      What do you want to generate? <span className="text-red-500">*</span>
                     </label>
                     <textarea
                       id="ai-prompt"
                       required
                       rows={6}
                       className="w-full px-3 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition text-sm leading-relaxed"
-                      placeholder="Example: MargERP FMCG distribution ke liye ek Facebook post aur 5 viral hooks likho — expiry tracking aur scheme management highlight karein, Hinglish me, CTA: free demo ke liye call karein."
+                      placeholder="Example: Write a Facebook post and 5 viral hooks for MargERP FMCG distribution — highlight expiry tracking and scheme management, in Hinglish, CTA: call for a free demo."
                       value={prompt}
                       onChange={(e) => setPrompt(e.target.value)}
                     />
                     <p className="text-xs text-slate-500 mt-1">
-                      Language, platform aur format prompt me hi likh dein — jaise &ldquo;Instagram caption Hindi me
-                      likho&rdquo; ya &ldquo;is PDF ke basis par WhatsApp message banao&rdquo;.
+                      Specify the language, platform, and format in the prompt itself — for example, &ldquo;Write an
+                      Instagram caption in Hindi&rdquo; or &ldquo;Create a social post based on this PDF&rdquo;.
                     </p>
                   </div>
 
@@ -555,8 +556,8 @@ export default function AIGeneratorPage() {
                       />
                     </div>
                     <p className="text-xs text-slate-500">
-                      PDF, photo (PNG/JPG/WebP/GIF) ya text file (TXT/MD/CSV/JSON) — max {MAX_DOCS} files, PDF/image max
-                      4 MB each. PDF/photo Gemini ke saath padhi jaati hain; text file seedha prompt me judti hai.
+                      PDF, photo (PNG/JPG/WebP/GIF), or text file (TXT/MD/CSV/JSON) — max {MAX_DOCS} files, PDF/image max
+                      4 MB each. PDFs/photos are read by Gemini; text files are added directly to the prompt.
                     </p>
                     {docError && (
                       <p className="mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md p-2">
@@ -617,7 +618,7 @@ export default function AIGeneratorPage() {
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div className="min-w-0">
                   <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                    <SettingsIcon className="w-4 h-4 text-slate-500" /> AI ye business profile use karega
+                    <SettingsIcon className="w-4 h-4 text-slate-500" /> AI will use this business profile
                   </h2>
                   {businessProfile ? (
                     <div className="text-xs text-slate-600 mt-1.5 space-y-0.5">
@@ -630,11 +631,11 @@ export default function AIGeneratorPage() {
                       <p>
                         {businessProfile.items?.length || 0} items · {businessProfile.topics?.length || 0} topics ·{' '}
                         {businessProfile.faqs?.length || 0} FAQs ·{' '}
-                        {profileSaved ? 'saved profile' : 'built-in default (abhi save nahi hua)'}
+                        {profileSaved ? 'saved profile' : 'built-in default (not saved yet)'}
                       </p>
                     </div>
                   ) : (
-                    <p className="text-xs text-slate-500 mt-1">Business profile status load nahi hua.</p>
+                    <p className="text-xs text-slate-500 mt-1">Could not load business profile status.</p>
                   )}
                 </div>
                 <Link
@@ -689,9 +690,10 @@ export default function AIGeneratorPage() {
         <div className="mb-4 p-3 rounded-lg border border-slate-200 bg-white text-slate-600 text-xs flex items-start gap-2">
           <Info className="w-4 h-4 mt-0.5 shrink-0 text-slate-500" />
           <span>
-            Ye output Content me save nahi hua hai. Copy karke apne content item me paste karein. {docCount > 0 && (
+            This output has not been saved to Content. Copy it and paste it into your content item.{' '}
+            {docCount > 0 && (
               <>
-                {docCount} document{docCount === 1 ? '' : 's'} attach the — wo request ke saath use hue.
+                {docCount} document{docCount === 1 ? ' was' : 's were'} attached — used with this request.
               </>
             )}
           </span>

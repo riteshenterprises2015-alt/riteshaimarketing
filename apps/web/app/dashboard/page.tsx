@@ -7,7 +7,7 @@ import {
   BarChart3,
   Mail,
   Film,
-  MessageCircle,
+  ClipboardCheck,
   Clock,
   Users,
   Share2,
@@ -101,12 +101,6 @@ export default function DashboardPage() {
   const [error, setError] = useState('');
   const [clock, setClock] = useState('');
   const [leadCount, setLeadCount] = useState<number | null>(null);
-  const [waStatus, setWaStatus] = useState<{
-    manual: boolean;
-    mock: boolean;
-    configured: boolean;
-    error?: string | null;
-  } | null>(null);
 
   useEffect(() => {
     const u = getUser();
@@ -136,32 +130,13 @@ export default function DashboardPage() {
 
     async function loadDashboard() {
       try {
-        const [statsRes, recentRes, leadsRes, waRes] = await Promise.all([
+        const [statsRes, recentRes, leadsRes] = await Promise.all([
           api.get<Array<{ title: string; value: number }>>('/api/content/dashboard-stats'),
           api.get<Array<any>>('/api/content/recent?limit=5'),
           api.get<any>('/api/leads/stats').catch(() => null),
-          api
-            .get<{
-              manual?: boolean;
-              approvalMode?: string;
-              mock?: boolean;
-              configured?: boolean;
-              error?: string | null;
-            }>('/api/whatsapp/status')
-            .catch(() => null),
         ]);
 
         if (!mounted) return;
-        setWaStatus(
-          waRes
-            ? {
-                manual: waRes.manual === true || waRes.approvalMode === 'manual',
-                mock: waRes.mock === true,
-                configured: waRes.configured === true,
-                error: waRes.error || null,
-              }
-            : null
-        );
         const statMap: Record<string, number> = {};
         (statsRes || []).forEach((s) => { statMap[s.title] = s.value; });
         setStats([
@@ -219,7 +194,7 @@ export default function DashboardPage() {
             <span className="eyebrow">Overview</span>
             <h1 className="page-title mt-1">Marketing Dashboard</h1>
             <p className="page-subtitle">
-              {userName ? `Welcome back, ${userName}` : 'Aapke content, approvals aur publishing ka ek overview.'}
+              {userName ? `Welcome back, ${userName}` : 'An overview of your content, approvals and publishing.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600">
@@ -235,52 +210,6 @@ export default function DashboardPage() {
         {error && (
           <div className="alert-error mb-5">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> <span>{error}</span>
-          </div>
-        )}
-
-        {/* WhatsApp manual mode banners */}
-        {waStatus && waStatus.manual && (
-          <div
-            id="dashboard-wa-manual-banner"
-            className="mb-6 flex flex-wrap items-start gap-3 rounded-2xl border border-brand-200 bg-brand-50 p-4 text-sm text-brand-950"
-          >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-brand-600 shadow-sm">
-              <MessageCircle className="h-5 w-5" />
-            </div>
-            <div className="min-w-[240px] flex-1">
-              <p className="font-bold">Manual WhatsApp approval mode active hai</p>
-              <p className="mt-0.5 text-xs leading-relaxed text-brand-900/80">
-                App koi automatic WhatsApp message nahi bhejta. Content item kholkar{' '}
-                <strong>Open WhatsApp / Copy message</strong> se approval request apne WhatsApp se bhejein, phir Approvals
-                page par Approve / Reject karein. Approved scheduled posts due time par auto-publish hote hain.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Link href="/approvals" className="btn-primary btn-sm">
-                Open Approvals
-              </Link>
-              <Link href="/help#approvals" className="btn-secondary btn-sm">
-                How it works
-              </Link>
-            </div>
-          </div>
-        )}
-        {waStatus && !waStatus.manual && (waStatus.mock || !waStatus.configured) && (
-          <div
-            id="dashboard-wa-blocked-banner"
-            className="alert-warning mb-6 flex-wrap"
-          >
-            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
-            <div className="min-w-[240px] flex-1">
-              <p className="font-semibold">Automatic WhatsApp delivery abhi live nahi hai</p>
-              <p className="mt-0.5 text-xs">
-                {waStatus.error ||
-                  'Approval requests automatically phone par nahi jayengi. Manual mode me aap khud apne WhatsApp se message bhejte hain.'}
-              </p>
-            </div>
-            <Link href="/coming-soon#whatsapp-connection" className="btn-primary btn-sm">
-              Coming Soon details
-            </Link>
           </div>
         )}
 
@@ -410,14 +339,14 @@ export default function DashboardPage() {
                         <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">
                           {owner ? (
                             <>
-                              {p.label} abhi connect nahi hai.{' '}
+                              {p.label} is not connected yet.{' '}
                               <Link href="/social?tab=setup#setup-keys" className="font-semibold underline">
                                 Social → Setup &amp; Keys
                               </Link>{' '}
-                              me Meta App credentials save karke connect karein.
+                              to save the Meta App credentials and connect it.
                             </>
                           ) : (
-                            <>{p.label} abhi connect nahi hai. Apne owner/admin se connect karne ko kahein.</>
+                            <>{p.label} is not connected yet. Ask your owner or admin to connect it.</>
                           )}
                         </div>
                       )}
@@ -441,7 +370,7 @@ export default function DashboardPage() {
                   href="/content/items/create"
                   className="flex w-full items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-left text-sm font-semibold text-brand-800 transition hover:border-brand-300 hover:bg-brand-100"
                 >
-                  <Film className="h-4 w-4" /> Naya content likho
+                  <Film className="h-4 w-4" /> Create new content
                 </Link>
                 <Link
                   href="/content/items"
@@ -459,7 +388,7 @@ export default function DashboardPage() {
                   href="/approvals"
                   className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50"
                 >
-                  <MessageCircle className="h-4 w-4" /> WhatsApp approvals
+                  <ClipboardCheck className="h-4 w-4" /> Content approvals
                 </Link>
                 <Link
                   href="/content"
@@ -517,7 +446,7 @@ export default function DashboardPage() {
                         <td colSpan={4} className="px-6 py-10 text-center text-sm text-slate-500">
                           No content yet.{' '}
                           <Link href="/content/items/create" className="font-semibold text-brand-600 hover:underline">
-                            Pehla content likhein
+                            Create your first content
                           </Link>
                           .
                         </td>

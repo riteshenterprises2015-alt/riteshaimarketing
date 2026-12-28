@@ -53,11 +53,11 @@ export default function GoogleAdsSetupCard({
     const custDigits = customerId.replace(/\D/g, '');
     const loginDigits = loginCustomerId.replace(/\D/g, '');
     if (!/^\d{10}$/.test(custDigits)) {
-      setErr('Google Ads Customer ID 10 digits ka hona chahiye (e.g. 123-456-7890).');
+      setErr('Google Ads Customer ID must be 10 digits (e.g. 123-456-7890).');
       return;
     }
     if (loginCustomerId.trim() && !/^\d{10}$/.test(loginDigits)) {
-      setErr('Login Customer ID (MCC) 10 digits ka hona chahiye (e.g. 123-456-7890).');
+      setErr('Login Customer ID (MCC) must be 10 digits (e.g. 123-456-7890).');
       return;
     }
     setBusy(true);
@@ -86,7 +86,7 @@ export default function GoogleAdsSetupCard({
   const handleRemove = async () => {
     if (
       !window.confirm(
-        'Saved Google Ads settings aur connection remove karein? Koi campaign delete nahi hogi aur koi spend nahi hua tha.'
+        'Remove the saved Google Ads settings and connection? No campaigns will be deleted and no spend was made.'
       )
     ) {
       return;
@@ -117,7 +117,7 @@ export default function GoogleAdsSetupCard({
       if (res.authUrl) {
         window.location.href = res.authUrl;
       } else {
-        setErr('Google OAuth URL nahi mila. Dobara try karein.');
+        setErr('Could not get the Google OAuth URL. Please try again.');
         setConnecting(false);
       }
     } catch (e: any) {
@@ -154,8 +154,8 @@ export default function GoogleAdsSetupCard({
         </div>
       </div>
       <p className="text-sm text-slate-600 mb-4">
-        Google Ads account ko read-only APIs ke liye connect karein. Yahan se koi campaign create/enable nahi hoti —
-        campaign changes ke liye hamesha explicit owner approval + audit log chahiye aur koi auto-spend nahi hota.
+        Connect your Google Ads account for read-only API access. No campaign can be created or enabled from here —
+        campaign changes always require explicit owner approval and an audit log, and there is no auto-spend.
       </p>
 
       {googleAds.error && (
@@ -174,7 +174,7 @@ export default function GoogleAdsSetupCard({
               ? ` · Login Customer ID ${googleAds.loginCustomerId}`
               : ''}
             {googleAds.source === 'database' ? ' · saved encrypted' : googleAds.source === 'environment' ? ' · server env' : ''}
-            ). Account info /ads par check karein.
+            ). Check account info on /ads.
           </span>
         </div>
       ) : (
@@ -182,38 +182,38 @@ export default function GoogleAdsSetupCard({
           <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
           <span>
             {!googleAds.oauthClientConfigured
-              ? 'Pehle upar Google OAuth Setup card me Client ID & Client Secret save karein.'
+              ? 'First save the Client ID & Client Secret in the Google OAuth Setup card above.'
               : !googleAds.customerId
-                ? 'Google Ads Customer ID save karein (neeche 10 digits).'
+                ? 'Save the Google Ads Customer ID (10 digits) below.'
                 : !googleAds.connected
-                  ? 'Customer ID saved hai — ab “Connect Google Ads” par click karke apna Google account authorize karein.'
-                  : 'Google Ads connection incomplete hai — details neeche save karein.'}
+                  ? 'Customer ID is saved — now click “Connect Google Ads” and authorize your Google account.'
+                  : 'Google Ads connection is incomplete — save the details below.'}
           </span>
         </div>
       )}
 
       <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 space-y-1.5">
-        <p className="text-sm font-medium text-slate-800">Connect karne ke steps</p>
+        <p className="text-sm font-medium text-slate-800">Steps to connect</p>
         <ol className="list-decimal pl-4 space-y-1">
           <li>
-            Google Cloud Console me project kholein → <span className="font-medium">Google Ads API</span> enable karein
-            (Test/Explorer access isi se milta hai; developer token Google ne Sept 2026 me sunset kar diya hai, isliye
-            wo optional hai).
+            Open your project in Google Cloud Console → enable{' '}
+            <span className="font-medium">Google Ads API</span> (this also provides Test/Explorer access; Google
+            sunset the developer token in September 2026, so it is optional).
           </li>
           <li>
-            OAuth consent screen me apna Google account Test user me add karein (ya app publish karein).
+            Add your Google account as a Test user on the OAuth consent screen (or publish the app).
           </li>
           <li>
-            Upar Google OAuth card me diye gaye dono redirect URIs ko OAuth 2.0 Client (Web application) me add karein
-            aur Client ID &amp; Client Secret save karein.
+            Add both redirect URIs shown in the Google OAuth card above to the OAuth 2.0 Client (Web application) and
+            save the Client ID &amp; Client Secret.
           </li>
           <li>
-            Neeche Google Ads Customer ID (10 digits) aur agar Manager (MCC) account use karte hain to Login Customer ID
-            daal kar Save karein.
+            Enter the Google Ads Customer ID (10 digits) below and, if you use a Manager (MCC) account, the Login
+            Customer ID, then click Save.
           </li>
           <li>
-            <span className="font-medium">Connect Google Ads</span> par click karein aur usi Google account se sign-in
-            karke permission dein jise is Ads account ka access hai.
+            Click <span className="font-medium">Connect Google Ads</span> and sign in with the Google account that has
+            access to this Ads account to grant permission.
           </li>
         </ol>
         <p className="pt-1">

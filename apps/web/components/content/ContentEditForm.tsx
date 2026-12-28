@@ -9,13 +9,13 @@ import {
   Eye,
   Film,
   Image as ImageIcon,
-  Link2,
   Save,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
-import { api } from '@/lib/api';
-import MediaSourcePicker from './MediaSourcePicker';
+import { api, apiUpload } from '@/lib/api';
+import MediaAttachModal, { type DraftMediaPick } from './MediaAttachModal';
 import { PlatformPreviewCard } from './PlatformPreview';
 import {
   CONTENT_FORMAT_OPTIONS,
@@ -47,51 +47,55 @@ export function ContentMediaManager({
   onChanged: ChangeHandler;
   onError?: (message: string) => void;
 }) {
-  const [externalUrl, setExternalUrl] = useState('');
-  const [externalType, setExternalType] = useState<'auto' | 'image' | 'video'>('auto');
+  const [modalOpen, setModalOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [localError, setLocalError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const fail = (message: string) => {
     setLocalError(message);
     onError?.(message);
   };
 
-  const attachMediaUrl = async () => {
-    const trimmed = externalUrl.trim();
-    if (!trimmed || !/^https?:\/\//i.test(trimmed)) {
-      fail('Enter a valid http(s) image or video URL.');
-      return;
-    }
-    let mediaType: 'image' | 'video';
-    if (externalType === 'auto') {
-      const knownVideoPage =
-        /(?:youtube\.com\/(?:shorts|watch|embed|live)|youtu\.be\/|vimeo\.com\/)/i.test(trimmed);
-      mediaType =
-        /\.(mp4|mov|webm|m4v|ogv)(\?|#|$)/i.test(trimmed) ||
-        /(?:video|reel|stream)/i.test(trimmed) ||
-        knownVideoPage
-          ? 'video'
-          : 'image';
-    } else {
-      mediaType = externalType;
-    }
+  const attachPicks = async (picks: DraftMediaPick[]) => {
     setLocalError('');
-    setBusy('url');
-    try {
-      await api.patch(`/api/content/items/${item.id}`, {
-        media_url: trimmed,
-        media_type: mediaType,
-      });
-      setExternalUrl('');
-      setExternalType('auto');
-      await onChanged(
-        `External ${mediaType} URL attached. Earlier approval was cleared — send for a fresh WhatsApp approval before publishing.`
-      );
-    } catch (err: any) {
-      fail(err.message || 'Failed to attach media URL');
-    } finally {
-      setBusy(null);
+    setNotice('');
+    const attached: string[] = [];
+    const failed: string[] = [];
+    for (const pick of picks) {
+      try {
+        if (pick.kind === 'library' && pick.mediaId) {
+          await api.post(`/api/media/${pick.mediaId}/attach`, { content_item_id: item.id });
+          attached.push(pick.label);
+        } else if (pick.kind === 'upload' && pick.file) {
+          const fd = new FormData();
+          fd.append('content_item_id', item.id);
+          fd.append('file', pick.file);
+          await apiUpload('/api/media/upload', fd);
+          attached.push(pick.label);
+        } else if (pick.kind === 'url' && pick.fileUrl) {
+          await api.patch(`/api/content/items/${item.id}`, {
+            media_url: pick.fileUrl,
+            media_type: pick.mediaType.toLowerCase(),
+          });
+          attached.push(pick.label);
+        }
+      } catch (err: any) {
+        failed.push(`${pick.label}: ${err?.message || 'failed'}`);
+      }
+    }
+    if (attached.length > 0) {
+      const message =
+        attached.length === 1
+          ? 'Media attached. Earlier approval was cleared — send for fresh approval before publishing.'
+          : `${attached.length} media items attached. Earlier approval was cleared — send for fresh approval before publishing.`;
+      await onChanged(message);
+      setNotice(message);
+    }
+    if (failed.length > 0) {
+      const message = `Could not attach: ${failed.join('; ')}`;
+      fail(message);
+      throw new Error(message);
     }
   };
 
@@ -104,10 +108,11 @@ export function ContentMediaManager({
       return;
     }
     setLocalError('');
+    setNotice('');
     setBusy(`remove:${media.id}`);
     try {
-      const res = await api.delete<any>(`/api/content/items/${item.id}/media/${media.id}`);
-      await onChanged(res.message || 'Media removed. Earlier approval was cleared.');
+      await api.delete<any>(`/api/content/items/${item.id}/media/${media.id}`);
+      await onChanged('Media removed. Earlier approval was cleared — send for fresh approval before publishing.');
     } catch (err: any) {
       fail(err.message || 'Failed to remove media');
     } finally {
@@ -116,65 +121,34 @@ export function ContentMediaManager({
   };
 
   return (
-    <div className="space-y-5" data-media-manager>
-      <MediaSourcePicker
-        contentItemId={item.id}
-        onPicked={async (message) => {
-          setLocalError('');
-          await onChanged(message);
-        }}
-        onError={(message) => setLocalError(message)}
-      />
-
-      <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/40 p-4">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-          <Link2 className="w-4 h-4" /> Ya external image / video URL attach karein
-        </h3>
-        <label htmlFor="attach-media-url" className="block text-xs font-medium text-slate-600">
-          Image / video URL
-        </label>
-        <div className="flex flex-wrap gap-2">
-          <input
-            id="attach-media-url"
-            type="url"
-            value={externalUrl}
-            onChange={(e) => setExternalUrl(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.preventDefault();
-            }}
-            placeholder="https://.../image.jpg or https://.../video.mp4"
-            className="input min-w-[180px] flex-1"
-          />
-          <select
-            id="attach-media-type"
-            aria-label="Media type"
-            value={externalType}
-            onChange={(e) => setExternalType(e.target.value as 'auto' | 'image' | 'video')}
-            className="input w-auto py-2 text-xs"
-          >
-            <option value="auto">Auto-detect</option>
-            <option value="image">Image</option>
-            <option value="video">Video</option>
-          </select>
-          <button
-            type="button"
-            id="attach-media-url-btn"
-            onClick={attachMediaUrl}
-            disabled={!externalUrl.trim() || busy !== null}
-            className="btn-primary btn-sm whitespace-nowrap"
-          >
-            <Link2 className="w-3.5 h-3.5" /> {busy === 'url' ? 'Saving...' : 'Attach URL'}
-          </button>
-        </div>
-        <p className="text-[11px] text-slate-500">
-          Videos without a file extension (CDN links) should be attached as type <strong>Video</strong>. Preview shows
-          the full image/video, never cropped.
+    <div className="space-y-4" data-media-manager>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-slate-500">
+          {item.media.length > 0
+            ? `${item.media.length} media item${item.media.length === 1 ? '' : 's'} attached. Add more or remove below.`
+            : 'No media attached yet. Attach images from your library, upload from your computer, or paste a direct link.'}
         </p>
-        <p className="text-[11px] text-slate-500">
-          Any media change clears earlier approval. On already-live content it also creates a new DRAFT version — the
-          live post stays unchanged.
-        </p>
+        <button
+          type="button"
+          id="open-media-attach-modal"
+          onClick={() => setModalOpen(true)}
+          disabled={busy !== null}
+          className="btn-secondary btn-sm"
+        >
+          <Upload className="w-3.5 h-3.5" /> Attach media
+        </button>
       </div>
+
+      <p className="text-[11px] text-slate-500">
+        Any media change clears earlier approval. On already-live content it also creates a new DRAFT version — the
+        live post stays unchanged. Multiple images are shown as a gallery in the preview.
+      </p>
+
+      {notice && (
+        <div className="flex items-start gap-2 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+          <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" /> <span>{notice}</span>
+        </div>
+      )}
 
       {localError && (
         <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
@@ -253,6 +227,13 @@ export function ContentMediaManager({
           })}
         </div>
       )}
+
+      <MediaAttachModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        onConfirm={attachPicks}
+        alreadyAttachedIds={item.media.map((m) => m.id)}
+      />
     </div>
   );
 }
@@ -513,20 +494,20 @@ export default function ContentEditForm({
                   <p>
                     Saving text, per-platform caption, URL, platform, schedule or media changes creates a new DRAFT
                     version (v{(latest?.versionNumber || 1) + 1}) — the already-published post stays unchanged. Send the
-                    new version for fresh WhatsApp approval, then schedule or publish it.
+                    new version for fresh approval, then schedule or publish it.
                   </p>
                 </>
               ) : item.status === 'DRAFT' ? (
                 <p>
-                  Changes save to the latest version{latest ? ` (v${latest.versionNumber})` : ''}. Send for WhatsApp
-                  approval when it is ready to go live.
+                  Changes save to the latest version{latest ? ` (v${latest.versionNumber})` : ''}. Send for approval
+                  when it is ready to go live.
                 </p>
               ) : (
                 <>
                   <p className="font-semibold">Editing clears the existing approval.</p>
                   <p>
                     Any change to text, platforms, URL, schedule or media resets this content to DRAFT. Send it for a
-                    fresh WhatsApp approval before publishing.
+                    fresh approval before publishing.
                   </p>
                 </>
               )}
@@ -626,12 +607,12 @@ export default function ContentEditForm({
                   })}
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Facebook aur Instagram abhi live hain. Right side ka preview aur publishing targets isi selection ko
-                  follow karte hain.
+                  Facebook and Instagram are live right now. The preview and publishing targets on the right follow
+                  this selection.
                   {preservedLegacyPlatforms.length > 0 && (
                     <>
                       {' '}
-                      Purane saved platform ({preservedLegacyPlatforms.join(', ')}) bina badle safe rahenge.
+                      Previously saved legacy platforms ({preservedLegacyPlatforms.join(', ')}) stay untouched.
                     </>
                   )}
                 </p>
@@ -644,8 +625,8 @@ export default function ContentEditForm({
             <div>
               <h3 className="text-sm font-semibold text-slate-900">Caption / message</h3>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                Ye main post text hai. Neeche Facebook / Instagram ke liye alag caption bhi likh sakte hain — khaali
-                chhodne par yahi text use hoga.
+                This is the main post text. You can write separate captions for Facebook / Instagram below — a blank
+                box uses this text.
               </p>
             </div>
             <div>
@@ -656,7 +637,7 @@ export default function ContentEditForm({
                 value={form.caption}
                 onChange={(e) => set('caption', e.target.value)}
                 className="input"
-                placeholder="Main post text or WhatsApp message"
+                placeholder="Main post text shown to customers"
               />
             </div>
             <div>
@@ -777,14 +758,14 @@ export default function ContentEditForm({
               <div>
                 <h2 className="font-display text-base font-bold text-slate-900">Live Preview</h2>
                 <p className="text-[11px] text-slate-500">
-                  Jaise aap edit kar rahe hain, Facebook aur Instagram preview turant update ho raha hai.
+                  The Facebook and Instagram previews update instantly as you edit.
                 </p>
               </div>
             </div>
           </div>
           {previewPlatforms.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
-              Preview dekhne ke liye kam se kam ek platform select karein.
+                Select at least one platform to see the preview.
             </div>
           ) : (
             previewPlatforms.map((p) => (
@@ -792,9 +773,8 @@ export default function ContentEditForm({
             ))
           )}
           <p className="px-1 text-[11px] leading-relaxed text-slate-500">
-            Preview me dikh raha text aapke abhi ke edits ke hisaab se hai. Save karte hi ye content latest version me
-            chala jayega aur purani approval clear ho jayegi (agar approval lagi thi) — publish karne se pehle fresh
-            WhatsApp approval lena hoga.
+            The preview reflects your current edits. Saving moves this content to the latest version and clears any
+            earlier approval — a fresh approval is required before publishing.
           </p>
         </aside>
       </div>

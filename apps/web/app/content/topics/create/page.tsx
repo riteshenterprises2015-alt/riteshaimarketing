@@ -57,7 +57,7 @@ export default function CreateTopicPage() {
           <span className="eyebrow">Content planning</span>
           <h1 className="page-title mb-1 mt-1">Add New Topic</h1>
           <p className="mb-6 text-sm text-slate-500">
-            Topic ek subject ya customer problem hai — ek topic ke andar aap multiple posts bana sakte hain.
+            A topic is a subject or customer problem — you can create multiple posts under one topic.
           </p>
 
           {error && (
@@ -127,7 +127,7 @@ export default function CreateTopicPage() {
                 onChange={(e) => setKeywords(e.target.value)}
               />
               <p className="text-xs text-slate-500 mt-1">
-                Keywords se is topic ka content search aur organize karna aasan hota hai.
+                Keywords make it easy to search and organize content for this topic.
               </p>
             </div>
 

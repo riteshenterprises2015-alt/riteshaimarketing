@@ -9,7 +9,6 @@ import {
   KeyRound,
   Link2,
   Megaphone,
-  MessageCircle,
   PenTool,
   Play,
   Rocket,
@@ -46,7 +45,7 @@ const GROUPS: Array<{
   {
     id: 'ai-studio',
     title: 'AI Studio',
-    subtitle: 'Content banane ke naye smart tools',
+    subtitle: 'New smart tools for creating content',
     icon: Sparkles,
     accent: 'from-violet-500 to-indigo-600',
     features: [
@@ -54,29 +53,29 @@ const GROUPS: Array<{
         id: 'ai-generator',
         title: 'AI Generator',
         icon: Bot,
-        tagline: 'Idea se ready post tak',
+        tagline: 'From an idea to a ready post',
         description:
-          'Topic ya chhota sa prompt dein — AI post ka caption, hook, script aur hashtags draft kar dega. Har draft owner approval ke baad hi publish hoga.',
-        points: ['Topic-wise caption aur hook', 'Reel / video script draft', 'Owner approval pehle, publish baad me'],
+          'Give a topic or a short prompt and AI will draft the post caption, hook, script and hashtags. Every draft is published only after owner approval.',
+        points: ['Topic-wise captions and hooks', 'Reel / video script drafts', 'Owner approval first, publish later'],
       },
       {
         id: 'ai-content-creator',
         title: 'AI Content Creator',
         icon: PenTool,
-        tagline: 'Ek click me poori content post',
+        tagline: 'A complete content post in one click',
         description:
-          'Business Profile ki details (products, offers, tone) ke hisaab se poori post taiyaar hogi — text, hashtags aur CTA ke saath.',
-        points: ['Business Profile se personalized', 'FMCG, pharma aur retail ke liye ready templates', 'Draft ko edit karke approval bhejein'],
+          'Build a complete post from your Business Profile details (products, offers, tone) — with text, hashtags and a CTA.',
+        points: ['Personalized from Business Profile', 'Ready templates for FMCG, pharma and retail', 'Edit the draft and send it for approval'],
       },
       {
         id: 'ai-image-creator',
         title: 'AI Image Creator',
         icon: ImageIcon,
-        tagline: 'Prompt se creative visuals',
+        tagline: 'Creative visuals from a prompt',
         description:
-          'Post ke liye professional offer banners, product visuals aur social graphics generate karein — bina kisi design software ke.',
-        points: ['Square, portrait aur landscape sizes', 'Generated images seedha Media Library me', 'Content item se attach karna aasan'],
-        note: 'Aapke saved image provider keys encrypted aur safe hain.',
+          'Generate professional offer banners, product visuals and social graphics for your posts — without any design software.',
+        points: ['Square, portrait and landscape sizes', 'Generated images saved straight to Media Library', 'Easy to attach to a content item'],
+        note: 'Your saved image provider keys are encrypted and safe.',
       },
       {
         id: 'gemini-api',
@@ -84,9 +83,9 @@ const GROUPS: Array<{
         icon: KeyRound,
         tagline: 'Google Gemini integration',
         description:
-          'Text aur creative suggestions ke liye Gemini API connection. Save ki hui Gemini key backend me encrypted hai aur launch par wahi use hogi.',
-        points: ['Text generation aur rewrite', 'Setup owner-only hoga', 'Saved Gemini key safe hai'],
-        note: 'Saved Gemini API key encrypted aur safe hai — API kabhi key wapas nahi dikhata.',
+          'Gemini API connection for text and creative suggestions. The saved Gemini key is encrypted in the backend and used as soon as it launches.',
+        points: ['Text generation and rewriting', 'Owner-only setup', 'Saved Gemini key stays safe'],
+        note: 'The saved Gemini API key is encrypted and safe — the API never returns the key.',
       },
       {
         id: 'fal-ai',
@@ -94,16 +93,16 @@ const GROUPS: Array<{
         icon: Zap,
         tagline: 'Image & video generation models',
         description:
-          'fal.ai ke multi-model image aur video tools — offer videos aur product visuals banane ke liye. Launch hone par Media Library me seedha available honge.',
-        points: ['Image aur short video models', 'Media Library me auto-save', 'Owner approval ke baad hi publish'],
-        note: 'Saved fal.ai key encrypted aur safe hai.',
+          'fal.ai multi-model image and video tools for offer videos and product visuals. They will be available directly in the Media Library at launch.',
+        points: ['Image and short video models', 'Auto-saved to Media Library', 'Published only after owner approval'],
+        note: 'The saved fal.ai key is encrypted and safe.',
       },
     ],
   },
   {
     id: 'ads-video',
     title: 'Ads & Video',
-    subtitle: 'Paid campaigns aur video platforms',
+    subtitle: 'Paid campaigns and video platforms',
     icon: Target,
     accent: 'from-sky-500 to-blue-600',
     features: [
@@ -111,10 +110,10 @@ const GROUPS: Array<{
         id: 'ads',
         title: 'Ads',
         icon: Megaphone,
-        tagline: 'Ad campaigns ka ek dashboard',
+        tagline: 'One dashboard for ad campaigns',
         description:
-          'Facebook, Instagram aur search ads ko ek jagah se plan aur monitor karein. Koi bhi campaign ya budget change owner approval ke bina nahi hoga.',
-        points: ['Campaign performance overview', 'Owner approval aur audit trail', 'Hard spend limits'],
+          'Plan and monitor Facebook, Instagram and search ads in one place. No campaign or budget change happens without owner approval.',
+        points: ['Campaign performance overview', 'Owner approval and audit trail', 'Hard spend limits'],
       },
       {
         id: 'google-ads',
@@ -122,26 +121,26 @@ const GROUPS: Array<{
         icon: Target,
         tagline: 'Search & display campaigns',
         description:
-          'Google Ads account connect karke read-only checks aur campaign performance dekhein. Campaign changes ke liye owner approval aur safety cap lagu rahega.',
+          'Connect a Google Ads account for read-only checks and campaign performance. Campaign changes will always require owner approval and keep a safety cap.',
         points: ['Read-only account connection', 'Approval-based campaign changes', 'Spend cap safety'],
-        note: 'Saved Google integration details encrypted aur safe hain; launch par setup yahin se hoga.',
+        note: 'Saved Google integration details are encrypted and safe; setup will start from here at launch.',
       },
       {
         id: 'youtube',
         title: 'YouTube',
         icon: Play,
-        tagline: 'Shorts aur long videos publishing',
+        tagline: 'Shorts and long-video publishing',
         description:
-          'YouTube channel connect karke approved Shorts aur videos seedha publish karein. Tab tak Facebook aur Instagram publishing active hai.',
-        points: ['Channel connect aur live check', 'Approved video publish', 'Publishing history me record'],
-        note: 'Saved Google integration details encrypted aur safe hain; launch par channel connect yahin se hoga.',
+          'Connect a YouTube channel and publish approved Shorts and videos directly. Until then, Facebook and Instagram publishing is active.',
+        points: ['Channel connection and live check', 'Approved video publishing', 'Recorded in publishing history'],
+        note: 'Saved Google integration details are encrypted and safe; channel connection will start from here at launch.',
       },
     ],
   },
   {
     id: 'connections',
     title: 'Connections',
-    subtitle: 'Aur platforms aur automatic approval delivery',
+    subtitle: 'More platforms coming soon',
     icon: Link2,
     accent: 'from-emerald-500 to-teal-600',
     features: [
@@ -149,31 +148,23 @@ const GROUPS: Array<{
         id: 'linkedin',
         title: 'LinkedIn',
         icon: Link2,
-        tagline: 'B2B posts aur distributor updates',
+        tagline: 'B2B posts and distributor updates',
         description:
-          'LinkedIn profile ya company page connect karke B2B posts publish karein. Launch hone tak Facebook aur Instagram use karein.',
-        points: ['Profile / company page connect', 'Approved B2B post publish', 'Same approval safety rules'],
-        note: 'Saved LinkedIn Client ID / Secret encrypted aur safe hain.',
-      },
-      {
-        id: 'whatsapp-connection',
-        title: 'WhatsApp Connection Setup',
-        icon: MessageCircle,
-        tagline: 'Automatic approval delivery',
-        description:
-          'Twilio / Meta WhatsApp API se approval requests seedha owner ke WhatsApp par bhejein. Abhi ke liye Manual WhatsApp approval active hai — Approvals page se message copy/open karke bhejein.',
-        points: ['Automatic approval request delivery', 'Delivery status aur retry', 'Manual mode hamesha available'],
-        note: 'Manual WhatsApp approval abhi live hai — Approvals page par kaam karta rehta hai.',
+          'Connect a LinkedIn profile or company page to publish B2B posts. Until launch, use Facebook and Instagram.',
+        points: ['Profile / company page connection', 'Approved B2B post publishing', 'Same approval safety rules'],
+        note: 'Saved LinkedIn Client ID / Secret are encrypted and safe.',
       },
     ],
   },
 ];
 
 const LIVE_NOW = [
-  { href: '/content', label: 'Content Library', desc: 'Ready content, topics aur simple create form' },
-  { href: '/social', label: 'Social Publishing', desc: 'Facebook Page aur Instagram connect & publish' },
-  { href: '/approvals', label: 'WhatsApp Approvals', desc: 'Manual approval flow — Open WhatsApp / Copy message' },
-  { href: '/analytics', label: 'Analytics', desc: 'Live performance data, koi fake numbers nahi' },
+  { href: '/content', label: 'Content Library', desc: 'Ready content, topics and a simple create form' },
+  { href: '/products', label: 'Product Master', desc: 'Manage your product catalog with photos and prices' },
+  { href: '/social', label: 'Social Publishing', desc: 'Connect and publish to Facebook Page and Instagram' },
+  { href: '/approvals', label: 'Content Approvals', desc: 'Owner reviews, approves, rejects or requests changes' },
+  { href: '/analytics', label: 'Analytics', desc: 'Live performance data, no fake numbers' },
+  { href: '/settings', label: 'Business Profile & Public Page', desc: 'Business details, catalog, payments and licences with 50+ themes' },
 ];
 
 export default function ComingSoonPage() {
@@ -201,9 +192,9 @@ export default function ComingSoonPage() {
               Coming Soon
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-indigo-100 sm:text-base">
-              Naye AI tools, ad platforms aur extra connections ab ek hi jagah. Ye features abhi ban rahe hain —
-              launch hote hi yahan se seedha access milega. Tab tak aapka content, approval aur
-              Facebook/Instagram publishing workflow pehle jaisa chalta rahega.
+              New AI tools, ad platforms and extra connections in one place. These features are being built — they
+              will be directly accessible here at launch. Until then, your content, approval and Facebook/Instagram
+              publishing workflow continues to work as before.
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-2 text-xs font-medium">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-white">
@@ -221,13 +212,13 @@ export default function ComingSoonPage() {
                 href="/content"
                 className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-indigo-900 shadow-lg transition hover:bg-indigo-50"
               >
-                Content Library kholein <ArrowRight className="h-4 w-4" />
+                Open Content Library <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
                 href="/social"
                 className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/20"
               >
-                Social connect karein
+                Connect Social
               </Link>
             </div>
           </div>
@@ -308,7 +299,7 @@ export default function ComingSoonPage() {
                         </p>
                       ) : (
                         <p className="flex items-center gap-2 text-[11px] font-medium text-slate-500">
-                          <Wand2 className="h-3.5 w-3.5 text-brand-500" /> Launch hone par yahin se milega
+                          <Wand2 className="h-3.5 w-3.5 text-brand-500" /> Available here at launch
                         </p>
                       )}
                     </div>
@@ -324,12 +315,12 @@ export default function ComingSoonPage() {
           <div className="card overflow-hidden">
             <div className="border-b border-slate-100 bg-gradient-to-r from-brand-50 via-white to-violet-50 px-5 py-5 sm:px-6">
               <span className="eyebrow">Live right now</span>
-              <h2 className="section-title mt-1">Tab tak ye sab kaam karta rahega</h2>
+              <h2 className="section-title mt-1">Everything that works today</h2>
               <p className="mt-1 text-sm text-slate-600">
-                Coming Soon features ka intezaar kiye bina aaj hi ye tools use karein.
+                Start using these tools today while the Coming Soon features are being built.
               </p>
             </div>
-            <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 sm:p-6 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
               {LIVE_NOW.map((item) => (
                 <Link
                   key={item.href}
@@ -346,10 +337,11 @@ export default function ComingSoonPage() {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-5 py-4 text-xs text-slate-500 sm:px-6">
               <p>
-                Saved API keys aur integration details backend me encrypted hain — is page par sirf roadmap dikhta hai.
+                Saved API keys and integration details are encrypted in the backend — this page only shows the
+                roadmap.
               </p>
               <Link href="/help" className="font-semibold text-brand-600 hover:underline">
-                Help &amp; Guide kholein
+                Open Help &amp; Guide
               </Link>
             </div>
           </div>

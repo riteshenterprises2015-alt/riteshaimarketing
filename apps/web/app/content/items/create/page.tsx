@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -10,6 +10,7 @@ import {
   Send,
   Image as ImageIcon,
   Film,
+  Plus,
   X,
   Sparkles,
   Eye,
@@ -18,7 +19,7 @@ import {
 import { api, apiUpload, resolveMediaUrl } from '@/lib/api';
 import { useQueryParams } from '@/lib/useQueryParams';
 import { CONTENT_FORMAT_OPTIONS, PLATFORMS } from '@/lib/content-options';
-import MediaSourcePicker, { PendingMediaPick } from '@/components/content/MediaSourcePicker';
+import MediaAttachModal, { type DraftMediaPick } from '@/components/content/MediaAttachModal';
 import { PlatformPreviewCard } from '@/components/content/PlatformPreview';
 import type { PreviewAccount, PreviewItem, PreviewMedia, PreviewVersion } from '@/lib/content-preview';
 
@@ -43,10 +44,8 @@ interface SocialAccountRow {
 
 const SOCIAL_PLATFORMS = PLATFORMS;
 
-const MAX_UPLOAD_MB = 4;
-
 // One-click starters for common posts. Clicking a template only sets the
-// content type / platforms and fills the message field when it is still empty.
+// content type / platforms and fills the fields that are still empty.
 const QUICK_TEMPLATES: Array<{
   key: string;
   label: string;
@@ -59,41 +58,41 @@ const QUICK_TEMPLATES: Array<{
   {
     key: 'offer',
     label: 'Offer / Scheme Post',
-    hint: 'Discount ya scheme announce karein',
+    hint: 'Announce a discount or scheme',
     format: 'image_post',
     platforms: ['facebook', 'instagram'],
     message:
-      '🎉 [Offer ka naam]\n\n[2 lines me offer batayein — kya milega, kiske liye, kab tak valid hai]\n\n📞 Aaj hi call karein: [phone number]\n🌐 Website: [website]',
+      'New offer: [Offer name]\n\n[Describe the offer in 2 lines — what the customer gets, who it is for, and how long it is valid]\n\nCall today to book: [phone number]\nWebsite: [website]',
     hashtags: '#MargERP #Offer',
   },
   {
     key: 'feature',
     label: 'Product Feature Post',
-    hint: 'Ek feature aur uska fayda',
+    hint: 'One feature and its benefit',
     format: 'text_post',
     platforms: ['facebook', 'instagram'],
     message:
-      'Aaj ka feature: [feature ka naam]\n\n[1-2 lines me benefit batayein — customer ka time/paisa kaise bachta hai]\n\nFree demo ke liye call karein: [phone number]',
+      'Feature of the day: [Feature name]\n\n[Explain the benefit in 1-2 lines — how it saves the customer time or money]\n\nCall for a free demo: [phone number]',
     hashtags: '#MargERP #Business',
   },
   {
     key: 'reel',
     label: 'Reel / Short Video',
-    hint: 'Chhote video ka script',
+    hint: 'Short video script',
     format: 'reel',
     platforms: ['facebook', 'instagram'],
     message:
-      'Hook: [Pehli line jo viewer ko rukne par majboor kare]\n\nVideo me dikhayein:\n1. [Point 1]\n2. [Point 2]\n3. [Point 3]\n\nCTA: [Call / WhatsApp number]',
+      'Hook: [First line that makes the viewer stop scrolling]\n\nShow in the video:\n1. [Point 1]\n2. [Point 2]\n3. [Point 3]\n\nCTA: [Call / contact number]',
     hashtags: '#Reels #MargERP',
   },
   {
     key: 'greeting',
     label: 'Festival / Greeting Post',
-    hint: 'Tyohaar ya special day ki wish',
+    hint: 'Festival or special day wish',
     format: 'image_post',
     platforms: ['facebook', 'instagram'],
     message:
-      '🎊 [Festival / Occasion] ki hardik shubhkamnayein!\n\n[Apne business ki 1 line aur customer ke liye dhanyavaad]\n\n📞 [phone number]',
+      'Happy [Festival / Occasion]!\n\n[One line about your business and a thank-you to your customers]\n\n[phone number]',
     hashtags: '#Festival #MargERP',
   },
 ];
@@ -110,22 +109,6 @@ function parseHashtags(raw: string): string[] {
   ).slice(0, 40);
 }
 
-function isVideoUrl(url: string): boolean {
-  return /\.(mp4|mov|webm|m4v|ogv)(\?|#|$)/i.test(url) || /(?:video|reel|stream)/i.test(url);
-}
-
-function PendingUploadThumb({ file, label }: { file: File; label: string }) {
-  const [src, setSrc] = useState('');
-  useEffect(() => {
-    const url = URL.createObjectURL(file);
-    setSrc(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
-  if (!src) return <Film className="w-6 h-6 text-slate-400" />;
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={label} className="w-full h-full object-cover" />;
-}
-
 function validateHttpUrl(value: string, label: string): string | null {
   if (!value.trim()) return null;
   try {
@@ -137,6 +120,24 @@ function validateHttpUrl(value: string, label: string): string | null {
     return `${label} is not a valid URL`;
   }
   return null;
+}
+
+function pickKindLabel(kind: DraftMediaPick['kind']): string {
+  if (kind === 'library') return 'Media Library';
+  if (kind === 'upload') return 'Computer upload';
+  return 'Direct link';
+}
+
+function PendingPickThumb({ pick }: { pick: DraftMediaPick }) {
+  const src = pick.fileUrl || '';
+  if (!src || pick.mediaType === 'VIDEO') {
+    return <Film className="h-6 w-6 text-slate-400" />;
+  }
+  const resolved = pick.kind === 'upload' ? src : resolveMediaUrl(src);
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={resolved} alt={pick.label} className="h-full w-full object-cover" />
+  );
 }
 
 export default function CreateContentPage() {
@@ -153,14 +154,23 @@ export default function CreateContentPage() {
   const [message, setMessage] = useState('');
   const [targetUrl, setTargetUrl] = useState('');
   const [hashtags, setHashtags] = useState('');
-  const [mediaUrl, setMediaUrl] = useState('');
-  const [pendingMedia, setPendingMedia] = useState<PendingMediaPick | null>(null);
-  const [uploadPreviewUrl, setUploadPreviewUrl] = useState('');
+  const [pendingMedia, setPendingMedia] = useState<DraftMediaPick[]>([]);
+  const [mediaModalOpen, setMediaModalOpen] = useState(false);
   const [scheduledFor, setScheduledFor] = useState('');
   const [priority, setPriority] = useState(3);
   const [loading, setLoading] = useState<'draft' | 'approval' | null>(null);
   const [error, setError] = useState('');
   const [createdItemId, setCreatedItemId] = useState('');
+
+  // Track object URLs created for local upload previews so they can be revoked.
+  const objectUrlsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const urls = objectUrlsRef.current;
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -206,17 +216,6 @@ export default function CreateContentPage() {
     };
   }, [initialTopicId]);
 
-  // Local object URL so a just-picked computer upload also shows up in the
-  // live preview before the draft is saved.
-  useEffect(() => {
-    if (pendingMedia?.kind === 'upload' && pendingMedia.file) {
-      const url = URL.createObjectURL(pendingMedia.file);
-      setUploadPreviewUrl(url);
-      return () => URL.revokeObjectURL(url);
-    }
-    setUploadPreviewUrl('');
-  }, [pendingMedia]);
-
   const togglePlatform = (platform: string) => {
     setSelectedPlatforms((prev) =>
       prev.includes(platform) ? prev.filter((p) => p !== platform) : [...prev, platform]
@@ -233,38 +232,42 @@ export default function CreateContentPage() {
     setError('');
   };
 
+  const addPicks = async (picks: DraftMediaPick[]) => {
+    const prepared = picks.map((pick) => {
+      if (pick.kind === 'upload' && pick.file) {
+        const blobUrl = URL.createObjectURL(pick.file);
+        objectUrlsRef.current.add(blobUrl);
+        return { ...pick, fileUrl: blobUrl };
+      }
+      return pick;
+    });
+    setPendingMedia((prev) => [...prev, ...prepared]);
+    setError('');
+  };
+
+  const removePick = (id: string) => {
+    setPendingMedia((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (target?.kind === 'upload' && target.fileUrl && objectUrlsRef.current.has(target.fileUrl)) {
+        URL.revokeObjectURL(target.fileUrl);
+        objectUrlsRef.current.delete(target.fileUrl);
+      }
+      return prev.filter((p) => p.id !== id);
+    });
+  };
+
   // Live Facebook / Instagram preview built from the current form values.
   const draftPreview: PreviewItem = useMemo(() => {
     const tags = parseHashtags(hashtags);
-    const previewMedia: PreviewMedia[] = [];
-    if (pendingMedia) {
-      const url = pendingMedia.fileUrl || uploadPreviewUrl;
-      if (url) {
-        const type =
-          pendingMedia.kind === 'upload' && pendingMedia.file
-            ? pendingMedia.file.type.startsWith('video/')
-              ? 'VIDEO'
-              : 'IMAGE'
-            : isVideoUrl(url) || (pendingMedia.kind === 'library' && /video|reel/i.test(pendingMedia.label))
-              ? 'VIDEO'
-              : 'IMAGE';
-        previewMedia.push({
-          id: `draft-media-${pendingMedia.kind}`,
-          mediaType: type,
-          status: 'READY',
-          fileUrl: url,
-          originalName: pendingMedia.label,
-        });
-      }
-    } else if (mediaUrl.trim() && /^https?:\/\//i.test(mediaUrl.trim())) {
-      const url = mediaUrl.trim();
-      previewMedia.push({
-        id: 'draft-media-url',
-        mediaType: isVideoUrl(url) ? 'VIDEO' : 'IMAGE',
+    const previewMedia: PreviewMedia[] = pendingMedia
+      .filter((pick) => !!pick.fileUrl)
+      .map((pick) => ({
+        id: `draft-media-${pick.id}`,
+        mediaType: pick.mediaType,
         status: 'READY',
-        fileUrl: url,
-      });
-    }
+        fileUrl: pick.fileUrl,
+        originalName: pick.label,
+      }));
     const versions: PreviewVersion[] = message.trim()
       ? [{ id: 'draft', versionNumber: 1, caption: message, hashtags: tags }]
       : [];
@@ -281,7 +284,7 @@ export default function CreateContentPage() {
       media: previewMedia,
       previewAccounts: accounts,
     };
-  }, [title, format, selectedPlatforms, targetUrl, priority, message, hashtags, pendingMedia, uploadPreviewUrl, mediaUrl, accounts]);
+  }, [title, format, selectedPlatforms, targetUrl, priority, message, hashtags, pendingMedia, accounts]);
 
   const previewPlatforms = SOCIAL_PLATFORMS.filter((p) => selectedPlatforms.includes(p.value));
 
@@ -296,7 +299,7 @@ export default function CreateContentPage() {
       return;
     }
     if (action === 'approval' && !message.trim()) {
-      setError('Pehle post ka text likhein — owner wahi exact message approve karega.');
+      setError('Write the post text first — the owner approves the exact message shown here.');
       return;
     }
     const urlErr = validateHttpUrl(targetUrl, 'Link');
@@ -304,29 +307,21 @@ export default function CreateContentPage() {
       setError(urlErr);
       return;
     }
-    const mediaUrlErr = validateHttpUrl(mediaUrl, 'Media URL');
-    if (mediaUrlErr) {
-      setError(mediaUrlErr);
-      return;
-    }
-    if (pendingMedia && mediaUrl.trim()) {
-      setError('Media Library / Computer se media choose karein YA media URL paste karein — dono ek saath nahi.');
-      return;
-    }
     if (scheduledFor) {
       const when = new Date(scheduledFor);
       if (Number.isNaN(when.getTime())) {
-        setError('Publish ka time sahi nahi hai.');
+        setError('The scheduled publish time is invalid.');
         return;
       }
       if (when.getTime() <= Date.now()) {
-        setError('Publish ka time aane wale samay me hona chahiye.');
+        setError('The scheduled publish time must be in the future.');
         return;
       }
     }
 
     setLoading(action);
     let itemId = createdItemId;
+    const picksSnapshot = [...pendingMedia];
     try {
       if (!itemId) {
         const payload: any = {
@@ -341,23 +336,54 @@ export default function CreateContentPage() {
         const tags = parseHashtags(hashtags);
         if (tags.length > 0) payload.hashtags = tags;
         if (scheduledFor) payload.scheduled_for = new Date(scheduledFor).toISOString();
-        if (mediaUrl.trim() && !pendingMedia) payload.media_url = mediaUrl.trim();
 
         const res = await api.post<{ item: { id: string } }>('/api/content/items', payload);
         itemId = res.item.id;
         setCreatedItemId(itemId);
       }
 
-      if (pendingMedia) {
-        if (pendingMedia.kind === 'upload' && pendingMedia.file) {
-          const fd = new FormData();
-          fd.append('content_item_id', itemId);
-          fd.append('file', pendingMedia.file);
-          await apiUpload('/api/media/upload', fd);
-        } else if (pendingMedia.mediaId) {
-          await api.post(`/api/media/${pendingMedia.mediaId}/attach`, { content_item_id: itemId });
+      // Attach every pending media item (library, computer upload or direct link)
+      // one by one so a single bad item never blocks the rest.
+      if (picksSnapshot.length > 0) {
+        const succeededIds = new Set<string>();
+        const failures: string[] = [];
+        for (const pick of picksSnapshot) {
+          try {
+            if (pick.kind === 'library' && pick.mediaId) {
+              await api.post(`/api/media/${pick.mediaId}/attach`, { content_item_id: itemId });
+              succeededIds.add(pick.id);
+            } else if (pick.kind === 'upload' && pick.file) {
+              const fd = new FormData();
+              fd.append('content_item_id', itemId!);
+              fd.append('file', pick.file);
+              await apiUpload('/api/media/upload', fd);
+              succeededIds.add(pick.id);
+            } else if (pick.kind === 'url' && pick.fileUrl) {
+              await api.patch(`/api/content/items/${itemId}`, {
+                media_url: pick.fileUrl,
+                media_type: pick.mediaType.toLowerCase(),
+              });
+              succeededIds.add(pick.id);
+            }
+          } catch (err: any) {
+            failures.push(`${pick.label}: ${err?.message || 'failed'}`);
+          }
         }
-        setPendingMedia(null);
+        if (succeededIds.size > 0) {
+          setPendingMedia((prev) => {
+            const remaining = prev.filter((p) => !succeededIds.has(p.id));
+            prev.forEach((p) => {
+              if (succeededIds.has(p.id) && p.kind === 'upload' && p.fileUrl && objectUrlsRef.current.has(p.fileUrl)) {
+                URL.revokeObjectURL(p.fileUrl);
+                objectUrlsRef.current.delete(p.fileUrl);
+              }
+            });
+            return remaining;
+          });
+        }
+        if (failures.length > 0) {
+          throw new Error(`Some media could not be attached: ${failures.join('; ')}`);
+        }
       }
 
       if (action === 'approval') {
@@ -370,11 +396,11 @@ export default function CreateContentPage() {
         const notice = encodeURIComponent(
           requested
             ? manual
-              ? 'Manual WhatsApp approval request created. No automatic message was sent — open the item, copy/send the message from your own WhatsApp, then Approve it on the website.'
+              ? 'Approval request created. No automatic message was sent — review and approve it on this page.'
               : mock
-                ? 'Approval request created in MOCK WhatsApp mode (simulated, not delivered to a real phone). Approve it on the Approvals page.'
-                : 'WhatsApp approval request sent to the owner. Post only after approval.'
-            : sched.message || 'Saved. Send the content for WhatsApp approval before it can be published.'
+                ? 'Approval request created in test mode (simulated, not delivered). Approve it on the Approvals page.'
+                : 'Approval request sent to the owner. The post goes live only after approval.'
+            : 'Saved. Send the content for approval before it can be published.'
         );
         router.push(`/content/items/${itemId}?approval=${requested ? 'requested' : 'pending'}&mock=${mock ? '1' : '0'}&manual=${manual ? '1' : '0'}&notice=${notice}`);
         return;
@@ -383,9 +409,9 @@ export default function CreateContentPage() {
       router.push(`/content/items/${itemId}`);
     } catch (err: any) {
       setError(
-        createdItemId
-          ? `Save ho gaya, par agla step fail hua: ${err.message || 'unknown error'}. Content item khol kar dobara try karein.`
-          : err.message || 'Content save nahi ho paya'
+        createdItemId || itemId
+          ? `The content was saved, but the next step failed: ${err?.message || 'unknown error'}. Open the content item and try again.`
+          : err?.message || 'Could not save the content.'
       );
     } finally {
       setLoading(null);
@@ -403,20 +429,20 @@ export default function CreateContentPage() {
           {/* ---------------- Form ---------------- */}
           <div className="card p-6 sm:p-8">
             <span className="eyebrow">New post</span>
-            <h1 className="page-title mt-1 mb-1">Naya Content Likho</h1>
+            <h1 className="page-title mt-1 mb-1">Create New Content</h1>
             <p className="mb-5 text-sm leading-relaxed text-slate-600">
-              Bas <strong>title + post ka text</strong> likhein, chahiye to <strong>photo/video</strong> lagayein — right
-              side me <strong>live Facebook / Instagram preview</strong> saath-saath dikhega. Owner approve karega tabhi
-              post publish hoga.
+              Just add a <strong>title and post text</strong> and, if you like, attach <strong>photos or videos</strong> —
+              the <strong>live Facebook / Instagram preview</strong> updates on the right as you type. The post goes live
+              only after the owner approves it.
             </p>
 
             {/* Quick start templates */}
             <div className="mb-6 rounded-2xl border border-brand-200 bg-brand-50/60 p-4">
               <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-                <Sparkles className="w-4 h-4 text-brand-600" /> Quick Start — kya banana hai?
+                <Sparkles className="w-4 h-4 text-brand-600" /> Quick Start — what do you want to create?
               </p>
               <p className="mt-0.5 mb-3 text-xs text-slate-600">
-                Ek option chunein — format aur platforms set ho jayenge, aur khaali message me ready sample bhar jayega.
+                Pick an option to set the content type and platforms automatically, and fill an empty message with a ready sample.
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {QUICK_TEMPLATES.map((tpl) => (
@@ -442,11 +468,11 @@ export default function CreateContentPage() {
               <div className="mb-5 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  Draft save ho gaya.{' '}
+                  Draft saved.{' '}
                   <Link href={`/content/items/${createdItemId}`} className="font-medium underline">
-                    Content khol kar
+                    Open the content item
                   </Link>{' '}
-                  media upload karein ya approval ke liye bhejein.
+                  to attach media or send it for approval.
                 </span>
               </div>
             )}
@@ -454,7 +480,7 @@ export default function CreateContentPage() {
             <div className="space-y-5">
               <div>
                 <label htmlFor="content-title" className="mb-2 block text-sm font-medium text-slate-700">
-                  1. Title * <span className="font-normal text-slate-500">(library me pehchan ke liye)</span>
+                  1. Title * <span className="font-normal text-slate-500">(for identifying it in the library)</span>
                 </label>
                 <input
                   id="content-title"
@@ -465,94 +491,89 @@ export default function CreateContentPage() {
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                 />
-                <p className="mt-1 text-xs text-slate-500">Ye sirf aapko content pehchanne ke liye hai — customer ko nahi dikhta.</p>
+                <p className="mt-1 text-xs text-slate-500">This is only for you to recognise the content — customers do not see it.</p>
               </div>
 
               <div>
                 <label htmlFor="content-message" className="mb-2 block text-sm font-medium text-slate-700">
-                  2. Post ka text / caption *
+                  2. Post text / caption *
                 </label>
                 <textarea
                   id="content-message"
                   rows={5}
                   className="input"
-                  placeholder="Yahan exact post ka text likhein — jo customer ko dikhega wahi owner approval ke liye jayega..."
+                  placeholder="Write the exact post text here — this is what customers will see and what the owner approves..."
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                 />
                 <p className="mt-1 text-xs text-slate-500">
-                  Jo yahan likha hai, owner wahi exact message approve karega. Right side preview me turant dikh raha hai.
+                  The owner approves exactly what you write here. It appears in the preview on the right straight away.
                 </p>
               </div>
 
               {/* Media */}
-              <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50/50 p-4">
-                <div>
-                  <p className="text-sm font-medium text-slate-700">3. Photo / Video (optional)</p>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    Media Library se choose karein ya computer se upload karein — live preview me turant dikhega.
-                  </p>
+              <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/50 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium text-slate-700">3. Photos / Videos (optional)</p>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Attach images or videos from the Media Library, upload from your computer, or paste a direct link.
+                      You can add several images for one post.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    id="create-open-media-modal"
+                    onClick={() => setMediaModalOpen(true)}
+                    className="btn-secondary btn-sm whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Attach media
+                  </button>
                 </div>
-                <MediaSourcePicker
-                  onPicked={(msg, pick) => {
-                    if (pick) setPendingMedia(pick);
-                    setError('');
-                  }}
-                  activePick={pendingMedia}
-                />
-                {pendingMedia && (
-                  <div className="flex items-center gap-3 rounded-lg border border-brand-200 bg-brand-50/60 p-3">
-                    <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md border border-brand-200 bg-white">
-                      {pendingMedia.fileUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={resolveMediaUrl(pendingMedia.fileUrl)}
-                          alt={pendingMedia.label}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : pendingMedia.kind === 'upload' &&
-                        pendingMedia.file &&
-                        /^image\//.test(pendingMedia.file.type) ? (
-                        <PendingUploadThumb file={pendingMedia.file} label={pendingMedia.label} />
-                      ) : (
-                        <Film className="h-6 w-6 text-slate-400" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-semibold text-brand-900">{pendingMedia.label}</p>
-                      <p className="text-[11px] text-brand-800">
-                        Selected ({pendingMedia.kind === 'library' ? 'Media Library' : 'Computer upload'}) — draft save
-                        karte hi attach hogi.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setPendingMedia(null)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-brand-200 bg-white px-2 py-1 text-xs font-medium text-brand-800 hover:bg-brand-50"
-                    >
-                      <X className="h-3.5 w-3.5" /> Remove
-                    </button>
+
+                {pendingMedia.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-slate-200 bg-white/70 px-4 py-5 text-center">
+                    <ImageIcon className="mx-auto h-7 w-7 text-slate-300" />
+                    <p className="mt-1.5 text-xs text-slate-500">
+                      No media attached yet. Click <strong>Attach media</strong> to add photos, videos or a direct link.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-slate-600">
+                      {pendingMedia.length} media item{pendingMedia.length === 1 ? '' : 's'} ready — attached automatically when the content is saved.
+                    </p>
+                    <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-pending-media-list>
+                      {pendingMedia.map((pick) => (
+                        <li
+                          key={pick.id}
+                          data-pending-media={pick.kind}
+                          className="flex items-center gap-3 rounded-xl border border-brand-200 bg-white p-2.5"
+                        >
+                          <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+                            <PendingPickThumb pick={pick} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-semibold text-slate-800" title={pick.label}>
+                              {pick.label}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {pickKindLabel(pick.kind)} · {pick.mediaType === 'VIDEO' ? 'Video' : 'Image'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${pick.label}`}
+                            onClick={() => removePick(pick.id)}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                          >
+                            <X className="h-3.5 w-3.5" /> Remove
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
-                <div>
-                  <label htmlFor="content-media-url" className="mb-1 flex items-center gap-1 text-xs font-medium text-slate-600">
-                    <ImageIcon className="h-3.5 w-3.5" /> Ya image / video ka direct link paste karein
-                  </label>
-                  <input
-                    id="content-media-url"
-                    type="url"
-                    disabled={!!pendingMedia}
-                    className="input text-sm disabled:bg-slate-100"
-                    placeholder="https://.../image.jpg ya https://.../video.mp4"
-                    value={mediaUrl}
-                    onChange={(e) => setMediaUrl(e.target.value)}
-                  />
-                  <p className="mt-1 text-xs text-slate-500">
-                    {pendingMedia
-                      ? 'External URL use karne ke liye pehle upar selected media Remove karein.'
-                      : `Direct media URL large videos (above ${MAX_UPLOAD_MB} MB) ke liye use karein.`}
-                  </p>
-                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -566,18 +587,18 @@ export default function CreateContentPage() {
                     value={topicId}
                     onChange={(e) => setTopicId(e.target.value)}
                   >
-                    <option value="">Koi topic nahi (alag content)</option>
+                    <option value="">No topic (standalone content)</option>
                     {topics.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.title}
                       </option>
                     ))}
                   </select>
-                  <p className="mt-1 text-xs text-slate-500">Ek topic ke andar multiple content ho sakte hain.</p>
+                  <p className="mt-1 text-xs text-slate-500">A topic can hold multiple pieces of content.</p>
                 </div>
                 <div>
                   <span className="mb-2 block text-sm font-medium text-slate-700">
-                    Kahan publish karna hai? *
+                    Where should it be published? *
                   </span>
                   <div className="grid grid-cols-2 gap-2">
                     {SOCIAL_PLATFORMS.map((p) => {
@@ -610,7 +631,7 @@ export default function CreateContentPage() {
               </div>
 
               <div>
-                <span className="mb-2 block text-sm font-medium text-slate-700">Content ka type *</span>
+                <span className="mb-2 block text-sm font-medium text-slate-700">Content type *</span>
                 <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
                   {CONTENT_FORMAT_OPTIONS.map((fmt) => (
                     <button
@@ -641,7 +662,9 @@ export default function CreateContentPage() {
                   value={targetUrl}
                   onChange={(e) => setTargetUrl(e.target.value)}
                 />
-                <p className="mt-1 text-xs text-slate-500">Post ke neeche website link lagana ho to daalein — preview me bhi jud jayega.</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Add a website or landing page link to show below the post — it also appears in the preview.
+                </p>
               </div>
 
               <div>
@@ -656,7 +679,7 @@ export default function CreateContentPage() {
                   value={hashtags}
                   onChange={(e) => setHashtags(e.target.value)}
                 />
-                <p className="mt-1 text-xs text-slate-500">Space ya comma se alag karein — # apne aap jud jata hai.</p>
+                <p className="mt-1 text-xs text-slate-500">Separate with spaces or commas — a # is added automatically when missing.</p>
               </div>
 
               {/* Advanced: schedule + priority */}
@@ -664,7 +687,7 @@ export default function CreateContentPage() {
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-medium text-slate-700">
                   <span className="inline-flex items-center gap-2">
                     <ChevronDown className="h-4 w-4 transition group-open:rotate-180" />
-                    Advanced options — Schedule aur Priority (optional)
+                    Advanced options — Schedule and Priority (optional)
                     {scheduledFor && (
                       <span className="rounded-full border border-brand-200 bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700">
                         Scheduled
@@ -675,7 +698,7 @@ export default function CreateContentPage() {
                 <div className="grid grid-cols-1 gap-4 border-t border-slate-200 p-4 md:grid-cols-2">
                   <div>
                     <label htmlFor="content-schedule" className="mb-2 block text-sm font-medium text-slate-700">
-                      Kab publish karna hai?
+                      When should it be published?
                     </label>
                     <input
                       id="content-schedule"
@@ -685,13 +708,13 @@ export default function CreateContentPage() {
                       onChange={(e) => setScheduledFor(e.target.value)}
                     />
                     <p className="mt-1 text-xs text-slate-500">
-                      Time set karenge to owner approve karega tabhi due time par post auto-publish hoga. Khaali chhodenge
-                      to approval ke baad aaj hi publish kar sakte hain.
+                      If you set a time, the post auto-publishes at that time only after the owner approves it. Leave it
+                      blank to publish manually after approval.
                     </p>
                   </div>
                   <div>
                     <label htmlFor="content-priority" className="mb-2 block text-sm font-medium text-slate-700">
-                      Priority (0 = normal, 10 = sabse pehle):{' '}
+                      Priority (0 = normal, 10 = highest):{' '}
                       <span className="font-semibold text-slate-900">{priority}</span>
                     </label>
                     <input
@@ -704,7 +727,7 @@ export default function CreateContentPage() {
                       onChange={(e) => setPriority(Number(e.target.value))}
                       className="mt-2 w-full accent-brand-600"
                     />
-                    <p className="mt-1 text-xs text-slate-500">Zyada priority wala content list me upar dikhta hai.</p>
+                    <p className="mt-1 text-xs text-slate-500">Higher priority content appears at the top of the list.</p>
                   </div>
                 </div>
               </details>
@@ -719,7 +742,7 @@ export default function CreateContentPage() {
                   disabled={loading !== null}
                   className="btn-secondary"
                 >
-                  {loading === 'draft' ? 'Saving...' : 'Draft me Save karein'}
+                  {loading === 'draft' ? 'Saving...' : 'Save as Draft'}
                 </button>
                 <button
                   type="button"
@@ -731,7 +754,7 @@ export default function CreateContentPage() {
                     'Saving...'
                   ) : (
                     <>
-                      <Send className="w-4 h-4" /> Save &amp; Approval ke liye bhejein
+                      <Send className="w-4 h-4" /> Save &amp; Send for Approval
                     </>
                   )}
                 </button>
@@ -749,7 +772,7 @@ export default function CreateContentPage() {
                 <div>
                   <h2 className="font-display text-base font-bold text-slate-900">Live Preview</h2>
                   <p className="text-[11px] text-slate-500">
-                    Facebook aur Instagram par post aisa dikhega — likhte waqt turant update hota hai.
+                    This is how the post will look on Facebook and Instagram — it updates as you type.
                   </p>
                 </div>
               </div>
@@ -757,7 +780,7 @@ export default function CreateContentPage() {
 
             {previewPlatforms.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
-                Preview dekhne ke liye kam se kam ek platform (Facebook ya Instagram) select karein.
+                Select at least one platform (Facebook or Instagram) to see the preview.
               </div>
             ) : (
               previewPlatforms.map((p) => (
@@ -766,12 +789,18 @@ export default function CreateContentPage() {
             )}
 
             <p className="px-1 text-[11px] leading-relaxed text-slate-500">
-              Ye preview aapke likhe text, link, hashtags aur media se banta hai. Publish karne se pehle owner ko WhatsApp
-              approval request bhejni hogi — bina approval ke kuch publish nahi hota.
+              This preview is built from your text, link, hashtags and media. An approval request is sent to the owner
+              before publishing — nothing goes live without approval. Multiple images are shown as a gallery.
             </p>
           </aside>
         </div>
       </div>
+
+      <MediaAttachModal
+        open={mediaModalOpen}
+        onClose={() => setMediaModalOpen(false)}
+        onConfirm={addPicks}
+      />
     </div>
   );
 }

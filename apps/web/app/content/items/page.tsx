@@ -231,7 +231,7 @@ export default function ContentItemsPage() {
 
   const removeItem = async (item: ContentItem) => {
     const ok = window.confirm(
-      `"${item.title}" delete karein?\n\nDraft kabhi publish nahi hua to wo permanently delete ho jayega. Agar ye post publish ho chuka hai to delete nahi hoga — archive ho jayega aur live post, uske metrics aur history safe rahenge.`
+      `Delete "${item.title}"?\n\nIf this draft has never been published, it will be permanently deleted. If this post has already been published, it will not be deleted — it will be archived, and the live post, its metrics, and history will be preserved.`
     );
     if (!ok) return;
     setError('');
@@ -244,8 +244,8 @@ export default function ContentItemsPage() {
       setNotice(
         res?.message ||
           (res?.archived
-            ? 'Ye content publish ho chuka hai — delete nahi kiya, archive kar diya gaya.'
-            : 'Content delete ho gaya.')
+            ? 'This content has already been published, so it was archived instead of deleted.'
+            : 'Content deleted.')
       );
       if (view === 'list' && items.length === 1 && page > 1) {
         setPage(page - 1);
@@ -253,7 +253,7 @@ export default function ContentItemsPage() {
         await load();
       }
     } catch (err: any) {
-      setError(err.message || 'Content delete nahi ho paya');
+      setError(err.message || 'Could not delete content');
     } finally {
       setBusyId(null);
     }
@@ -270,7 +270,7 @@ export default function ContentItemsPage() {
       if (!map.has(key)) {
         map.set(key, {
           key,
-          title: item.topic?.title || 'Alag content (bina topic)',
+          title: item.topic?.title || 'Standalone content (no topic)',
           items: [],
         });
       }
@@ -288,14 +288,14 @@ export default function ContentItemsPage() {
       <Link
         href={`/content/items/${item.id}`}
         className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 transition hover:border-brand-300 hover:text-brand-700"
-        title="Live preview dekhein"
+        title="View live preview"
       >
         <Eye className="h-3.5 w-3.5" /> Preview
       </Link>
       <Link
         href={`/content/items/${item.id}?tab=edit`}
         className="inline-flex items-center gap-1 rounded-md border border-brand-200 bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700 transition hover:bg-brand-100"
-        title="Content modify / edit karein"
+        title="Edit content"
       >
         <Pencil className="h-3.5 w-3.5" /> Modify
       </Link>
@@ -305,7 +305,7 @@ export default function ContentItemsPage() {
         disabled={busyId === item.id}
         data-delete-item={item.id}
         className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-xs font-medium text-red-700 transition hover:bg-red-100 disabled:opacity-50"
-        title="Delete ya archive karein"
+        title="Delete or archive"
       >
         {busyId === item.id ? (
           <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -390,7 +390,7 @@ export default function ContentItemsPage() {
               <Search className="h-6 w-6 text-brand-600" /> Searching Content
             </h1>
             <p className="page-subtitle max-w-2xl">
-              Har topic ke multiple posts ek jagah — search karein, topic-wise dekhein, modify karein ya delete karein.
+              Multiple posts for every topic in one place — search, view by topic, edit, or delete.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -419,7 +419,7 @@ export default function ContentItemsPage() {
                 type="search"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Title, topic ya post ke text se dhundein..."
+                placeholder="Search by title, topic, or post text..."
                 className="input pl-9"
               />
             </div>
@@ -435,7 +435,7 @@ export default function ContentItemsPage() {
                     applyFilters({ q: '' });
                   }}
                   className="btn-ghost btn-sm shrink-0"
-                  title="Search hatao"
+                  title="Clear search"
                 >
                   <X className="h-4 w-4" /> Clear
                 </button>
@@ -454,21 +454,21 @@ export default function ContentItemsPage() {
                 onChange={(e) => applyFilters({ topicId: e.target.value })}
                 className="input w-auto min-w-[200px] py-1.5 text-sm"
               >
-                <option value="">Saare topics</option>
+                <option value="">All topics</option>
                 {topics.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.title}
                   </option>
                 ))}
-                <option value="none">Alag content (bina topic)</option>
+                <option value="none">Standalone content (no topic)</option>
               </select>
               {topicId && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-700">
-                  {topicId === 'none' ? 'Alag content' : activeTopic?.title || 'Selected topic'}
+                  {topicId === 'none' ? 'Standalone content' : activeTopic?.title || 'Selected topic'}
                   <button
                     type="button"
                     onClick={() => applyFilters({ topicId: '' })}
-                    aria-label="Topic filter hatao"
+                    aria-label="Remove topic filter"
                     className="rounded-full p-0.5 hover:bg-brand-100"
                   >
                     <X className="h-3 w-3" />
@@ -477,7 +477,7 @@ export default function ContentItemsPage() {
               )}
               {hasFilters && (
                 <button type="button" onClick={clearFilters} className="text-xs font-semibold text-brand-700 hover:underline">
-                  Saare filters hatao
+                  Clear all filters
                 </button>
               )}
             </div>
@@ -585,7 +585,7 @@ export default function ContentItemsPage() {
                   {loading && (
                     <tr>
                       <td colSpan={6} className="px-6 py-10 text-center text-slate-500">
-                        Content load ho raha hai...
+                        Loading content...
                       </td>
                     </tr>
                   )}
@@ -666,11 +666,11 @@ export default function ContentItemsPage() {
                   {!loading && items.length === 0 && (
                     <tr>
                       <td colSpan={6} className="px-6 py-10 text-center text-slate-500">
-                        Koi content match nahi hua.{' '}
+                        No content matched.{' '}
                         <Link href={createHref} className="font-semibold text-brand-700 hover:underline">
-                          Naya content banayein
+                          Create new content
                         </Link>{' '}
-                        ya filters badlein.
+                        or change your filters.
                       </td>
                     </tr>
                   )}
@@ -690,13 +690,13 @@ export default function ContentItemsPage() {
         ) : (
           <div className="space-y-4" data-topic-view>
             {loading && (
-              <div className="card p-10 text-center text-sm text-slate-500">Topic-wise content load ho raha hai...</div>
+              <div className="card p-10 text-center text-sm text-slate-500">Loading topic-wise content...</div>
             )}
             {!loading && grouped.length === 0 && (
               <div className="card p-10 text-center text-sm text-slate-500">
-                Koi content match nahi hua.{' '}
+                No content matched.{' '}
                 <Link href={createHref} className="font-semibold text-brand-700 hover:underline">
-                  Naya content banayein
+                  Create new content
                 </Link>
                 .
               </div>
@@ -719,7 +719,7 @@ export default function ContentItemsPage() {
                         href={`/content/items/create?topicId=${group.key}`}
                         className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline"
                       >
-                        <Plus className="h-3.5 w-3.5" /> Is topic me naya content
+                        <Plus className="h-3.5 w-3.5" /> New content in this topic
                       </Link>
                     )}
                   </div>
@@ -735,7 +735,7 @@ export default function ContentItemsPage() {
               ))}
             {!loading && total > items.length && (
               <p className="text-center text-xs text-slate-500">
-                Pehle {items.length} / {total} content dikh rahe hain — search ya filters se list chhoti karein.
+                Showing the first {items.length} of {total} content items — narrow the list with search or filters.
               </p>
             )}
           </div>

@@ -158,7 +158,7 @@ export default function RegisterPage() {
             </div>
             <div>
               <label htmlFor="phone" className="label">
-                WhatsApp number (optional)
+                Phone number (optional)
               </label>
               <div className="relative">
                 <Phone className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
