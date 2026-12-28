@@ -16,6 +16,8 @@ import {
   Layers,
   Inbox,
   ArrowRight,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatLabel, statusInfo } from '@/lib/content-options';
@@ -58,12 +60,6 @@ interface TopicsOverviewResponse {
   standalone: { contentCount: number; recentItems: TopicOverviewItem[] };
 }
 
-const STEPS = [
-  { n: '1', title: 'Write content', desc: 'Choose a title, post text, and photo/video — the live preview updates alongside.' },
-  { n: '2', title: 'Owner approval', desc: 'Send an approval request; the owner reviews and approves it.' },
-  { n: '3', title: 'Publish', desc: 'Publish now from the Social page, or schedule it for a later time.' },
-];
-
 const STATUS_DOT: Record<string, string> = {
   PUBLISHED: 'bg-emerald-500',
   APPROVED: 'bg-blue-500',
@@ -96,6 +92,8 @@ export default function ContentHubPage() {
   const [overview, setOverview] = useState<TopicsOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [deletingTopicId, setDeletingTopicId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
 
   const load = async () => {
@@ -137,6 +135,30 @@ export default function ContentHubPage() {
     e.preventDefault();
     const q = search.trim();
     router.push(q ? `/content/items?q=${encodeURIComponent(q)}` : '/content/items');
+  };
+
+  const handleDeleteTopic = async (topic: TopicOverview) => {
+    setError('');
+    setNotice('');
+    const ok = window.confirm(
+      `Delete topic "${topic.title}"? Content items in this topic are kept and moved to Standalone content.`
+    );
+    if (!ok) return;
+    setDeletingTopicId(topic.id);
+    try {
+      const res = await api.delete<{ unlinkedContent?: number }>(`/api/content/topics/${topic.id}`);
+      const moved = Number(res?.unlinkedContent || 0);
+      setNotice(
+        moved > 0
+          ? `Topic "${topic.title}" deleted. ${moved} content ${moved === 1 ? 'item was' : 'items were'} moved to Standalone content.`
+          : `Topic "${topic.title}" deleted.`
+      );
+      await load();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to delete topic');
+    } finally {
+      setDeletingTopicId(null);
+    }
   };
 
   const topics = overview?.topics || [];
@@ -198,23 +220,13 @@ export default function ContentHubPage() {
           </form>
         </div>
 
-        {/* 3-step guide */}
-        <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {STEPS.map((s) => (
-            <div key={s.n} className="card flex items-start gap-3 p-4">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-gradient text-xs font-bold text-white shadow-brand">
-                {s.n}
-              </span>
-              <div>
-                <p className="text-sm font-bold text-slate-900">{s.title}</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{s.desc}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-
+        {notice && (
+          <div role="status" className="alert-success mb-6">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> <span>{notice}</span>
+          </div>
+        )}
         {error && (
-          <div className="alert-error mb-6">
+          <div role="alert" className="alert-error mb-6">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> <span>{error}</span>
           </div>
         )}
@@ -302,9 +314,35 @@ export default function ContentHubPage() {
                         </p>
                       </div>
                     </div>
-                    <span className="shrink-0 rounded-full border border-brand-200 bg-brand-50 px-2 py-0.5 text-[11px] font-bold text-brand-700">
-                      {topic.contentCount}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span className="rounded-full border border-brand-200 bg-brand-50 px-2 py-0.5 text-[11px] font-bold text-brand-700">
+                        {topic.contentCount}
+                      </span>
+                      <Link
+                        href={`/content/topics?edit=${topic.id}`}
+                        data-topic-edit={topic.id}
+                        aria-label={`Edit topic ${topic.title}`}
+                        title="Edit topic"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-brand-700"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTopic(topic)}
+                        disabled={deletingTopicId === topic.id}
+                        data-topic-delete={topic.id}
+                        aria-label={`Delete topic ${topic.title}`}
+                        title="Delete topic"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100 disabled:opacity-50"
+                      >
+                        {deletingTopicId === topic.id ? (
+                          <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                   <div className="min-h-[44px] flex-1 p-2">
                     {topic.recentItems.length === 0 ? (
@@ -384,8 +422,8 @@ export default function ContentHubPage() {
           {[
             { href: '/content/items', label: 'Content Library', desc: 'All content — search by topic, format, or status', icon: ListChecks },
             { href: '/content/topics', label: 'Topics', desc: 'Topics for customer problems and features', icon: FolderOpen },
-            { href: '/approvals', label: 'Approvals', desc: 'Owner approval queue', icon: CheckCircle2 },
-            { href: '/social', label: 'Publish', desc: 'Publish approved content to Facebook / Instagram', icon: Share2 },
+            { href: '/schedule?tab=approvals', label: 'Approvals', desc: 'Owner approval queue — in Schedule', icon: CheckCircle2 },
+            { href: '/schedule?tab=publish', label: 'Publish', desc: 'Publish approved content to Facebook / Instagram', icon: Share2 },
           ].map((q) => (
             <Link key={q.href} href={q.href} className="card card-hover group p-4">
               <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl border border-brand-100 bg-gradient-to-br from-brand-50 to-violet-50 text-brand-600">

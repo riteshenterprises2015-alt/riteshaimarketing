@@ -6,6 +6,7 @@ import { authenticate, authorize, AuthenticatedRequest } from '../../middleware/
 import { validateBody, validateQuery, validateParams } from '../../middleware/validation';
 import {
   ContentTopicSchema,
+  ContentTopicUpdateSchema,
   ContentItemCreateSchema,
   ContentItemUpdateSchema,
   ContentItemEditSchema,
@@ -163,6 +164,83 @@ router.post(
       },
     });
     res.status(201).json({ topic });
+  }
+);
+
+router.patch(
+  '/topics/:id',
+  authenticate,
+  authorize('owner', 'admin', 'marketer'),
+  validateParams(z.object({ id: z.string().uuid() })),
+  validateBody(ContentTopicUpdateSchema),
+  async (req: AuthenticatedRequest, res) => {
+    const { id } = req.params;
+    const body = req.body as z.infer<typeof ContentTopicUpdateSchema>;
+    const existing = await db.contentTopic.findUnique({ where: { id } });
+    if (!existing) return res.status(404).json({ error: 'Topic not found' });
+
+    const data: Record<string, any> = {};
+    if (body.title !== undefined) data.title = body.title;
+    if (body.category !== undefined) data.category = body.category;
+    if (body.description !== undefined) data.description = body.description;
+    if (body.business_segment !== undefined) data.businessSegment = body.business_segment;
+    if (body.keywords !== undefined) data.keywords = body.keywords;
+    if (body.is_active !== undefined) data.isActive = body.is_active;
+    if (Object.keys(data).length === 0) {
+      return res.status(400).json({ error: 'No topic changes provided' });
+    }
+
+    const topic = await db.contentTopic.update({ where: { id }, data });
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'content_topic_updated',
+        resourceType: 'content_topic',
+        resourceId: id,
+        details: { fields: Object.keys(data), title: topic.title },
+      },
+    });
+    res.json({ topic });
+  }
+);
+
+router.delete(
+  '/topics/:id',
+  authenticate,
+  authorize('owner', 'admin', 'marketer'),
+  validateParams(z.object({ id: z.string().uuid() })),
+  async (req: AuthenticatedRequest, res) => {
+    const { id } = req.params;
+    const existing = await db.contentTopic.findUnique({ where: { id } });
+    if (!existing) return res.status(404).json({ error: 'Topic not found' });
+
+    // Content items linked to this topic are kept and moved to Standalone
+    // content (topicId = null) so nothing is lost when a topic is deleted.
+    const result = await db.$transaction(async (tx: any) => {
+      const unlinked = await tx.contentItem.updateMany({
+        where: { topicId: id },
+        data: { topicId: null },
+      });
+      await tx.contentTopic.delete({ where: { id } });
+      return unlinked;
+    });
+    const unlinkedCount = Number(result?.count || 0);
+
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'content_topic_deleted',
+        resourceType: 'content_topic',
+        resourceId: id,
+        details: { title: existing.title, unlinkedContent: unlinkedCount },
+      },
+    });
+    res.json({
+      deleted: true,
+      id,
+      unlinkedContent: unlinkedCount,
+      message: 'Topic deleted. Its content was moved to Standalone content.',
+    });
   }
 );
 

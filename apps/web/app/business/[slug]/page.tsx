@@ -33,6 +33,8 @@ import {
   mailLink,
   normalizeExternalLink,
   normalizePublicProfile,
+  productPhotos,
+  safeProductLink,
   telLink,
   type BusinessProduct,
   type BusinessPublicProfile,
@@ -978,18 +980,25 @@ function ProductCard({
   waNumber: string;
   businessName: string;
 }) {
-  const photo = item.photoUrl ? resolvePublicMedia(item.photoUrl) : '';
+  const photos = productPhotos(item).map(resolvePublicMedia).filter(Boolean);
+  const [activePhoto, setActivePhoto] = useState(0);
+  const safeIndex = photos.length ? Math.min(activePhoto, photos.length - 1) : 0;
+  const photo = photos[safeIndex] || '';
+  const productLink = safeProductLink(item.productUrl);
+  const price = String(item.price || '').trim();
+  const mrp = String(item.mrp || '').trim();
+  const hasPrice = Boolean(price || mrp);
   const enquiry = waNumber
     ? buildWhatsAppLink(waNumber, `Hello ${businessName}, I am interested in ${item.name}. Please share details.`)
     : '';
   return (
-    <article className="biz-card biz-shadow group flex flex-col overflow-hidden">
+    <article className="biz-card biz-shadow group flex flex-col overflow-hidden" data-public-product-card>
       <div className="relative aspect-[4/3] w-full overflow-hidden" style={{ backgroundColor: 'var(--bp-soft)' }}>
         {photo ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={photo}
-            alt={item.name}
+            alt={`${item.name} photo ${safeIndex + 1}`}
             loading="lazy"
             className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
           />
@@ -1003,36 +1012,84 @@ function ProductCard({
             {item.category}
           </span>
         )}
-        {item.price && (
-          <span
-            className="absolute bottom-3 right-3 rounded-full px-3 py-1.5 text-sm font-extrabold shadow-md"
-            style={{ backgroundColor: 'var(--bp-primary)', color: 'var(--bp-on-primary)' }}
-          >
-            {item.price}
+        {photos.length > 1 && (
+          <span className="absolute bottom-3 right-3 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white">
+            {safeIndex + 1}/{photos.length}
           </span>
         )}
       </div>
+      {photos.length > 1 && (
+        <div className="flex gap-1.5 overflow-x-auto border-b p-2" style={{ borderColor: 'var(--bp-soft)' }} data-public-product-thumbs>
+          {photos.map((p, idx) => (
+            <button
+              key={`${p}-${idx}`}
+              type="button"
+              onClick={() => setActivePhoto(idx)}
+              aria-label={`Show photo ${idx + 1} of ${item.name}`}
+              aria-pressed={idx === safeIndex}
+              className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border-2 transition"
+              style={{ borderColor: idx === safeIndex ? 'var(--bp-primary)' : 'transparent' }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={p} alt="" loading="lazy" className="h-full w-full object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex flex-1 flex-col p-4">
         <h3 className="text-base font-bold leading-snug">{item.name}</h3>
+        {hasPrice && (
+          <div className="mt-1.5 flex flex-wrap items-baseline gap-2" data-public-product-price>
+            {price && (
+              <span
+                className="text-lg font-extrabold"
+                style={{ color: 'var(--bp-primary)' }}
+              >
+                {price}
+              </span>
+            )}
+            {mrp && (
+              <span className="text-sm font-medium line-through opacity-60" data-public-product-mrp>
+                MRP {mrp}
+              </span>
+            )}
+          </div>
+        )}
         {item.details && (
           <p className="biz-muted mt-1.5 line-clamp-4 whitespace-pre-line text-sm leading-relaxed">{item.details}</p>
         )}
         <div className="mt-4 flex-1" />
-        {enquiry ? (
-          <a
-            href={enquiry}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-sm transition hover:brightness-110"
-            style={{ backgroundColor: WA_GREEN }}
-          >
-            <WhatsAppGlyph className="h-4 w-4" /> Enquire on WhatsApp
-          </a>
-        ) : (
-          <span className="biz-chip inline-flex h-10 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold">
-            <LayoutGrid className="h-3.5 w-3.5" /> Ask at the store
-          </span>
-        )}
+        <div className="flex flex-col gap-2">
+          {productLink && (
+            <a
+              href={productLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-public-product-link
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border px-4 text-sm font-bold transition hover:opacity-90"
+              style={{ borderColor: 'var(--bp-primary)', color: 'var(--bp-primary)' }}
+            >
+              View product <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          )}
+          {enquiry ? (
+            <a
+              href={enquiry}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-sm transition hover:brightness-110"
+              style={{ backgroundColor: WA_GREEN }}
+            >
+              <WhatsAppGlyph className="h-4 w-4" /> Enquire on WhatsApp
+            </a>
+          ) : (
+            !productLink && (
+              <span className="biz-chip inline-flex h-10 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold">
+                <LayoutGrid className="h-3.5 w-3.5" /> Ask at the store
+              </span>
+            )
+          )}
+        </div>
       </div>
     </article>
   );

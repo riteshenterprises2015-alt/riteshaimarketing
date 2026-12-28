@@ -26,6 +26,9 @@ export const ContentTopicSchema = z.object({
   is_active: z.boolean().optional(),
 });
 
+/** Partial update payload for PATCH /api/content/topics/:id (all fields optional). */
+export const ContentTopicUpdateSchema = ContentTopicSchema.partial();
+
 export const CONTENT_SEGMENT_VALUES = [
   'retail_trader',
   'wholesaler',

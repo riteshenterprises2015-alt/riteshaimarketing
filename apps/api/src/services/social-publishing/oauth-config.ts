@@ -42,6 +42,27 @@ export const META_OAUTH_SCOPES = [
   'business_management',
 ] as const;
 
+/**
+ * Extra Meta permissions the owner can opt into from the Social page:
+ *  - pages_read_user_content: read Facebook Page feed/comments (Graph error (#10) without it)
+ *  - instagram_manage_insights: read Instagram post insights (Graph error (#10) without it)
+ *
+ * Only requested when the owner explicitly clicks "Reconnect with insights
+ * permissions", so the default Connect flow keeps the minimal scope set and
+ * cannot fail with "Invalid Scopes" if these are not enabled in the Meta App.
+ */
+export const META_INSIGHTS_SCOPES = [
+  'pages_read_user_content',
+  'instagram_manage_insights',
+] as const;
+
+/** Scopes sent to Meta's OAuth dialog; opt-in extended set when includeInsights is true. */
+export function getMetaOAuthScopes(includeInsights = false): string[] {
+  return includeInsights
+    ? [...META_OAUTH_SCOPES, ...META_INSIGHTS_SCOPES]
+    : [...META_OAUTH_SCOPES];
+}
+
 /** Extract Meta's own error message from a Graph API JSON error response (safe to show). */
 export function metaErrorMessage(data: unknown, fallback: string): string {
   const err = (data as { error?: { message?: unknown } } | null)?.error;

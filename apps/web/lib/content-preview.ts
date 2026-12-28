@@ -421,7 +421,7 @@ export function previewStatusFor(
       label: 'Publish failed',
       detail:
         failed.errorMessage ||
-        'The platform rejected this post. Fix the issue and retry from the Social page.',
+        'The platform rejected this post. Fix the issue and retry from Schedule → History.',
       versionNumber: version.versionNumber,
       ...earlierLive,
     };
@@ -464,8 +464,8 @@ export function previewStatusFor(
       tone: 'green',
       label: scheduleMs ? 'Approved · due now' : 'Approved · ready to publish',
       detail: scheduleMs
-        ? 'Scheduled time has passed — the next scheduled run publishes it to connected accounts (or publish manually from Social).'
-        : 'Publish it from the Social page using your own connected account.',
+        ? 'Scheduled time has passed — the next scheduled run publishes it to connected accounts (or publish manually from Schedule → Publish).'
+        : 'Publish it from Schedule → Publish using your own connected account.',
       versionNumber: version.versionNumber,
       ...earlierLive,
     };

@@ -232,7 +232,7 @@ export default function AIGeneratorPage() {
                 </li>
                 <li>
                   <strong>Publish after approval:</strong> send it for owner approval, then publish or schedule it from
-                  the Social page.
+                  Schedule → Publish.
                 </li>
               </ol>
             </div>

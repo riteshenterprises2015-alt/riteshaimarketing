@@ -21,8 +21,16 @@ export interface BusinessItem {
   name: string;
   category?: string;
   details?: string;
+  /** Selling price (e.g. "16000" or "₹16,000"). */
   price?: string;
+  /** Maximum retail price, shown struck through next to the selling price. */
+  mrp?: string;
+  /** Primary photo URL, kept for backward compatibility (mirrors photos[0]). */
   photoUrl?: string;
+  /** All product photos; the first photo is the main/primary photo. */
+  photos?: string[];
+  /** Optional product detail / buy link. */
+  productUrl?: string;
 }
 
 export interface BusinessPublicProfile {
@@ -197,13 +205,24 @@ function parseItems(value: unknown): BusinessItem[] {
     const category = asString((entry as any).category);
     const details = asString((entry as any).details);
     const price = asString((entry as any).price);
-    const photoUrl = asString((entry as any).photoUrl);
+    const mrp = asString((entry as any).mrp);
+    const productUrl = asString((entry as any).productUrl);
+    const legacyPhoto = asString((entry as any).photoUrl);
+    // Photos keep their order; the legacy single photoUrl is folded in as the
+    // primary photo so older saved products render the same gallery.
+    const photos = Array.from(
+      new Set([...asStringArray((entry as any).photos), legacyPhoto].filter(Boolean))
+    ).slice(0, 12);
+    const photoUrl = legacyPhoto || photos[0] || '';
     out.push({
       name,
       ...(category ? { category } : {}),
       ...(details ? { details } : {}),
       ...(price ? { price } : {}),
+      ...(mrp ? { mrp } : {}),
       ...(photoUrl ? { photoUrl } : {}),
+      ...(photos.length ? { photos } : {}),
+      ...(productUrl ? { productUrl } : {}),
     });
   }
   return out;
@@ -383,9 +402,13 @@ export function buildBusinessKnowledgeText(profile: BusinessProfileData): string
     lines.push('Products / items:');
     profile.items.slice(0, 60).forEach((item, idx) => {
       const bits: string[] = [];
+      if (item.category) bits.push(`Category: ${truncate(item.category, 120)}`);
       if (item.details) bits.push(truncate(item.details, 500));
+      if (item.mrp) bits.push(`MRP: ${truncate(item.mrp, 120)}`);
       if (item.price) bits.push(`Price: ${truncate(item.price, 120)}`);
-      if (item.photoUrl) bits.push(`Photo: ${item.photoUrl}`);
+      if (item.productUrl) bits.push(`Product link: ${item.productUrl}`);
+      const photos = item.photos && item.photos.length ? item.photos : item.photoUrl ? [item.photoUrl] : [];
+      if (photos.length) bits.push(`Photos: ${photos.join(', ')}`);
       lines.push(`  ${idx + 1}. ${item.name}${bits.length ? ` — ${bits.join(' | ')}` : ''}`);
     });
   }

@@ -15,7 +15,6 @@ import {
   Link as LinkIcon,
   Lock,
   RefreshCw,
-  Send,
   Share2,
   ShieldCheck,
   Smartphone,
@@ -25,7 +24,21 @@ import { api } from '@/lib/api';
 import type { MetaIntegration } from '@/components/setup/types';
 
 type SocialPlatform = 'facebook' | 'instagram';
-type TabKey = 'connect' | 'publish' | 'setup';
+type TabKey = 'connect' | 'setup';
+
+/** Extra Meta permissions needed for Page feed reads and post insights. */
+const META_INSIGHTS_REQUIRED = [
+  {
+    key: 'pages_read_user_content',
+    label: 'Facebook Page feed & comments',
+    desc: 'Lets the platform read your Page feed and comments for insights.',
+  },
+  {
+    key: 'instagram_manage_insights',
+    label: 'Instagram post insights',
+    desc: 'Lets the platform read reach, views, saves and interactions for Instagram posts.',
+  },
+] as const;
 
 function SetupCardSkeleton() {
   return (
@@ -117,26 +130,6 @@ interface SocialAccount {
   isActive: boolean;
 }
 
-interface ContentItem {
-  id: string;
-  title: string;
-  status: string;
-  format: string;
-  scheduledFor?: string | null;
-}
-
-interface PublishedItem {
-  id: string;
-  platform: string;
-  status: string;
-  externalPostId?: string | null;
-  externalUrl?: string | null;
-  publishedAt?: string | null;
-  errorMessage?: string | null;
-  createdAt: string;
-  contentItem?: { id: string; title: string; format?: string } | null;
-}
-
 interface OwnerIntegrations {
   meta: MetaIntegration;
 }
@@ -146,21 +139,12 @@ interface AutoCheck {
   message: string;
 }
 
-const STATUS_STYLES: Record<string, string> = {
-  PUBLISHED: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-  SCHEDULED: 'border-blue-200 bg-blue-50 text-blue-700',
-  FAILED: 'border-red-200 bg-red-50 text-red-700',
-  CANCELLED: 'border-slate-200 bg-slate-100 text-slate-600',
-};
-
 const isSupportedPlatform = (p: string): p is SocialPlatform => p === 'facebook' || p === 'instagram';
 
 export default function SocialPage() {
   const [me, setMe] = useState<Me | null>(null);
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
   const [configured, setConfigured] = useState<Record<string, boolean>>({});
-  const [contentAll, setContentAll] = useState<ContentItem[]>([]);
-  const [published, setPublished] = useState<PublishedItem[]>([]);
   const [integrations, setIntegrations] = useState<OwnerIntegrations | null>(null);
   const [integrationsError, setIntegrationsError] = useState('');
 
@@ -173,11 +157,6 @@ export default function SocialPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [autoChecks, setAutoChecks] = useState<Record<string, AutoCheck>>({});
   const [autoCheckedAt, setAutoCheckedAt] = useState<string | null>(null);
-
-  const [publishContentId, setPublishContentId] = useState('');
-  const [publishPlatform, setPublishPlatform] = useState<SocialPlatform>('facebook');
-  const [publishAccountId, setPublishAccountId] = useState('');
-  const [publishLoading, setPublishLoading] = useState(false);
 
   const autoCheckedRef = useRef<Set<string>>(new Set());
   const isOwner = String(me?.role || '').toUpperCase() === 'OWNER';
@@ -218,6 +197,13 @@ export default function SocialPage() {
     const errorPlatform = (params.get('platform') || '').toLowerCase();
     const hash = window.location.hash.replace('#', '');
     const cleanUrl = '/social' + (hash ? `#${hash}` : '');
+    const tabQueryEarly = (params.get('tab') || '').toLowerCase();
+
+    // Publish & History moved to Schedule — keep old links/bookmarks working.
+    if (tabQueryEarly === 'publish' || hash === 'publish' || hash === 'history') {
+      window.location.replace(hash === 'history' ? '/schedule?tab=history' : '/schedule?tab=publish');
+      return;
+    }
 
     if (connected) {
       const label = isSupportedPlatform(connected) ? PLATFORM_MAP[connected].label : platformLabel(connected);
@@ -226,7 +212,6 @@ export default function SocialPage() {
         `${label} connected successfully.` +
           (connected === 'facebook' && ig === 'true' ? ' Linked Instagram account(s) were also connected.' : '')
       );
-      if (connected === 'facebook' && ig === 'true') setPublishPlatform('instagram');
     }
     if (oauthError) {
       const setupHints: Record<string, string> = {
@@ -258,11 +243,9 @@ export default function SocialPage() {
     let mounted = true;
     (async () => {
       try {
-        const [meRes, accountsRes, contentRes, publishedRes] = await Promise.all([
+        const [meRes, accountsRes] = await Promise.all([
           api.get<{ user: Me }>('/api/auth/me').catch(() => ({ user: null as unknown as Me })),
           api.get<{ accounts: SocialAccount[]; configured: Record<string, boolean> }>('/api/social/accounts'),
-          api.get<{ items: ContentItem[] }>('/api/content/items').catch(() => ({ items: [] })),
-          api.get<{ published: PublishedItem[] }>('/api/social/published').catch(() => ({ published: [] })),
         ]);
         if (!mounted) return;
         const user = meRes?.user || null;
@@ -270,8 +253,6 @@ export default function SocialPage() {
         setMe(user);
         setAccounts((accountsRes.accounts || []).filter((a) => isSupportedPlatform(a.platform)));
         setConfigured(accountsRes.configured || {});
-        setContentAll(contentRes?.items || []);
-        setPublished(publishedRes?.published || []);
 
         if (ownerFlag) {
           try {
@@ -289,13 +270,9 @@ export default function SocialPage() {
         // Open the right tab and scroll target from URL query/hash.
         let initialTab: TabKey = 'connect';
         let scrollTarget = '';
-        const tabQuery = (params.get('tab') || '').toLowerCase();
-        if (tabQuery === 'setup' && ownerFlag) {
+        if (tabQueryEarly === 'setup' && ownerFlag) {
           initialTab = 'setup';
           scrollTarget = SETUP_HASHES.includes(hash) ? hash : 'setup-keys';
-        } else if (tabQuery === 'publish') {
-          initialTab = 'publish';
-          if (hash === 'history') scrollTarget = 'history';
         } else if (hash) {
           if (SETUP_HASHES.includes(hash)) {
             if (ownerFlag) {
@@ -304,9 +281,6 @@ export default function SocialPage() {
             } else {
               scrollTarget = 'connect-platforms';
             }
-          } else if (hash === 'publish' || hash === 'history') {
-            initialTab = 'publish';
-            if (hash === 'history') scrollTarget = 'history';
           } else {
             scrollTarget = hash;
           }
@@ -332,9 +306,6 @@ export default function SocialPage() {
       if (SETUP_HASHES.includes(hash) && isOwner) {
         setTab('setup');
         scrollToId(hash, 140);
-      } else if (hash === 'publish' || hash === 'history') {
-        setTab('publish');
-        if (hash === 'history') scrollToId('history', 140);
       } else if (hash === 'setup-keys') {
         setTab('connect');
         scrollToId('connect-platforms', 140);
@@ -383,34 +354,19 @@ export default function SocialPage() {
     if (anyStarted) setAutoCheckedAt(new Date().toLocaleTimeString('en-IN'));
   }, [loading, accounts]);
 
-  // Keep the selected account valid when the platform changes.
-  useEffect(() => {
-    const eligible = accounts.filter((a) => a.platform === publishPlatform && a.isActive);
-    if (!eligible.some((a) => a.id === publishAccountId)) {
-      setPublishAccountId(eligible[0]?.id || '');
-    }
-  }, [publishPlatform, accounts, publishAccountId]);
-
-  const approvedContent = contentAll.filter((c) => String(c.status).toUpperCase() === 'APPROVED');
-  const eligibleAccounts = accounts.filter((a) => a.platform === publishPlatform && a.isActive);
-
   const refreshAll = async () => {
     setRefreshing(true);
     setError('');
     try {
-      const [meRes, accountsRes, contentRes, publishedRes] = await Promise.all([
+      const [meRes, accountsRes] = await Promise.all([
         api.get<{ user: Me }>('/api/auth/me').catch(() => ({ user: null as unknown as Me })),
         api.get<{ accounts: SocialAccount[]; configured: Record<string, boolean> }>('/api/social/accounts'),
-        api.get<{ items: ContentItem[] }>('/api/content/items').catch(() => ({ items: [] })),
-        api.get<{ published: PublishedItem[] }>('/api/social/published').catch(() => ({ published: [] })),
       ]);
       const user = meRes?.user || null;
       const ownerFlag = String(user?.role || '').toUpperCase() === 'OWNER';
       setMe(user);
       setAccounts((accountsRes.accounts || []).filter((a) => isSupportedPlatform(a.platform)));
       setConfigured(accountsRes.configured || {});
-      setContentAll(contentRes?.items || []);
-      setPublished(publishedRes?.published || []);
       if (ownerFlag) {
         try {
           const integ = await api.get<OwnerIntegrations>('/api/settings/integrations');
@@ -433,12 +389,14 @@ export default function SocialPage() {
     }
   };
 
-  const handleConnect = async (platform: SocialPlatform) => {
+  const handleConnect = async (platform: SocialPlatform, options?: { includeInsights?: boolean }) => {
     setError('');
     setNotice('');
-    setBusyPlatform(platform);
+    const busyKey = options?.includeInsights ? `${platform}:insights` : platform;
+    setBusyPlatform(busyKey);
     try {
-      const res = await api.get<{ authUrl: string }>(`/api/social/oauth/${platform}`);
+      const qs = options?.includeInsights ? '?insights=1' : '';
+      const res = await api.get<{ authUrl: string }>(`/api/social/oauth/${platform}${qs}`);
       if (res.authUrl) {
         window.location.href = res.authUrl;
       } else {
@@ -505,82 +463,6 @@ export default function SocialPage() {
     }
   };
 
-  const refreshPublished = async () => {
-    const updated = await api.get<{ published: PublishedItem[] }>('/api/social/published');
-    setPublished(updated.published || []);
-  };
-
-  const handleRetry = async (id: string) => {
-    setError('');
-    setNotice('');
-    setBusyId(id);
-    try {
-      const response = await api.post<any>(`/api/social/publish/${id}/retry`);
-      if (response.success) {
-        setNotice('Publishing retried successfully.');
-      } else {
-        setError(`Retry failed: ${response.error || 'Unknown error'}`);
-      }
-      await refreshPublished();
-    } catch (err: any) {
-      setError(err.message || 'Retry failed');
-      await refreshPublished().catch(() => undefined);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleCancel = async (id: string) => {
-    if (!window.confirm('Cancel this scheduled publish?')) return;
-    setError('');
-    setNotice('');
-    setBusyId(id);
-    try {
-      await api.post(`/api/social/publish/${id}/cancel`);
-      setNotice('Scheduled publish cancelled.');
-      await refreshPublished();
-    } catch (err: any) {
-      setError(err.message || 'Cancel failed');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handlePublish = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setNotice('');
-    if (!publishContentId || !publishAccountId) {
-      setError('Select approved content and one of your connected accounts first.');
-      return;
-    }
-    setPublishLoading(true);
-    try {
-      const payload = {
-        content_item_id: publishContentId,
-        platform: publishPlatform,
-        social_account_id: publishAccountId,
-      };
-      const response = await api.post<any>('/api/social/publish', payload);
-      if (response.success) {
-        setNotice(
-          response.externalUrl
-            ? `Published successfully — ${response.externalUrl}`
-            : 'Published successfully.'
-        );
-        setPublishContentId('');
-        await refreshPublished();
-      } else {
-        setError(response.error || 'Publish failed');
-        await refreshPublished().catch(() => undefined);
-      }
-    } catch (err: any) {
-      setError(err.message || 'Publish failed');
-    } finally {
-      setPublishLoading(false);
-    }
-  };
-
   const handleMetaUpdated = (m: MetaIntegration) => {
     setIntegrations((prev) => (prev ? { ...prev, meta: m } : prev));
     setConfigured((prev) => ({
@@ -607,6 +489,20 @@ export default function SocialPage() {
   const anyConfigured = Boolean(configured.facebook || configured.instagram);
   const instagramLinked = accounts.some((a) => a.platform === 'facebook' && a.instagramAccountUsername);
 
+  // Meta scopes actually recorded on the connected Facebook/Instagram accounts.
+  const activeMetaAccounts = accounts.filter((a) => a.isActive);
+  const grantedScopeSet = new Set<string>();
+  let anyScopesRecorded = false;
+  for (const acc of activeMetaAccounts) {
+    if (Array.isArray(acc.accessTokenScopes) && acc.accessTokenScopes.length > 0) {
+      anyScopesRecorded = true;
+      for (const s of acc.accessTokenScopes) grantedScopeSet.add(String(s));
+    }
+  }
+  const missingInsightsScopes = META_INSIGHTS_REQUIRED.filter((s) => !grantedScopeSet.has(s.key));
+  const insightsAllGranted = anyScopesRecorded && missingInsightsScopes.length === 0;
+  const insightsBusy = busyPlatform === 'facebook:insights';
+
   return (
     <div className="app-page">
       <div className="container-app">
@@ -620,8 +516,12 @@ export default function SocialPage() {
               <span className="eyebrow">Publishing hub</span>
               <h1 className="page-title mt-0.5">Social</h1>
               <p className="page-subtitle max-w-2xl">
-                Connect your Facebook Page and Instagram, publish owner-approved content, and view your publishing
-                history. Each user&apos;s accounts are private to them.
+                Connect your Facebook Page and Instagram accounts here. Publishing approved content and publishing
+                history are now in{' '}
+                <Link href="/schedule?tab=publish" className="font-semibold text-brand-700 hover:underline">
+                  Schedule
+                </Link>
+                . Each user&apos;s accounts are private to them.
               </p>
             </div>
           </div>
@@ -657,17 +557,6 @@ export default function SocialPage() {
               }`}
             >
               <LinkIcon className="h-4 w-4" /> Connect
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'publish'}
-              onClick={() => setTab('publish')}
-              className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
-                tab === 'publish' ? 'bg-brand-gradient text-white shadow-brand' : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <Send className="h-4 w-4" /> Publish &amp; History
             </button>
             {isOwner && (
               <button
@@ -853,6 +742,116 @@ export default function SocialPage() {
               </div>
             </section>
 
+            {/* Meta insights & feed permissions (opt-in extra scopes) */}
+            <section className="mb-9" data-meta-insights-card>
+              <div className="card card-pad">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-brand-100 bg-gradient-to-br from-brand-50 to-violet-50 text-brand-600">
+                      <ShieldCheck className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h2 className="section-title">Meta Insights &amp; Feed Permissions</h2>
+                      <p className="mt-0.5 max-w-2xl text-sm text-slate-600">
+                        Reading your Facebook Page feed and Instagram post insights needs two extra Meta permissions.
+                        They are optional and only requested when you reconnect with the button below.
+                      </p>
+                    </div>
+                  </div>
+                  {anyScopesRecorded ? (
+                    <span
+                      data-meta-insights-status={insightsAllGranted ? 'granted' : 'missing'}
+                      className={`badge ${
+                        insightsAllGranted
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : 'border-amber-200 bg-amber-50 text-amber-800'
+                      }`}
+                    >
+                      {insightsAllGranted ? (
+                        <>
+                          <CheckCircle2 className="h-3 w-3" /> All permissions granted
+                        </>
+                      ) : (
+                        <>
+                          <AlertTriangle className="h-3 w-3" /> {missingInsightsScopes.length} permission
+                          {missingInsightsScopes.length === 1 ? '' : 's'} missing
+                        </>
+                      )}
+                    </span>
+                  ) : (
+                    <span className="badge border-slate-200 bg-slate-50 text-slate-600">Not recorded yet</span>
+                  )}
+                </div>
+
+                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {META_INSIGHTS_REQUIRED.map((scope) => {
+                    const granted = grantedScopeSet.has(scope.key);
+                    return (
+                      <div
+                        key={scope.key}
+                        data-meta-scope={scope.key}
+                        data-meta-scope-granted={granted ? 'true' : 'false'}
+                        className={`rounded-xl border px-3.5 py-3 text-xs leading-relaxed ${
+                          granted
+                            ? 'border-emerald-200 bg-emerald-50/60 text-emerald-900'
+                            : 'border-amber-200 bg-amber-50/60 text-amber-900'
+                        }`}
+                      >
+                        <p className="flex items-center gap-1.5 text-sm font-bold">
+                          {granted ? (
+                            <CheckCircle2 className="h-4 w-4 shrink-0" />
+                          ) : (
+                            <AlertCircle className="h-4 w-4 shrink-0" />
+                          )}
+                          {scope.label}
+                        </p>
+                        <p className="mt-1">{scope.desc}</p>
+                        <p className="mt-1.5 font-mono text-[11px] opacity-80">{scope.key}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {!anyScopesRecorded && activeMetaAccounts.length > 0 && (
+                  <p className="mt-3 text-xs text-slate-500">
+                    The permissions granted to your existing connection were not recorded. Reconnect once to check
+                    and record them.
+                  </p>
+                )}
+
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  {metaConfigured ? (
+                    <button
+                      type="button"
+                      onClick={() => handleConnect('facebook', { includeInsights: true })}
+                      disabled={insightsBusy}
+                      data-meta-insights-reconnect
+                      className="btn-primary btn-sm"
+                    >
+                      {insightsBusy ? (
+                        <RefreshCw className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <LinkIcon className="h-4 w-4" />
+                      )}
+                      {insightsBusy ? 'Opening Facebook...' : 'Reconnect with insights permissions'}
+                    </button>
+                  ) : (
+                    <p className="text-xs text-amber-800">
+                      Save the Meta App ID &amp; App Secret first (Setup &amp; Keys), then reconnect with insights
+                      permissions.
+                    </p>
+                  )}
+                  <p className="max-w-xl text-xs text-slate-500">
+                    In the Meta App dashboard, enable <span className="font-mono">pages_read_user_content</span> and{' '}
+                    <span className="font-mono">instagram_manage_insights</span> on your app first. If Meta rejects
+                    the request, the connect flow reports the exact error here. Without these permissions,
+                    Facebook feed and Instagram insights requests fail with Graph error <span className="font-mono">(#10)</span>
+                    , and unsupported Facebook insight metrics return <span className="font-mono">(#100)</span>.
+                  </p>
+                </div>
+              </div>
+            </section>
+
             {/* Connected accounts */}
             <section className="mb-2">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -1018,248 +1017,6 @@ export default function SocialPage() {
                   })}
                 </div>
               )}
-            </section>
-          </>
-        )}
-
-        {/* ---------------- Publish tab ---------------- */}
-        {tab === 'publish' && (
-          <>
-            <section className="mb-9">
-              <div className="card card-pad">
-                <div className="mb-5 flex items-start gap-3">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-brand-100 bg-gradient-to-br from-brand-50 to-violet-50 text-brand-600">
-                    <Send className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <h2 className="section-title">Publish Approved Content</h2>
-                    <p className="mt-0.5 text-sm text-slate-600">
-                      Only owner-approved content is published, and only to your connected Facebook / Instagram
-                      account.
-                    </p>
-                  </div>
-                </div>
-
-                <form onSubmit={handlePublish} className="space-y-5">
-                  <div>
-                    <label htmlFor="publish-content" className="label">
-                      Approved Content *
-                    </label>
-                    <select
-                      id="publish-content"
-                      className="input"
-                      value={publishContentId}
-                      onChange={(e) => setPublishContentId(e.target.value)}
-                    >
-                      <option value="">Select approved content...</option>
-                      {approvedContent.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.title} ({String(c.format || '').replace(/_/g, ' ')})
-                          {c.scheduledFor ? ` · scheduled ${new Date(c.scheduledFor).toLocaleString('en-IN')}` : ''}
-                        </option>
-                      ))}
-                    </select>
-                    {approvedContent.length === 0 && (
-                      <p className="mt-1.5 text-xs text-amber-700">
-                        No approved content yet. Create a post, send it for approval, and get it approved by the
-                        owner.{' '}
-                        <Link href="/content/items/create" className="font-semibold underline">
-                          Create new content
-                        </Link>
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                    <div>
-                      <label htmlFor="publish-platform" className="label">
-                        Platform *
-                      </label>
-                      <select
-                        id="publish-platform"
-                        className="input"
-                        value={publishPlatform}
-                        onChange={(e) => setPublishPlatform(e.target.value as SocialPlatform)}
-                      >
-                        {PLATFORM_ORDER.map((key) => (
-                          <option key={key} value={key}>
-                            {PLATFORM_MAP[key].label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label htmlFor="publish-account" className="label">
-                        Your Social Account *
-                      </label>
-                      <select
-                        id="publish-account"
-                        className="input"
-                        value={publishAccountId}
-                        onChange={(e) => setPublishAccountId(e.target.value)}
-                        disabled={eligibleAccounts.length === 0}
-                      >
-                        <option value="">Select {publishPlatform} account...</option>
-                        {eligibleAccounts.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.accountName} ({a.accountId})
-                          </option>
-                        ))}
-                      </select>
-                      {eligibleAccounts.length === 0 && (
-                        <p className="mt-1.5 text-xs text-amber-700">
-                          You have no connected active {publishPlatform} account.{' '}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTab('connect');
-                              scrollToId('connect-platforms');
-                            }}
-                            className="font-semibold underline"
-                          >
-                            Connect one
-                          </button>
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-brand-200 bg-brand-50/70 p-4 text-xs leading-relaxed text-brand-900">
-                    <p className="mb-1 flex items-center gap-1.5 text-sm font-bold">
-                      <ShieldCheck className="h-4 w-4" /> Publishing safety gate
-                    </p>
-                    <p>
-                      Publishing here is immediate and only works when the content is APPROVED and the owner approval
-                      matches the exact message, URL, media and platforms.
-                    </p>
-                    <p className="mt-1.5">
-                      For scheduled posting, open the content item, set <strong>Scheduled for</strong>, and send it for
-                      approval. Approved scheduled posts auto-publish at the due time; rejected, expired or edited
-                      content is never auto-published.
-                    </p>
-                  </div>
-
-                  <div className="pt-1">
-                    <button
-                      type="submit"
-                      disabled={publishLoading || !publishContentId || !publishAccountId}
-                      className="btn-primary w-full py-3"
-                    >
-                      {publishLoading ? (
-                        <>
-                          <RefreshCw className="h-4 w-4 animate-spin" /> Publishing...
-                        </>
-                      ) : (
-                        <>
-                          <Send className="h-4 w-4" /> Publish Now (Approved Content)
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            </section>
-
-            <section id="history" className="scroll-mt-24">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="section-title">Publishing History</h2>
-                  <p className="mt-0.5 text-sm text-slate-500">A real record of every publish attempt.</p>
-                </div>
-                <span className="badge border-slate-200 bg-white text-slate-600">
-                  {published.length} records
-                </span>
-              </div>
-              <div className="table-shell">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="border-b border-slate-100 bg-slate-50/80">
-                      <tr>
-                        <th className="th">Content</th>
-                        <th className="th">Platform</th>
-                        <th className="th">Status</th>
-                        <th className="th">Post</th>
-                        <th className="th">Published At</th>
-                        <th className="th text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {published.map((p) => (
-                        <tr key={p.id} className="transition hover:bg-slate-50/70">
-                          <td className="td">
-                            <div className="max-w-[240px] truncate font-semibold text-slate-900">
-                              {p.contentItem?.title || 'Content'}
-                            </div>
-                            {p.errorMessage && (
-                              <div className="mt-0.5 max-w-[280px] text-xs text-red-600">{p.errorMessage}</div>
-                            )}
-                          </td>
-                          <td className="td">{platformLabel(p.platform)}</td>
-                          <td className="td">
-                            <span
-                              className={`badge ${
-                                STATUS_STYLES[p.status] || STATUS_STYLES.CANCELLED
-                              }`}
-                            >
-                              {p.status}
-                            </span>
-                          </td>
-                          <td className="td font-mono text-xs">
-                            {p.externalPostId || '—'}
-                            {p.externalUrl && (
-                              <a
-                                href={p.externalUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="ml-2 inline-flex items-center gap-0.5 text-brand-600 hover:text-brand-800"
-                                title="Open post"
-                              >
-                                <ExternalLink className="h-3.5 w-3.5" />
-                              </a>
-                            )}
-                          </td>
-                          <td className="td text-xs">
-                            {p.publishedAt ? new Date(p.publishedAt).toLocaleString('en-IN') : '—'}
-                          </td>
-                          <td className="td text-right">
-                            {p.status === 'FAILED' && (
-                              <button
-                                type="button"
-                                onClick={() => handleRetry(p.id)}
-                                disabled={busyId === p.id}
-                                className="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 transition hover:bg-amber-100 disabled:opacity-50"
-                              >
-                                Retry
-                              </button>
-                            )}
-                            {p.status === 'SCHEDULED' && (
-                              <button
-                                type="button"
-                                onClick={() => handleCancel(p.id)}
-                                disabled={busyId === p.id}
-                                className="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
-                              >
-                                Cancel
-                              </button>
-                            )}
-                            {p.status !== 'FAILED' && p.status !== 'SCHEDULED' && (
-                              <span className="text-xs text-slate-400">—</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                      {published.length === 0 && (
-                        <tr>
-                          <td colSpan={6} className="px-6 py-10 text-center text-sm text-slate-500">
-                            No publishing history yet. Approve content and publish it to your connected Facebook or
-                            Instagram account.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
             </section>
           </>
         )}

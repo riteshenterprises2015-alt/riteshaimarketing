@@ -332,6 +332,89 @@ describe('Product Master endpoints', () => {
     const audit = dbMock.auditLog.create.mock.calls.find((c: any) => c[0].data.action === 'product_master_updated');
     expect(audit[0].data.details).toEqual({ items: 1 });
   });
+
+  it('saves MRP, multiple photos and a product URL while keeping photoUrl as the primary photo', async () => {
+    dbMock.businessProfile.findFirst.mockResolvedValue(makeRow({
+      items: [
+        {
+          name: 'MargERP 9+',
+          category: 'Billing Software',
+          mrp: '₹18,000',
+          price: '₹8,999',
+          photos: ['https://cdn.example/main.jpg', 'https://cdn.example/side.jpg'],
+          productUrl: 'https://example.com/margerp',
+        },
+      ],
+    }));
+
+    const saved = await request(app)
+      .put('/api/settings/business-profile/products')
+      .set('Authorization', `Bearer ${tokenFor('OWNER')}`)
+      .send({
+        items: [
+          {
+            name: 'MargERP 9+',
+            category: 'Billing Software',
+            details: 'GST billing',
+            mrp: '₹18,000',
+            price: '₹8,999',
+            photoUrl: 'https://cdn.example/main.jpg',
+            photos: ['https://cdn.example/main.jpg', 'https://cdn.example/side.jpg'],
+            productUrl: 'https://example.com/margerp',
+          },
+        ],
+      });
+
+    expect(saved.status).toBe(200);
+    const updateArg = dbMock.businessProfile.update.mock.calls[0][0];
+    expect(updateArg.data.items).toEqual([
+      {
+        name: 'MargERP 9+',
+        category: 'Billing Software',
+        details: 'GST billing',
+        price: '₹8,999',
+        mrp: '₹18,000',
+        photoUrl: 'https://cdn.example/main.jpg',
+        photos: ['https://cdn.example/main.jpg', 'https://cdn.example/side.jpg'],
+        productUrl: 'https://example.com/margerp',
+      },
+    ]);
+    expect(saved.body.items[0]).toMatchObject({
+      mrp: '₹18,000',
+      photoUrl: 'https://cdn.example/main.jpg',
+      photos: ['https://cdn.example/main.jpg', 'https://cdn.example/side.jpg'],
+      productUrl: 'https://example.com/margerp',
+    });
+  });
+
+  it('exposes MRP, photos and productUrl on the public business endpoint', async () => {
+    dbMock.businessProfile.findFirst.mockResolvedValue(
+      makeRow({
+        items: [
+          {
+            name: 'MargERP 9+',
+            mrp: '₹18,000',
+            price: '₹8,999',
+            photoUrl: 'https://cdn.example/main.jpg',
+            photos: ['https://cdn.example/main.jpg', 'https://cdn.example/side.jpg'],
+            productUrl: 'https://example.com/margerp',
+          },
+        ],
+        publicProfile: { slug: 'shree-traders', theme: 'royal-indigo' },
+      })
+    );
+
+    const res = await request(app).get('/api/public/business-profile/shree-traders');
+    expect(res.status).toBe(200);
+    expect(res.body.business.items[0]).toMatchObject({
+      name: 'MargERP 9+',
+      mrp: '₹18,000',
+      price: '₹8,999',
+      photoUrl: 'https://cdn.example/main.jpg',
+      photos: ['https://cdn.example/main.jpg', 'https://cdn.example/side.jpg'],
+      productUrl: 'https://example.com/margerp',
+    });
+  });
 });
 
 describe('Public business profile endpoint', () => {

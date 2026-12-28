@@ -221,8 +221,8 @@ export default function ContentDetailPage() {
       setNotice(
         decision === 'approved'
           ? item.scheduledFor
-            ? 'Content approved. It will be auto-published at the scheduled time through connected accounts, or you can publish it manually from the Social page.'
-            : 'Content approved. You can now publish it from the Social page using your own connected account.'
+            ? 'Content approved. It will be auto-published at the scheduled time through connected accounts, or you can publish it manually from Schedule → Publish.'
+            : 'Content approved. You can now publish it from Schedule → Publish using your own connected account.'
           : decision === 'rejected'
           ? 'Content rejected. It will not be published.'
           : 'Modification requested. Edit the content and send it for approval again.'

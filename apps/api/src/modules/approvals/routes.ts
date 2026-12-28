@@ -18,17 +18,41 @@ router.get(
   async (_req: Request, res: Response) => {
     await whatsAppService.expireStaleApprovals();
 
-    const approvals = await db.approval.findMany({
-      where: { decision: 'PENDING', expiresAt: { gt: new Date() } },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        contentItem: {
-          select: { id: true, title: true, status: true, format: true, scheduledFor: true },
+    const [approvals, grouped] = await Promise.all([
+      db.approval.findMany({
+        where: { decision: 'PENDING', expiresAt: { gt: new Date() } },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          contentItem: {
+            select: { id: true, title: true, status: true, format: true, scheduledFor: true },
+          },
+          contentVersion: true,
         },
-        contentVersion: true,
-      },
-    });
-    res.json({ approvals });
+      }),
+      // Real decision counts across the whole approval history (additive field).
+      db.approval.groupBy({
+        by: ['decision'],
+        _count: { _all: true },
+      }),
+    ]);
+
+    const counts = {
+      pending: approvals.length,
+      approved: 0,
+      rejected: 0,
+      modificationRequested: 0,
+      expired: 0,
+    };
+    for (const row of (grouped || []) as Array<{ decision?: string; _count?: any }>) {
+      const key = String(row?.decision || '').toUpperCase();
+      const total = Number(row?._count?._all ?? row?._count ?? 0) || 0;
+      if (key === 'APPROVED') counts.approved = total;
+      else if (key === 'REJECTED') counts.rejected = total;
+      else if (key === 'MODIFICATION_REQUESTED') counts.modificationRequested = total;
+      else if (key === 'EXPIRED') counts.expired = total;
+    }
+
+    res.json({ approvals, counts });
   }
 );
 

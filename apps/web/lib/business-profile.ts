@@ -56,7 +56,33 @@ export interface BusinessProduct {
   category?: string;
   details?: string;
   price?: string;
+  mrp?: string;
+  /** Primary photo (kept for compatibility; mirrors photos[0]). */
   photoUrl?: string;
+  /** All product photos in display order; the first one is the main photo. */
+  photos?: string[];
+  productUrl?: string;
+}
+
+/** All gallery photos for a product (photos[] with legacy photoUrl fallback). */
+export function productPhotos(item: Pick<BusinessProduct, 'photos' | 'photoUrl'>): string[] {
+  const list = Array.isArray(item.photos) ? item.photos : [];
+  const merged = [...list, item.photoUrl || '']
+    .map((value) => (typeof value === 'string' ? value.trim() : ''))
+    .filter(Boolean);
+  return Array.from(new Set(merged));
+}
+
+/** Only allow http(s) product links from catalog data. */
+export function safeProductLink(raw: string | null | undefined): string {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : '';
+  } catch {
+    return '';
+  }
 }
 
 export interface PublicBusinessPageData {

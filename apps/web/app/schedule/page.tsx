@@ -12,10 +12,12 @@ import {
   Clock,
   Eye,
   Film,
+  History,
   Image as ImageIcon,
   Pencil,
   RefreshCw,
   Send,
+  ShieldCheck,
   BarChart3,
   AlertTriangle,
   FileEdit,
@@ -23,6 +25,9 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatLabel, statusInfo } from '@/lib/content-options';
+import PublishPanel from '@/components/schedule/PublishPanel';
+import HistoryPanel from '@/components/schedule/HistoryPanel';
+import ApprovalsPanel from '@/components/schedule/ApprovalsPanel';
 import {
   formatDateTime,
   formatTime,
@@ -54,6 +59,28 @@ interface ScheduleResponse {
 }
 
 const EMPTY_SUMMARY: ScheduleSummary = { live: 0, upcoming: 0, duePending: 0 };
+
+type ScheduleTabKey = 'schedule' | 'publish' | 'history' | 'approvals';
+
+const SCHEDULE_TABS: Array<{ key: ScheduleTabKey; label: string; icon: any }> = [
+  { key: 'schedule', label: 'Schedule', icon: CalendarClock },
+  { key: 'publish', label: 'Publish', icon: Send },
+  { key: 'history', label: 'History', icon: History },
+  { key: 'approvals', label: 'Approvals', icon: ShieldCheck },
+];
+
+/** Normalise URL ?tab= / legacy hashes (#publish, #history) into a tab key. */
+function tabFromLocation(search: string, hash: string): { tab: ScheduleTabKey; hash: string } {
+  const params = new URLSearchParams(search);
+  const raw = (params.get('tab') || '').toLowerCase();
+  const cleanHash = hash.replace(/^#/, '').toLowerCase();
+  if (raw === 'publish' || cleanHash === 'publish') return { tab: 'publish', hash: '' };
+  if (raw === 'history' || cleanHash === 'history') return { tab: 'history', hash: '' };
+  if (raw === 'approvals' || cleanHash === 'approvals') return { tab: 'approvals', hash: '' };
+  if (raw === 'schedule') return { tab: 'schedule', hash: cleanHash };
+  // Legacy links from Social: /social#history or /social#publish redirect here as /schedule?tab=...
+  return { tab: 'schedule', hash: cleanHash };
+}
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -110,6 +137,8 @@ export default function SchedulePage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [tab, setTab] = useState<ScheduleTabKey>('schedule');
+  const [historyReloadKey, setHistoryReloadKey] = useState(0);
 
   const [monthCursor, setMonthCursor] = useState<Date>(() => startOfMonth(new Date()));
   const [selectedKey, setSelectedKey] = useState<string>(() => toLocalDateKey(new Date()));
@@ -136,6 +165,32 @@ export default function SchedulePage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Open the tab requested via ?tab= or legacy hash (#publish / #history / #approvals).
+  useEffect(() => {
+    const applyLocation = () => {
+      const { tab: nextTab } = tabFromLocation(window.location.search, window.location.hash);
+      setTab(nextTab);
+    };
+    applyLocation();
+    window.addEventListener('hashchange', applyLocation);
+    window.addEventListener('popstate', applyLocation);
+    return () => {
+      window.removeEventListener('hashchange', applyLocation);
+      window.removeEventListener('popstate', applyLocation);
+    };
+  }, []);
+
+  const selectTab = (next: ScheduleTabKey) => {
+    setTab(next);
+    if (next === 'history') setHistoryReloadKey((k) => k + 1);
+    try {
+      const url = next === 'schedule' ? '/schedule' : `/schedule?tab=${next}`;
+      window.history.replaceState({}, '', url);
+    } catch {
+      /* history API unavailable — keep local state */
+    }
+  };
 
   // Item lists keyed by local calendar day.
   const itemsByDay = useMemo(() => {
@@ -328,17 +383,20 @@ export default function SchedulePage() {
               <span className="text-slate-700">Schedule</span>
             </div>
             <h1 className="page-title flex items-center gap-2">
-              <CalendarClock className="w-6 h-6 text-brand-600" /> Content Schedule
+              <CalendarClock className="w-6 h-6 text-brand-600" /> Schedule &amp; Publishing
             </h1>
             <p className="page-subtitle max-w-2xl">
-              A day-wise view of which post goes live when — with a live preview of every post. Correct any post right
-              from its preview.
+              Plan posts on the calendar, publish approved content, review publishing history and approve team
+              requests — all in one place.
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={load}
+              onClick={() => {
+                if (tab === 'history') setHistoryReloadKey((k) => k + 1);
+                load();
+              }}
               disabled={loading}
               className="btn-secondary btn-sm"
             >
@@ -364,6 +422,51 @@ export default function SchedulePage() {
           </div>
         )}
 
+        {/* Section tabs: Schedule (calendar) · Publish · History · Approvals */}
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div
+            className="inline-flex flex-wrap gap-1 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm"
+            role="tablist"
+            aria-label="Schedule sections"
+          >
+            {SCHEDULE_TABS.map((t) => {
+              const Icon = t.icon;
+              const active = tab === t.key;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-schedule-tab={t.key}
+                  onClick={() => selectTab(t.key)}
+                  className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
+                    active ? 'bg-brand-gradient text-white shadow-brand' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" /> {t.label}
+                </button>
+              );
+            })}
+          </div>
+          {tab === 'publish' && (
+            <Link
+              href="/social"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition hover:text-brand-700"
+            >
+              Manage connected accounts <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          )}
+        </div>
+
+        {tab === 'publish' && (
+          <PublishPanel onPublished={() => setHistoryReloadKey((k) => k + 1)} />
+        )}
+        {tab === 'history' && <HistoryPanel reloadKey={historyReloadKey} />}
+        {tab === 'approvals' && <ApprovalsPanel />}
+
+        {tab === 'schedule' && (
+          <>
         {/* Clickable summary — click any number to open the day-wise report */}
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -773,6 +876,8 @@ export default function SchedulePage() {
             </div>
           )}
         </div>
+          </>
+        )}
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import { SocialPublishSchema } from '../../shared';
 import {
   getOAuthUrl,
   getOAuthConfigStatus,
+  getMetaOAuthScopes,
   resolveOAuthCredentials,
   exchangeOAuthCode,
   socialPublishingService,
@@ -75,6 +76,14 @@ interface OAuthStatePayload {
   typ: 'social_oauth';
   userId: string;
   platform: SocialPlatform;
+  /** True when the owner opted into the extra Meta insights/feed permissions. */
+  includeInsights?: boolean;
+}
+
+/** Requested OAuth scopes for a Meta platform (facebook/instagram). */
+function requestedMetaScopes(platform: SocialPlatform, includeInsights: boolean): string[] {
+  if (platform !== 'facebook' && platform !== 'instagram') return [];
+  return getMetaOAuthScopes(includeInsights);
 }
 
 // ============================================================================
@@ -117,16 +126,27 @@ router.get(
       });
     }
 
+    // Opt-in extra Meta permissions (feed/insights). Default stays minimal.
+    const includeInsights =
+      req.query.insights === '1' || req.query.insights === 'true';
+
     try {
       const state = jwt.sign(
-        { typ: 'social_oauth', userId: req.user!.id, platform } as OAuthStatePayload,
+        {
+          typ: 'social_oauth',
+          userId: req.user!.id,
+          platform,
+          ...(includeInsights ? { includeInsights: true } : {}),
+        } as OAuthStatePayload,
         env.JWT_SECRET,
         { expiresIn: '15m' }
       );
-      const authUrl = getOAuthUrl(platform, state, credentials);
+      const authUrl = getOAuthUrl(platform, state, credentials, {
+        includeInsights: includeInsights && (platform === 'facebook' || platform === 'instagram'),
+      });
       await logOAuthAudit(
         'social_oauth_started',
-        { platform, redirectUri: credentials.redirectUri },
+        { platform, redirectUri: credentials.redirectUri, includeInsights: Boolean(includeInsights) },
         req.user!.id
       );
       res.json({ authUrl, platform });
@@ -218,6 +238,15 @@ router.get(
         throw new Error('Token exchange returned no access token');
       }
 
+      // Record what Meta actually granted when debug_token returned it,
+      // otherwise fall back to the scopes requested for this OAuth flow.
+      const includeInsights = Boolean(statePayload.includeInsights);
+      const requestedScopes = requestedMetaScopes(platform, includeInsights);
+      const metaGrantedScopes =
+        tokens.grantedScopes && tokens.grantedScopes.length > 0
+          ? tokens.grantedScopes
+          : requestedScopes;
+
       if (platform === 'facebook') {
         const stored = await socialPublishingService.storeTokens(
           userId,
@@ -232,7 +261,7 @@ router.get(
             pageId: tokens.pageId || tokens.accountId,
             profilePictureUrl: tokens.accountPictureUrl,
             pageCategory: tokens.accountCategory,
-            scopes: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'instagram_basic', 'instagram_content_publish', 'business_management'],
+            scopes: metaGrantedScopes,
           }
         );
 
@@ -247,7 +276,7 @@ router.get(
               accessToken: ig.accessToken || tokens.pageAccessToken || tokens.accessToken,
               pageId: ig.instagramAccountId,
               profilePictureUrl: ig.instagramProfilePictureUrl,
-              scopes: ['instagram_basic', 'instagram_content_publish'],
+              scopes: metaGrantedScopes,
             }
           );
         }
@@ -292,7 +321,7 @@ router.get(
             accessToken: tokens.pageAccessToken || tokens.accessToken,
             pageId: tokens.pageId || tokens.accountId,
             profilePictureUrl: tokens.accountPictureUrl,
-            scopes: ['instagram_basic', 'instagram_content_publish'],
+            scopes: metaGrantedScopes,
           }
         );
         await db.auditLog.create({

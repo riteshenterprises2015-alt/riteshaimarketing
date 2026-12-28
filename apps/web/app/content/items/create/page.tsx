@@ -12,13 +12,12 @@ import {
   Film,
   Plus,
   X,
-  Sparkles,
   Eye,
   ChevronDown,
 } from 'lucide-react';
 import { api, apiUpload, resolveMediaUrl } from '@/lib/api';
 import { useQueryParams } from '@/lib/useQueryParams';
-import { CONTENT_FORMAT_OPTIONS, PLATFORMS } from '@/lib/content-options';
+import { PLATFORMS } from '@/lib/content-options';
 import MediaAttachModal, { type DraftMediaPick } from '@/components/content/MediaAttachModal';
 import { PlatformPreviewCard } from '@/components/content/PlatformPreview';
 import type { PreviewAccount, PreviewItem, PreviewMedia, PreviewVersion } from '@/lib/content-preview';
@@ -43,59 +42,6 @@ interface SocialAccountRow {
 }
 
 const SOCIAL_PLATFORMS = PLATFORMS;
-
-// One-click starters for common posts. Clicking a template only sets the
-// content type / platforms and fills the fields that are still empty.
-const QUICK_TEMPLATES: Array<{
-  key: string;
-  label: string;
-  hint: string;
-  format: string;
-  platforms: string[];
-  message: string;
-  hashtags: string;
-}> = [
-  {
-    key: 'offer',
-    label: 'Offer / Scheme Post',
-    hint: 'Announce a discount or scheme',
-    format: 'image_post',
-    platforms: ['facebook', 'instagram'],
-    message:
-      'New offer: [Offer name]\n\n[Describe the offer in 2 lines — what the customer gets, who it is for, and how long it is valid]\n\nCall today to book: [phone number]\nWebsite: [website]',
-    hashtags: '#MargERP #Offer',
-  },
-  {
-    key: 'feature',
-    label: 'Product Feature Post',
-    hint: 'One feature and its benefit',
-    format: 'text_post',
-    platforms: ['facebook', 'instagram'],
-    message:
-      'Feature of the day: [Feature name]\n\n[Explain the benefit in 1-2 lines — how it saves the customer time or money]\n\nCall for a free demo: [phone number]',
-    hashtags: '#MargERP #Business',
-  },
-  {
-    key: 'reel',
-    label: 'Reel / Short Video',
-    hint: 'Short video script',
-    format: 'reel',
-    platforms: ['facebook', 'instagram'],
-    message:
-      'Hook: [First line that makes the viewer stop scrolling]\n\nShow in the video:\n1. [Point 1]\n2. [Point 2]\n3. [Point 3]\n\nCTA: [Call / contact number]',
-    hashtags: '#Reels #MargERP',
-  },
-  {
-    key: 'greeting',
-    label: 'Festival / Greeting Post',
-    hint: 'Festival or special day wish',
-    format: 'image_post',
-    platforms: ['facebook', 'instagram'],
-    message:
-      'Happy [Festival / Occasion]!\n\n[One line about your business and a thank-you to your customers]\n\n[phone number]',
-    hashtags: '#Festival #MargERP',
-  },
-];
 
 function parseHashtags(raw: string): string[] {
   return Array.from(
@@ -149,11 +95,13 @@ export default function CreateContentPage() {
   const [accounts, setAccounts] = useState<PreviewAccount[]>([]);
   const [title, setTitle] = useState('');
   const [topicId, setTopicId] = useState('');
-  const [format, setFormat] = useState('image_post');
+  // Content type, link and hashtags are hidden on the New Content form; these
+  // compatible defaults are still sent with the existing payload shape.
+  const format = 'image_post';
+  const targetUrl = '';
+  const hashtags = '';
   const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(['facebook', 'instagram']);
   const [message, setMessage] = useState('');
-  const [targetUrl, setTargetUrl] = useState('');
-  const [hashtags, setHashtags] = useState('');
   const [pendingMedia, setPendingMedia] = useState<DraftMediaPick[]>([]);
   const [mediaModalOpen, setMediaModalOpen] = useState(false);
   const [scheduledFor, setScheduledFor] = useState('');
@@ -220,16 +168,6 @@ export default function CreateContentPage() {
     setSelectedPlatforms((prev) =>
       prev.includes(platform) ? prev.filter((p) => p !== platform) : [...prev, platform]
     );
-  };
-
-  const applyTemplate = (tpl: (typeof QUICK_TEMPLATES)[number]) => {
-    setFormat(tpl.format);
-    setSelectedPlatforms(
-      tpl.platforms.filter((p) => SOCIAL_PLATFORMS.some((sp) => sp.value === p))
-    );
-    if (!message.trim()) setMessage(tpl.message);
-    if (!hashtags.trim()) setHashtags(tpl.hashtags);
-    setError('');
   };
 
   const addPicks = async (picks: DraftMediaPick[]) => {
@@ -436,29 +374,6 @@ export default function CreateContentPage() {
               only after the owner approves it.
             </p>
 
-            {/* Quick start templates */}
-            <div className="mb-6 rounded-2xl border border-brand-200 bg-brand-50/60 p-4">
-              <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-                <Sparkles className="w-4 h-4 text-brand-600" /> Quick Start — what do you want to create?
-              </p>
-              <p className="mt-0.5 mb-3 text-xs text-slate-600">
-                Pick an option to set the content type and platforms automatically, and fill an empty message with a ready sample.
-              </p>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {QUICK_TEMPLATES.map((tpl) => (
-                  <button
-                    key={tpl.key}
-                    type="button"
-                    onClick={() => applyTemplate(tpl)}
-                    className="rounded-xl border border-brand-100 bg-white px-3 py-2.5 text-left transition hover:border-brand-300 hover:bg-brand-50"
-                  >
-                    <span className="block text-sm font-medium text-slate-900">{tpl.label}</span>
-                    <span className="mt-0.5 block text-[11px] text-slate-500">{tpl.hint}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
             {error && (
               <div className="mb-5 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> <span>{error}</span>
@@ -630,58 +545,6 @@ export default function CreateContentPage() {
                 </div>
               </div>
 
-              <div>
-                <span className="mb-2 block text-sm font-medium text-slate-700">Content type *</span>
-                <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
-                  {CONTENT_FORMAT_OPTIONS.map((fmt) => (
-                    <button
-                      key={fmt.value}
-                      type="button"
-                      onClick={() => setFormat(fmt.value)}
-                      className={`rounded-lg border px-3 py-2 text-left text-sm font-medium transition ${
-                        format === fmt.value
-                          ? 'border-brand-300 bg-brand-50 text-brand-800'
-                          : 'border-slate-200 bg-white text-slate-600 hover:border-brand-300'
-                      }`}
-                    >
-                      {fmt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="content-target-url" className="mb-2 block text-sm font-medium text-slate-700">
-                  Link <span className="font-normal text-slate-500">(optional)</span>
-                </label>
-                <input
-                  id="content-target-url"
-                  type="url"
-                  className="input"
-                  placeholder="https://riteshenterprises.in/..."
-                  value={targetUrl}
-                  onChange={(e) => setTargetUrl(e.target.value)}
-                />
-                <p className="mt-1 text-xs text-slate-500">
-                  Add a website or landing page link to show below the post — it also appears in the preview.
-                </p>
-              </div>
-
-              <div>
-                <label htmlFor="content-hashtags" className="mb-2 block text-sm font-medium text-slate-700">
-                  Hashtags <span className="font-normal text-slate-500">(optional)</span>
-                </label>
-                <input
-                  id="content-hashtags"
-                  type="text"
-                  className="input"
-                  placeholder="#MargERP #FMCG #Billing"
-                  value={hashtags}
-                  onChange={(e) => setHashtags(e.target.value)}
-                />
-                <p className="mt-1 text-xs text-slate-500">Separate with spaces or commas — a # is added automatically when missing.</p>
-              </div>
-
               {/* Advanced: schedule + priority */}
               <details className="group rounded-lg border border-slate-200 bg-slate-50/40">
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-medium text-slate-700">
@@ -789,8 +652,8 @@ export default function CreateContentPage() {
             )}
 
             <p className="px-1 text-[11px] leading-relaxed text-slate-500">
-              This preview is built from your text, link, hashtags and media. An approval request is sent to the owner
-              before publishing — nothing goes live without approval. Multiple images are shown as a gallery.
+              This preview is built from your text and media. An approval request is sent to the owner before
+              publishing — nothing goes live without approval. Multiple images are shown as a gallery.
             </p>
           </aside>
         </div>

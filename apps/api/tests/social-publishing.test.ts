@@ -64,6 +64,26 @@ describe('Social Publishing OAuth URLs', () => {
     );
   });
 
+  it('adds Meta insights permissions only when explicitly opted in', () => {
+    const url = getOAuthUrl('facebook', 'signed-state', undefined, { includeInsights: true });
+    const scope = decodeURIComponent(url.split('scope=')[1].split('&')[0]);
+    expect(scope).toBe(
+      'pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish,business_management,pages_read_user_content,instagram_manage_insights'
+    );
+    expect(url).toContain('state=signed-state');
+
+    // Instagram (Facebook Login for Business) gets the same opt-in scopes.
+    const igUrl = getOAuthUrl('instagram', undefined, undefined, { includeInsights: true });
+    const igScope = decodeURIComponent(igUrl.split('scope=')[1].split('&')[0]);
+    expect(igScope).toContain('pages_read_user_content');
+    expect(igScope).toContain('instagram_manage_insights');
+
+    // The default flow stays minimal and never asks for the extra permissions.
+    const defaultScope = decodeURIComponent(getOAuthUrl('facebook').split('scope=')[1].split('&')[0]);
+    expect(defaultScope).not.toContain('pages_read_user_content');
+    expect(defaultScope).not.toContain('instagram_manage_insights');
+  });
+
   it('generates LinkedIn OAuth URL', () => {
     const url = getOAuthUrl('linkedin');
     expect(url).toContain('linkedin.com');

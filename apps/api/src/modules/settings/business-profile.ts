@@ -149,8 +149,33 @@ const ProductItemSchema = z.object({
   category: trimmed(120),
   details: trimmed(2000),
   price: trimmed(200),
+  mrp: trimmed(200),
   photoUrl: trimmed(1000),
+  photos: z.array(z.string().trim().min(1).max(1000)).max(12).optional().default([]),
+  productUrl: trimmed(1000),
 });
+
+/** Normalize a product's photos so photoUrl always mirrors the primary (first) photo. */
+function normalizeProductItem(item: z.infer<typeof ProductItemSchema>) {
+  const providedPhotos = Array.from(
+    new Set(item.photos.map((p) => p.trim()).filter(Boolean))
+  ).slice(0, 12);
+  const photoUrl = item.photoUrl || providedPhotos[0] || '';
+  // Legacy single-photo payloads (photoUrl only) keep their exact stored shape;
+  // the `photos` array is only persisted when it adds extra/gallery photos.
+  const keepPhotos =
+    providedPhotos.length > 1 || (providedPhotos.length === 1 && providedPhotos[0] !== photoUrl);
+  return {
+    name: item.name,
+    ...(item.category ? { category: item.category } : {}),
+    ...(item.details ? { details: item.details } : {}),
+    ...(item.price ? { price: item.price } : {}),
+    ...(item.mrp ? { mrp: item.mrp } : {}),
+    ...(photoUrl ? { photoUrl } : {}),
+    ...(keepPhotos ? { photos: providedPhotos } : {}),
+    ...(item.productUrl ? { productUrl: item.productUrl } : {}),
+  };
+}
 
 const ProductItemsSchema = z.array(ProductItemSchema).max(200);
 
@@ -269,7 +294,7 @@ router.put(
     const publicProfile = normalizePublicProfileInput(input.publicProfile);
     const items =
       input.items !== undefined
-        ? input.items
+        ? input.items.map((item) => normalizeProductItem(item))
         : existing && Array.isArray(existing.items)
           ? existing.items
           : [];
@@ -363,13 +388,7 @@ router.put(
         details: parsed.error.issues,
       });
     }
-    const items = parsed.data.items.map((item) => ({
-      name: item.name,
-      ...(item.category ? { category: item.category } : {}),
-      ...(item.details ? { details: item.details } : {}),
-      ...(item.price ? { price: item.price } : {}),
-      ...(item.photoUrl ? { photoUrl: item.photoUrl } : {}),
-    }));
+    const items = parsed.data.items.map((item) => normalizeProductItem(item));
 
     const existing = await db.businessProfile.findFirst({ orderBy: { updatedAt: 'desc' } });
     const saved = existing

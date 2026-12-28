@@ -21,6 +21,7 @@ import {
   type OAuthPlatform,
   META_OAUTH_SCOPES,
   getEnvOAuthUrlParts,
+  getMetaOAuthScopes,
   metaErrorMessage,
   resolveOAuthCredentials,
 } from './oauth-config';
@@ -29,10 +30,12 @@ export type SocialPlatform = OAuthPlatform;
 
 // Re-exported so existing imports from the social-publishing service keep working.
 export {
+  META_INSIGHTS_SCOPES,
   META_OAUTH_SCOPES,
   META_PROVIDER,
   getEnvOAuthCredentials,
   getMetaIntegrationSummary,
+  getMetaOAuthScopes,
   getMetaRedirectUris,
   getOAuthConfigStatus,
   isMetaEnvManaged,
@@ -114,7 +117,8 @@ export interface MetaAccountInfo {
 export function getOAuthUrl(
   platform: SocialPlatform,
   state?: string,
-  credentials?: OAuthCredentials | null
+  credentials?: OAuthCredentials | null,
+  options?: { includeInsights?: boolean }
 ): string {
   const resolved = credentials === undefined ? getEnvOAuthUrlParts(platform) : credentials;
   const redirectUri = resolved?.redirectUri || '';
@@ -139,11 +143,12 @@ export function getOAuthUrl(
     case 'facebook':
     case 'instagram':
       // Instagram Business publishing goes through Facebook Login (same Meta app + linked Page).
+      // Default = minimal scopes; insights permissions are opt-in.
       return `https://www.facebook.com/${META_GRAPH_VERSION}/dialog/oauth?` +
         `client_id=${encodeURIComponent(clientId)}&` +
         `redirect_uri=${encodeURIComponent(redirectUri)}&` +
         `response_type=code&` +
-        `scope=${encodeURIComponent(META_OAUTH_SCOPES.join(','))}&` +
+        `scope=${encodeURIComponent(getMetaOAuthScopes(Boolean(options?.includeInsights)).join(','))}&` +
         stateParam;
 
     case 'linkedin':
@@ -176,6 +181,8 @@ export async function exchangeOAuthCode(
   pageAccessToken?: string;
   accountPictureUrl?: string;
   accountCategory?: string;
+  /** Permissions Meta actually granted (from debug_token), when available. */
+  grantedScopes?: string[];
   instagramAccounts?: Array<{
     instagramAccountId: string;
     instagramUsername: string;
@@ -336,6 +343,34 @@ async function fetchUserPages(
   return { pages, diagnostics: `me/accounts=0; businesses=${businesses.length}; business_pages=${pages.length}` };
 }
 
+/**
+ * Ask Graph debug_token which permissions Meta actually granted to a user token.
+ * Returns null when the lookup fails so the caller can fall back to the
+ * scopes we requested (never blocks the OAuth connection itself).
+ */
+async function fetchMetaGrantedScopes(
+  userAccessToken: string,
+  creds: OAuthCredentials
+): Promise<string[] | null> {
+  try {
+    const appToken = `${creds.clientId}|${creds.clientSecret}`;
+    const resp = await fetch(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/debug_token?` +
+      `input_token=${encodeURIComponent(userAccessToken)}&` +
+      `access_token=${encodeURIComponent(appToken)}`
+    );
+    const json = (await resp.json().catch(() => null)) as {
+      data?: { scopes?: unknown };
+      error?: { message?: string };
+    } | null;
+    const scopes = json?.data?.scopes;
+    if (!resp.ok || !Array.isArray(scopes)) return null;
+    return scopes.map((s) => String(s)).filter(Boolean);
+  } catch {
+    return null;
+  }
+}
+
 async function exchangeFacebookToken(code: string, creds: OAuthCredentials) {
   // Step 1: Exchange code for short-lived user access token
   const resp = await fetch(
@@ -360,7 +395,10 @@ async function exchangeFacebookToken(code: string, creds: OAuthCredentials) {
   if (!userAccessToken) throw new Error('Facebook token exchange returned no access token');
 
   // Step 2: Get user's Facebook pages (with linked Instagram Business accounts)
-  const { pages, diagnostics } = await fetchUserPages(userAccessToken, META_PAGE_FIELDS);
+  const [{ pages, diagnostics }, grantedScopes] = await Promise.all([
+    fetchUserPages(userAccessToken, META_PAGE_FIELDS),
+    fetchMetaGrantedScopes(userAccessToken, creds),
+  ]);
 
   if (pages.length === 0) {
     throw new Error(
@@ -378,6 +416,7 @@ async function exchangeFacebookToken(code: string, creds: OAuthCredentials) {
     accountPictureUrl: primary?.picture?.data?.url,
     accountCategory: primary?.category,
     pageAccessToken: primary ? primary.access_token : undefined,
+    grantedScopes: grantedScopes || undefined,
     instagramAccounts: pages
       .filter(p => p.instagram_business_account?.id)
       .map(p => ({
@@ -410,7 +449,10 @@ async function exchangeInstagramToken(code: string, creds: OAuthCredentials) {
   const userAccessToken = data?.access_token || '';
   if (!userAccessToken) throw new Error('Instagram token exchange returned no access token');
 
-  const { pages, diagnostics } = await fetchUserPages(userAccessToken, META_IG_PAGE_FIELDS);
+  const [{ pages, diagnostics }, grantedScopes] = await Promise.all([
+    fetchUserPages(userAccessToken, META_IG_PAGE_FIELDS),
+    fetchMetaGrantedScopes(userAccessToken, creds),
+  ]);
 
   for (const page of pages) {
     const ig = page.instagram_business_account;
@@ -422,6 +464,7 @@ async function exchangeInstagramToken(code: string, creds: OAuthCredentials) {
         pageId: ig.id,
         pageAccessToken: page.access_token || userAccessToken,
         accountPictureUrl: ig.profile_picture_url,
+        grantedScopes: grantedScopes || undefined,
       };
     }
   }
