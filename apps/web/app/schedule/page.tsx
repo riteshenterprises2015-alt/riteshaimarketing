@@ -206,7 +206,7 @@ export default function SchedulePage() {
   }> = [
     {
       key: 'live',
-      label: 'Live ho gaye',
+      label: 'Live posts',
       hint: 'Published posts',
       value: stats.live ?? localSummary.live,
       tone: 'hover:border-emerald-300 hover:bg-emerald-50/60',
@@ -382,7 +382,7 @@ export default function SchedulePage() {
                 href={`/schedule/report?bucket=${c.key}`}
                 data-schedule-summary={c.key}
                 className={`card group p-4 transition ${c.tone}`}
-                title={`${c.label} — report kholein`}
+                title={`${c.label} — open report`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{c.label}</p>
@@ -393,7 +393,7 @@ export default function SchedulePage() {
                 </p>
                 <p className="mt-0.5 text-[11px] text-slate-500">{c.hint}</p>
                 <p className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 group-hover:underline">
-                  Report dekhein <ArrowRight className="h-3 w-3" />
+                  View report <ArrowRight className="h-3 w-3" />
                 </p>
               </Link>
             );

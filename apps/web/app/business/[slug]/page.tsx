@@ -134,7 +134,7 @@ export default function PublicBusinessPage() {
       };
       setBusiness(normalized);
       const theme = getBusinessTheme(normalized.publicProfile.theme);
-      document.title = `${normalized.businessName} â€” ${theme.name}`;
+      document.title = `${normalized.businessName} — ${theme.name}`;
     } catch (e: any) {
       setError(e?.message || 'Could not load the business page.');
     } finally {
@@ -166,7 +166,8 @@ export default function PublicBusinessPage() {
 
   const profile: BusinessPublicProfile | null = business?.publicProfile || null;
   const theme = getBusinessTheme(profile?.theme);
-  const waNumber = profile?.whatsapp || '';
+  // Direct chat uses the public WhatsApp number when set, otherwise the business mobile.
+  const waNumber = profile?.whatsapp || business?.mobile || '';
   const waChatLink = waNumber
     ? buildWhatsAppLink(
         waNumber,
@@ -839,7 +840,7 @@ export default function PublicBusinessPage() {
             <div className="biz-card p-5 sm:p-6 lg:col-span-2">
               <h3 className="text-base font-bold">Quick Contact</h3>
               <p className="biz-muted mt-1 text-sm leading-relaxed">
-                Have a question about a product or service? Reach out directly â€” we usually reply quickly.
+                Have a question about a product or service? Reach out directly — we usually reply quickly.
               </p>
               <div className="mt-4 flex flex-col gap-2.5">
                 {waChatLink && (
@@ -898,9 +899,9 @@ export default function PublicBusinessPage() {
 
       <footer className="border-t" style={{ borderColor: 'var(--bp-line)', backgroundColor: 'var(--bp-surface)' }}>
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 py-6 text-center text-xs sm:flex-row sm:px-6 sm:text-left">
-          <p className="font-semibold">Â© {new Date().getFullYear()} {biz.businessName}. All rights reserved.</p>
+          <p className="font-semibold">© {new Date().getFullYear()} {biz.businessName}. All rights reserved.</p>
           <p className="biz-muted">
-            {biz.businessType || biz.businessCategory || 'Business'} Â· {addressText || 'India'}
+            {biz.businessType || biz.businessCategory || 'Business'} · {addressText || 'India'}
           </p>
         </div>
       </footer>
