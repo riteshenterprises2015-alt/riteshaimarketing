@@ -312,7 +312,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
       setSaved(true);
       setUpdatedAt(res.updatedAt || null);
       setDirty(false);
-      setOk(res.message || 'Business profile saved. AI Generator ab in details ko use karega.');
+      setOk(res.message || 'Business profile saved.');
     } catch (e: any) {
       setErr(e?.message || 'Could not save business profile');
     } finally {
@@ -332,7 +332,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
     return (
       <div id="business-profile" className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
         <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2 mb-2">
-          <Building2 className="w-4 h-4 text-slate-500" /> Business Profile (AI Knowledge Base)
+          <Building2 className="w-4 h-4 text-slate-500" /> Business Profile
         </h2>
         <p className="text-sm text-red-700 flex items-center gap-2">
           <AlertCircle className="w-4 h-4" /> {loadError}
@@ -359,12 +359,11 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
           <div className="flex items-start justify-between gap-3 flex-wrap">
             <div className="min-w-0">
               <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-blue-600" /> Business Profile &amp; AI Knowledge Base
+                <Building2 className="w-4 h-4 text-brand-600" /> Business Profile
               </h2>
               <p className="text-sm text-slate-600 mt-1">
-                Ye saari details (business info, contact, logo/photo, items, segments, topics aur FAQs) AI Generator
-                har generation me automatically use karta hai. Yahan save karein — prompt me dobara likhne ki zaroorat
-                nahi.
+                Ye saari details (business info, contact, logo/photo, items, segments, topics aur FAQs) aapke business
+                profile ka hissa hain aur content planning me kaam aati hain. Yahan save karein.
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -381,7 +380,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                 }`}
               >
                 {saved ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5" />}
-                {saved ? 'Saved · AI me active' : 'Built-in default (not saved yet)'}
+                {saved ? 'Saved' : 'Built-in default (not saved yet)'}
               </span>
             </div>
           </div>
@@ -741,11 +740,10 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
             {/* 5. Topics */}
             <section className="space-y-3 border-t border-slate-100 pt-6">
               <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-slate-500" /> Topics (AI content ke liye)
+                <Sparkles className="w-4 h-4 text-slate-500" /> Topics (content planning ke liye)
               </h3>
               <p className="text-xs text-slate-500">
-                Topics jinpar content banana hai — products, features, offers, seasons, problems. AI inhe dhyan me rakhta
-                hai.
+                Topics jinpar content banana hai — products, features, offers, seasons, problems.
               </p>
               <div className="flex flex-wrap gap-2">
                 {form.topics.map((topic, idx) => (
@@ -810,11 +808,10 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
               <div className="flex items-start justify-between gap-2 flex-wrap">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                    <HelpCircle className="w-4 h-4 text-slate-500" /> FAQs (AI answers ke liye)
+                    <HelpCircle className="w-4 h-4 text-slate-500" /> FAQs (customer answers)
                   </h3>
                   <p className="text-xs text-slate-500 mt-1">
-                    Customers ke common sawal aur unke sahi jawab. AI inhi facts ko use karega jab FAQ ya business sawal
-                    wala content banega.
+                    Customers ke common sawal aur unke sahi jawab — team ke reference ke liye.
                   </p>
                 </div>
                 {!readOnly && (
@@ -869,7 +866,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                           faqs[idx] = { ...faqs[idx], answer: e.target.value };
                           patch({ faqs });
                         }}
-                        placeholder="Answer (AI isi ko source of truth maanega)"
+                        placeholder="Answer"
                         className={smallInput()}
                       />
                     </div>
@@ -886,7 +883,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                     <Package className="w-4 h-4 text-slate-500" /> Items / Products / Services
                   </h3>
                   <p className="text-xs text-slate-500 mt-1">
-                    Har item ki details, price aur photo add karein — AI inhi items ka use karke content banayega.
+                    Har item ki details, price aur photo add karein.
                   </p>
                 </div>
                 {!readOnly && (
@@ -1029,7 +1026,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                     <ImageIcon className="w-4 h-4 text-slate-500" /> Business Photos (gallery)
                   </h3>
                   <p className="text-xs text-slate-500 mt-1">
-                    Shop, office, team, product ya godown ki photos — AI inhe business context ke liye janta rahega.
+                    Shop, office, team, product ya godown ki photos — business gallery ke liye.
                   </p>
                 </div>
                 {!readOnly && (
@@ -1098,8 +1095,8 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
           <p className="text-xs text-slate-500 flex items-center gap-1.5">
             <UserIcon className="w-3.5 h-3.5" />
             {readOnly
-              ? 'Business profile owner manage karta hai. Save karte hi AI Generator ise use karna shuru kar deta hai.'
-              : 'Save karte hi AI Generator ye details, items, topics, FAQs aur photos automatically use karega.'}
+              ? 'Business profile owner manage karta hai.'
+              : 'Save karte hi ye details, items, topics, FAQs aur photos business profile me update ho jate hain.'}
           </p>
           {!readOnly && (
             <button

@@ -180,12 +180,13 @@ export default function ApprovalsPage() {
   const pendingCount = approvals.filter((a) => String(a.decision).toUpperCase() === 'PENDING' && !isExpired(a.expiresAt)).length;
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-start justify-between gap-4 mb-6 flex-wrap">
+    <div className="app-page">
+      <div className="container-app">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">WhatsApp Approvals</h1>
-            <p className="text-slate-600 mt-1">
+            <span className="eyebrow">Owner review</span>
+            <h1 className="page-title mt-1">WhatsApp Approvals</h1>
+            <p className="page-subtitle max-w-3xl">
               {manualMode
                 ? `Manual mode: approval message copy karke apne WhatsApp (${OWNER_WHATSAPP}) se bhejein, phir yahan Approve / Reject karein.`
                 : `Review and approve content sent to the owner's WhatsApp (${OWNER_WHATSAPP}) before publishing.`}
@@ -193,13 +194,13 @@ export default function ApprovalsPage() {
           </div>
           <div className="flex items-center gap-3">
             {pendingCount > 0 && (
-              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+              <span className="badge border-amber-200 bg-amber-50 px-3 py-1 text-amber-800">
                 {pendingCount} pending
               </span>
             )}
             <button
               onClick={() => { setLoading(true); load(); }}
-              className="px-3 py-2 text-sm font-medium border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+              className="btn-secondary btn-sm"
             >
               <RefreshCw className="w-4 h-4" /> Refresh
             </button>
@@ -207,25 +208,25 @@ export default function ApprovalsPage() {
         </div>
 
         {notice && (
-          <div className="mb-4 p-3 rounded-md bg-green-50 border border-green-200 text-green-800 text-sm flex items-start gap-2">
+          <div className="alert-success mb-4">
             <CheckCircle className="w-4 h-4 mt-0.5 shrink-0" />
             <span>{notice}</span>
           </div>
         )}
         {error && (
-          <div className="mb-4 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2">
+          <div className="alert-error mb-4">
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        <div className="mb-6 p-4 rounded-lg border bg-blue-50 border-blue-200 text-blue-900 flex items-start gap-3">
-          <Phone className="w-5 h-5 mt-0.5 shrink-0" />
+        <div className="mb-6 flex items-start gap-3 rounded-2xl border border-brand-200 bg-brand-50 p-4 text-brand-950">
+          <Phone className="w-5 h-5 mt-0.5 shrink-0 text-brand-600" />
           <div>
-            <p className="text-sm font-semibold">
+            <p className="text-sm font-bold">
               {manualMode ? 'Manual WhatsApp approval mode' : 'How approvals work'}
             </p>
-            <p className="text-xs mt-1 text-blue-800">
+            <p className="mt-1 text-xs leading-relaxed text-brand-900/85">
               {manualMode ? (
                 <>
                   Is mode me app koi automatic WhatsApp API message nahi bhejta. Har pending request ke saath{' '}
@@ -235,7 +236,11 @@ export default function ApprovalsPage() {
                   hota hai. Approve kiye hue scheduled posts apne scheduled time par{' '}
                   <strong>automatically publish</strong> hote hain; unscheduled approved posts Social page se manually
                   publish karein. Pending requests 48 ghante me expire ho jati hain. Automatic WhatsApp connection
-                  (Twilio/Meta) abhi Coming Soon hai — Manual mode active rakhein taaki approval workflow chalta rahe.
+                  (Twilio/Meta) abhi{' '}
+                  <Link href="/coming-soon#whatsapp-connection" className="font-semibold underline">
+                    Coming Soon
+                  </Link>{' '}
+                  hai — Manual mode active rakhein taaki approval workflow chalta rahe.
                 </>
               ) : (
                 <>
@@ -253,25 +258,25 @@ export default function ApprovalsPage() {
         </div>
 
         {approvals.length === 0 ? (
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-8 text-center">
-            <div className="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-4">
+          <div className="card p-8 text-center sm:p-10">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-200 bg-amber-50">
               <Phone className="w-8 h-8 text-amber-600" />
             </div>
-            <h3 className="text-lg font-bold text-slate-900 mb-2">No approval requests yet</h3>
-            <p className="text-slate-600 mb-5">
+            <h3 className="section-title mb-2">No approval requests yet</h3>
+            <p className="mx-auto mb-5 max-w-lg text-sm text-slate-600">
               {manualMode
                 ? 'Open a content item and click “Create manual approval request” to get an approval code and message.'
                 : 'Open a content item and click “Send for WhatsApp approval” to create a request.'}
             </p>
-            <Link href="/content/items" className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 text-white text-sm font-medium rounded-md hover:bg-slate-800">
+            <Link href="/content/items" className="btn-primary btn-sm">
               Open content library
             </Link>
           </div>
         ) : (
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="table-shell">
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50">
+                <thead className="border-b border-slate-100 bg-slate-50/80">
                   <tr>
                     <th className="px-4 py-3 font-medium text-slate-500">Content</th>
                     <th className="px-4 py-3 font-medium text-slate-500">Caption / Hook</th>

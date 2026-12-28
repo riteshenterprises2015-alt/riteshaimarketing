@@ -14,22 +14,42 @@ import {
   CheckCircle2,
   AlertCircle,
   RefreshCw,
-  ExternalLink,
-  Play,
+  ArrowRight,
   Image as ImageIcon,
   Link as LinkIcon,
   Smartphone,
+  FileText,
+  Sparkles,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { getUser, isOwner } from '@/lib/auth';
 
-type Platform = 'youtube' | 'facebook' | 'instagram' | 'linkedin';
+type Platform = 'facebook' | 'instagram';
 
-const PLATFORMS: Array<{ key: Platform; label: string; icon: any; color: string; hint: string }> = [
-  { key: 'facebook', label: 'Facebook Page', icon: Smartphone, color: 'bg-blue-50 text-blue-700 border-blue-200', hint: 'Pages publishing & lead ads' },
-  { key: 'instagram', label: 'Instagram', icon: ImageIcon, color: 'bg-purple-50 text-purple-700 border-purple-200', hint: 'Reels, images & captions' },
-  { key: 'youtube', label: 'YouTube', icon: Play, color: 'bg-red-50 text-red-700 border-red-200', hint: 'Shorts & long videos' },
-  { key: 'linkedin', label: 'LinkedIn', icon: LinkIcon, color: 'bg-sky-50 text-sky-700 border-sky-200', hint: 'B2B distributor posts' },
+const PLATFORMS: Array<{
+  key: Platform;
+  label: string;
+  icon: any;
+  tile: string;
+  button: string;
+  hint: string;
+}> = [
+  {
+    key: 'facebook',
+    label: 'Facebook Page',
+    icon: Smartphone,
+    tile: 'border-blue-200 bg-blue-50 text-[#1877F2]',
+    button: 'bg-[#1877F2] hover:bg-[#0f66d6]',
+    hint: 'Page posts, images & videos',
+  },
+  {
+    key: 'instagram',
+    label: 'Instagram',
+    icon: ImageIcon,
+    tile: 'border-pink-200 bg-gradient-to-br from-amber-50 via-pink-50 to-purple-50 text-pink-600',
+    button: 'bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:brightness-110',
+    hint: 'Reels, images & captions',
+  },
 ];
 
 interface SocialAccount {
@@ -45,7 +65,7 @@ interface SocialAccount {
 const STATUS_STYLES: Record<string, { label: string; color: string }> = {
   DRAFT: { label: 'Draft', color: 'bg-slate-100 text-slate-700 border-slate-200' },
   PENDING_APPROVAL: { label: 'Pending Approval', color: 'bg-amber-100 text-amber-800 border-amber-200' },
-  APPROVED: { label: 'Approved', color: 'bg-green-100 text-green-800 border-green-200' },
+  APPROVED: { label: 'Approved', color: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
   REJECTED: { label: 'Rejected', color: 'bg-red-100 text-red-800 border-red-200' },
   MODIFICATION_REQUESTED: { label: 'Modification Requested', color: 'bg-orange-100 text-orange-800 border-orange-200' },
   PUBLISHED: { label: 'Published', color: 'bg-blue-100 text-blue-800 border-blue-200' },
@@ -53,18 +73,28 @@ const STATUS_STYLES: Record<string, { label: string; color: string }> = {
   ARCHIVED: { label: 'Archived', color: 'bg-slate-100 text-slate-700 border-slate-200' },
 };
 
+type StatCard = {
+  title: string;
+  value: number | string;
+  loading: boolean;
+  icon: any;
+  tile: string;
+};
+
+const INITIAL_STATS: StatCard[] = [
+  { title: 'Pending Approvals', value: '--', loading: true, icon: Clock, tile: 'border-amber-200 bg-amber-50 text-amber-600' },
+  { title: 'Published', value: '--', loading: true, icon: CheckCircle2, tile: 'border-blue-200 bg-blue-50 text-blue-600' },
+  { title: 'Drafts', value: '--', loading: true, icon: FileText, tile: 'border-slate-200 bg-slate-50 text-slate-600' },
+  { title: 'Total Content', value: '--', loading: true, icon: BarChart3, tile: 'border-violet-200 bg-violet-50 text-violet-600' },
+];
+
 export default function DashboardPage() {
   const [userName, setUserName] = useState('');
   const [owner, setOwner] = useState(false);
-  const [stats, setStats] = useState<Array<{ title: string; value: number | string; color: string; loading: boolean }>>([
-    { title: 'Pending Approvals', value: '--', color: 'border-amber-500 text-amber-600 bg-amber-50', loading: true },
-    { title: 'Published', value: '--', color: 'border-blue-500 text-blue-600 bg-blue-50', loading: true },
-    { title: 'Drafts', value: '--', color: 'border-slate-500 text-slate-600 bg-slate-50', loading: true },
-    { title: 'Total Content', value: '--', color: 'border-purple-500 text-purple-600 bg-purple-50', loading: true },
-  ]);
+  const [stats, setStats] = useState<StatCard[]>(INITIAL_STATS);
   const [recent, setRecent] = useState<Array<{ id: string; title: string; platform: string; status: string; type: string }>>([]);
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
-  const [configured, setConfigured] = useState<Record<Platform, boolean> | null>(null);
+  const [configured, setConfigured] = useState<Partial<Record<Platform, boolean>> | null>(null);
   const [socialLoading, setSocialLoading] = useState(true);
   const [connecting, setConnecting] = useState<Platform | null>(null);
   const [socialError, setSocialError] = useState('');
@@ -135,10 +165,10 @@ export default function DashboardPage() {
         const statMap: Record<string, number> = {};
         (statsRes || []).forEach((s) => { statMap[s.title] = s.value; });
         setStats([
-          { title: 'Pending Approvals', value: statMap['Pending Approvals'] ?? 0, color: 'border-amber-500 text-amber-600 bg-amber-50', loading: false },
-          { title: 'Published', value: statMap['Published'] ?? 0, color: 'border-blue-500 text-blue-600 bg-blue-50', loading: false },
-          { title: 'Drafts', value: statMap['Drafts'] ?? 0, color: 'border-slate-500 text-slate-600 bg-slate-50', loading: false },
-          { title: 'Total Content', value: statMap['Total Content'] ?? 0, color: 'border-purple-500 text-purple-600 bg-purple-50', loading: false },
+          { title: 'Pending Approvals', value: statMap['Pending Approvals'] ?? 0, loading: false, icon: Clock, tile: 'border-amber-200 bg-amber-50 text-amber-600' },
+          { title: 'Published', value: statMap['Published'] ?? 0, loading: false, icon: CheckCircle2, tile: 'border-blue-200 bg-blue-50 text-blue-600' },
+          { title: 'Drafts', value: statMap['Drafts'] ?? 0, loading: false, icon: FileText, tile: 'border-slate-200 bg-slate-50 text-slate-600' },
+          { title: 'Total Content', value: statMap['Total Content'] ?? 0, loading: false, icon: BarChart3, tile: 'border-violet-200 bg-violet-50 text-violet-600' },
         ]);
         setRecent(
           (recentRes || []).map((r: any) => ({
@@ -181,63 +211,56 @@ export default function DashboardPage() {
   const connectedCount = PLATFORMS.filter((p) => accountsFor(p.key).length > 0).length;
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      {/* Header */}
-      <div className="border-b border-slate-200 bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-20 gap-4">
-            <div className="flex items-center gap-6 flex-wrap">
-              <h1 className="text-xl font-bold text-slate-900">Marketing Dashboard</h1>
-              <div className="hidden md:flex items-center gap-5 text-sm text-slate-500">
-                <span className="flex items-center gap-1.5">
-                  <Clock className="w-4 h-4" />
-                  {clock}
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-green-500" />
-                  Live data
-                </span>
-              </div>
-            </div>
-            {userName && <span className="text-sm text-slate-500 hidden sm:inline">{userName}</span>}
+    <div className="app-page">
+      <div className="container-app">
+        {/* Header */}
+        <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <span className="eyebrow">Overview</span>
+            <h1 className="page-title mt-1">Marketing Dashboard</h1>
+            <p className="page-subtitle">
+              {userName ? `Welcome back, ${userName}` : 'Aapke content, approvals aur publishing ka ek overview.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 shadow-sm">
+              <Clock className="h-3.5 w-3.5 text-slate-400" /> {clock}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-emerald-700">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" /> Live data
+            </span>
           </div>
         </div>
-      </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {error && (
-          <div className="mb-6 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-center gap-2">
-            <AlertCircle className="w-4 h-4" /> {error}
+          <div className="alert-error mb-5">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> <span>{error}</span>
           </div>
         )}
 
-        {/* WhatsApp approval delivery fallback banner (manual mode / auto not live) */}
+        {/* WhatsApp manual mode banners */}
         {waStatus && waStatus.manual && (
           <div
             id="dashboard-wa-manual-banner"
-            className="mb-6 p-4 rounded-lg border border-blue-200 bg-blue-50 text-blue-900 text-sm flex items-start gap-3 flex-wrap"
+            className="mb-6 flex flex-wrap items-start gap-3 rounded-2xl border border-brand-200 bg-brand-50 p-4 text-sm text-brand-950"
           >
-            <MessageCircle className="w-5 h-5 mt-0.5 shrink-0 text-blue-700" />
-            <div className="flex-1 min-w-[240px]">
-              <p className="font-semibold">Manual WhatsApp approval mode active hai</p>
-              <p className="text-xs text-blue-800 mt-0.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-brand-600 shadow-sm">
+              <MessageCircle className="h-5 w-5" />
+            </div>
+            <div className="min-w-[240px] flex-1">
+              <p className="font-bold">Manual WhatsApp approval mode active hai</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-brand-900/80">
                 App koi automatic WhatsApp message nahi bhejta. Content item kholkar{' '}
                 <strong>Open WhatsApp / Copy message</strong> se approval request apne WhatsApp se bhejein, phir Approvals
                 page par Approve / Reject karein. Approved scheduled posts due time par auto-publish hote hain.
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <Link
-                href="/approvals"
-                className="px-3 py-1.5 rounded-md bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium"
-              >
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href="/approvals" className="btn-primary btn-sm">
                 Open Approvals
               </Link>
-              <Link
-                href="/social#whatsapp"
-                className="px-3 py-1.5 rounded-md border border-blue-300 bg-white hover:bg-blue-50 text-blue-800 text-xs font-medium"
-              >
-                WhatsApp setup
+              <Link href="/help#approvals" className="btn-secondary btn-sm">
+                How it works
               </Link>
             </div>
           </div>
@@ -245,52 +268,52 @@ export default function DashboardPage() {
         {waStatus && !waStatus.manual && (waStatus.mock || !waStatus.configured) && (
           <div
             id="dashboard-wa-blocked-banner"
-            className="mb-6 p-4 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-sm flex items-start gap-3 flex-wrap"
+            className="alert-warning mb-6 flex-wrap"
           >
-            <AlertCircle className="w-5 h-5 mt-0.5 shrink-0" />
-            <div className="flex-1 min-w-[240px]">
-              <p className="font-semibold">Automatic WhatsApp delivery live nahi hai</p>
-              <p className="text-xs text-amber-800 mt-0.5">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+            <div className="min-w-[240px] flex-1">
+              <p className="font-semibold">Automatic WhatsApp delivery abhi live nahi hai</p>
+              <p className="mt-0.5 text-xs">
                 {waStatus.error ||
-                  'Twilio/Meta credentials complete nahi hain, isliye approval requests real phone par nahi jayengi. Owner Social → Setup & Keys me credentials save karein, ya Manual WhatsApp mode choose karein — manual mode me aap khud apne WhatsApp se message bhejte hain.'}
+                  'Approval requests automatically phone par nahi jayengi. Manual mode me aap khud apne WhatsApp se message bhejte hain.'}
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <Link
-                href="/social#whatsapp"
-                className="px-3 py-1.5 rounded-md bg-amber-700 hover:bg-amber-800 text-white text-xs font-medium"
-              >
-                Open WhatsApp setup
-              </Link>
-            </div>
+            <Link href="/coming-soon#whatsapp-connection" className="btn-primary btn-sm">
+              Coming Soon details
+            </Link>
           </div>
         )}
 
         {/* Stat Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-5 mb-8">
-          {stats.map((stat) => (
-            <div key={stat.title} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-slate-500">{stat.title}</p>
-                  <p className="text-2xl font-bold text-slate-900 mt-1">
-                    {stat.loading ? <span className="animate-pulse">--</span> : stat.value}
-                  </p>
-                </div>
-                <div className={`w-10 h-10 rounded-lg flex items-center justify-center border ${stat.color}`}>
-                  {stat.title === 'Pending Approvals' ? <Clock className="w-5 h-5" /> : stat.title === 'Published' ? <LayoutDashboard className="w-5 h-5" /> : stat.title === 'Drafts' ? <Mail className="w-5 h-5" /> : <BarChart3 className="w-5 h-5" />}
+        <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          {stats.map((stat) => {
+            const Icon = stat.icon;
+            return (
+              <div key={stat.title} className="card p-5 transition hover:shadow-card-hover">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{stat.title}</p>
+                    <p className="mt-1.5 font-display text-2xl font-extrabold text-slate-900">
+                      {stat.loading ? <span className="animate-pulse text-slate-300">--</span> : stat.value}
+                    </p>
+                  </div>
+                  <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${stat.tile}`}>
+                    <Icon className="h-5 w-5" />
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-slate-500">Leads</p>
-                <p className="text-2xl font-bold text-slate-900 mt-1">{leadCount === null ? '--' : leadCount}</p>
+            );
+          })}
+          <div className="card p-5 transition hover:shadow-card-hover">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Leads</p>
+                <p className="mt-1.5 font-display text-2xl font-extrabold text-slate-900">
+                  {leadCount === null ? <span className="animate-pulse text-slate-300">--</span> : leadCount}
+                </p>
               </div>
-              <div className="w-10 h-10 rounded-lg flex items-center justify-center border border-emerald-500 text-emerald-600 bg-emerald-50">
-                <Users className="w-5 h-5" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-600">
+                <Users className="h-5 w-5" />
               </div>
             </div>
           </div>
@@ -298,93 +321,68 @@ export default function DashboardPage() {
 
         {/* Social Media Connect */}
         <section className="mb-8">
-          <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-            <div className="flex items-start justify-between gap-4 mb-5 flex-wrap">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-                  <Share2 className="w-5 h-5 text-blue-600" />
-                  Social Media Connect
-                </h2>
-                <p className="text-sm text-slate-500 mt-1">
-                  {socialLoading
-                    ? 'Checking your connected accounts...'
-                    : `${connectedCount} of ${PLATFORMS.length} platforms connected for your account. Each user's accounts are private to them.`}
-                </p>
+          <div className="card p-5 sm:p-6">
+            <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="icon-tile">
+                  <Share2 className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="section-title">Social Media Connect</h2>
+                  <p className="mt-0.5 text-sm text-slate-500">
+                    {socialLoading
+                      ? 'Checking your connected accounts...'
+                      : `${connectedCount} of ${PLATFORMS.length} platforms connected for your account. Each user's accounts are private to them.`}
+                  </p>
+                </div>
               </div>
-              <Link href="/social" className="text-sm font-medium text-blue-600 hover:text-blue-800 flex items-center gap-1">
-                Manage &amp; publish <ExternalLink className="w-3.5 h-3.5" />
+              <Link href="/social" className="btn-secondary btn-sm">
+                Manage &amp; publish <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
 
             {socialError && (
-              <div className="mb-4 p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-sm flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+              <div className="alert-warning mb-4">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{socialError}</span>
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {PLATFORMS.map((p) => {
                 const list = accountsFor(p.key);
-                const isConfigured = configured ? configured[p.key] : false;
+                const isConfigured = configured ? Boolean(configured[p.key]) : false;
                 const connected = list.length > 0;
                 const Icon = p.icon;
-                const isSoon = p.key === 'linkedin' && !connected;
-                if (isSoon) {
-                  return (
-                    <div key={p.key} className="rounded-xl border border-slate-200 p-4 flex flex-col">
-                      <div className="flex items-center justify-between mb-3">
-                        <div className={`w-10 h-10 rounded-lg border flex items-center justify-center ${p.color}`}>
-                          <Icon className="w-5 h-5" />
-                        </div>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
-                          Coming Soon
-                        </span>
-                      </div>
-                      <div className="font-semibold text-slate-900 text-sm">{p.label}</div>
-                      <div className="text-xs text-slate-500 mt-0.5 mb-3">{p.hint}</div>
-                      <div className="mt-auto">
-                        <div className="text-[11px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5">
-                          LinkedIn connection abhi Coming Soon hai. Facebook, Instagram aur YouTube pe publishing pe koi
-                          asar nahi.
-                        </div>
-                      </div>
-                    </div>
-                  );
-                }
                 return (
-                  <div key={p.key} className="rounded-xl border border-slate-200 p-4 flex flex-col">
-                    <div className="flex items-center justify-between mb-3">
-                      <div className={`w-10 h-10 rounded-lg border flex items-center justify-center ${p.color}`}>
-                        <Icon className="w-5 h-5" />
+                  <div key={p.key} className="card card-hover flex flex-col p-4 sm:p-5">
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <div className={`flex h-11 w-11 items-center justify-center rounded-xl border ${p.tile}`}>
+                        <Icon className="h-5 w-5" />
                       </div>
                       {socialLoading ? (
                         <span className="text-xs text-slate-400">Checking...</span>
                       ) : connected ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 border border-green-200">
-                          <CheckCircle2 className="w-3 h-3" /> Connected
+                        <span className="badge border-emerald-200 bg-emerald-50 text-emerald-700">
+                          <CheckCircle2 className="h-3 w-3" /> Connected
                         </span>
                       ) : isConfigured ? (
-                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
-                          Not connected
-                        </span>
+                        <span className="badge border-slate-200 bg-slate-50 text-slate-600">Not connected</span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 border border-amber-200">
-                          Not configured
-                        </span>
+                        <span className="badge border-amber-200 bg-amber-50 text-amber-800">Not configured</span>
                       )}
                     </div>
-                    <div className="font-semibold text-slate-900 text-sm">{p.label}</div>
-                    <div className="text-xs text-slate-500 mt-0.5 mb-3">{p.hint}</div>
+                    <div className="text-sm font-bold text-slate-900">{p.label}</div>
+                    <div className="mb-3 mt-0.5 text-xs text-slate-500">{p.hint}</div>
 
                     <div className="mt-auto">
                       {socialLoading ? (
-                        <div className="h-9 rounded-md bg-slate-100 animate-pulse" />
+                        <div className="h-9 animate-pulse rounded-lg bg-slate-100" />
                       ) : connected ? (
                         <div className="space-y-2">
                           {list.map((a) => (
-                            <div key={a.id} className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-md px-2 py-1.5">
-                              <div className="font-medium text-slate-800 truncate">{a.accountName}</div>
+                            <div key={a.id} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                              <div className="truncate font-semibold text-slate-800">{a.accountName}</div>
                               <div className="text-[11px] text-slate-500">
                                 {a.isVerified ? 'Verified' : 'Connected'} · ID {a.accountId || '—'}
                               </div>
@@ -393,9 +391,9 @@ export default function DashboardPage() {
                           <button
                             onClick={() => handleConnect(p.key)}
                             disabled={connecting === p.key || !isConfigured}
-                            className="w-full py-2 px-3 rounded-md text-xs font-medium border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-50 flex items-center justify-center gap-1.5"
+                            className="btn-secondary btn-sm w-full"
                           >
-                            {connecting === p.key ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                            {connecting === p.key ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                             Reconnect
                           </button>
                         </div>
@@ -403,20 +401,20 @@ export default function DashboardPage() {
                         <button
                           onClick={() => handleConnect(p.key)}
                           disabled={connecting === p.key}
-                          className="w-full py-2 px-3 rounded-md text-xs font-medium bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50 flex items-center justify-center gap-1.5"
+                          className={`inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold text-white shadow-sm transition disabled:opacity-50 ${p.button}`}
                         >
-                          {connecting === p.key ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <LinkIcon className="w-3.5 h-3.5" />}
+                          {connecting === p.key ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <LinkIcon className="h-3.5 w-3.5" />}
                           {connecting === p.key ? 'Opening...' : `Connect ${p.label.split(' ')[0]}`}
                         </button>
                       ) : (
-                        <div className="text-[11px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5">
+                        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">
                           {owner ? (
                             <>
                               {p.label} abhi connect nahi hai.{' '}
-                              <Link href="/social?tab=setup#setup-keys" className="font-medium underline">
+                              <Link href="/social?tab=setup#setup-keys" className="font-semibold underline">
                                 Social → Setup &amp; Keys
                               </Link>{' '}
-                              me credentials save karke connect karein.
+                              me Meta App credentials save karke connect karein.
                             </>
                           ) : (
                             <>{p.label} abhi connect nahi hai. Apne owner/admin se connect karne ko kahein.</>
@@ -432,74 +430,96 @@ export default function DashboardPage() {
         </section>
 
         {/* Quick Actions & Recent Content */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-1 space-y-4">
-            <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-              <h2 className="text-sm font-semibold text-slate-900 mb-4 flex items-center gap-2">
-                <Mail className="w-4 h-4" />
-                Quick Actions
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <div className="space-y-4 lg:col-span-1">
+            <section className="card p-5 sm:p-6">
+              <h2 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-900">
+                <Sparkles className="h-4 w-4 text-brand-600" /> Quick Actions
               </h2>
               <div className="space-y-2">
-                <Link href="/content/items/create" className="w-full py-2.5 px-4 border border-slate-200 rounded-lg text-left text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 transition flex items-center gap-2">
-                  <Film className="w-4 h-4" /> Naya content likho
+                <Link
+                  href="/content/items/create"
+                  className="flex w-full items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-left text-sm font-semibold text-brand-800 transition hover:border-brand-300 hover:bg-brand-100"
+                >
+                  <Film className="h-4 w-4" /> Naya content likho
                 </Link>
-                <Link href="/content/generate" className="w-full py-2.5 px-4 border border-slate-200 rounded-lg text-left text-sm font-medium text-slate-500 bg-white hover:bg-slate-50 transition flex items-center gap-2">
-                  <Film className="w-4 h-4" /> AI Generator
-                  <span className="ml-auto px-1.5 py-0 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-semibold uppercase">
-                    Coming Soon
-                  </span>
+                <Link
+                  href="/content/items"
+                  className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  <LayoutDashboard className="h-4 w-4" /> Content library
                 </Link>
-                <Link href="/content/items" className="w-full py-2.5 px-4 border border-slate-200 rounded-lg text-left text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 transition flex items-center gap-2">
-                  <LayoutDashboard className="w-4 h-4" /> Content library (FMCG &amp; Medical)
+                <Link
+                  href="/leads"
+                  className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  <Users className="h-4 w-4" /> Leads
                 </Link>
-                <Link href="/leads" className="w-full py-2.5 px-4 border border-slate-200 rounded-lg text-left text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 transition flex items-center gap-2">
-                  <Users className="w-4 h-4" /> Leads
+                <Link
+                  href="/approvals"
+                  className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  <MessageCircle className="h-4 w-4" /> WhatsApp approvals
                 </Link>
-                <Link href="/approvals" className="w-full py-2.5 px-4 border border-slate-200 rounded-lg text-left text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 transition flex items-center gap-2">
-                  <MessageCircle className="w-4 h-4" /> WhatsApp approvals
+                <Link
+                  href="/content"
+                  className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  <Mail className="h-4 w-4" /> Content hub
                 </Link>
               </div>
             </section>
           </div>
 
           <div className="lg:col-span-2">
-            <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-              <h2 className="text-sm font-semibold text-slate-900 mb-4 flex items-center gap-2">
-                <LayoutDashboard className="w-4 h-4" />
-                Recent Content
-              </h2>
+            <section className="card overflow-hidden">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-4 sm:px-6">
+                <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                  <LayoutDashboard className="h-4 w-4 text-brand-600" /> Recent Content
+                </h2>
+                <Link href="/content/items" className="text-xs font-semibold text-brand-600 hover:underline">
+                  View all
+                </Link>
+              </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-slate-50">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-100 bg-slate-50/80">
                     <tr>
-                      <th className="px-4 py-3 font-medium text-slate-500">Title</th>
-                      <th className="px-4 py-3 font-medium text-slate-500">Platforms</th>
-                      <th className="px-4 py-3 font-medium text-slate-500">Type</th>
-                      <th className="px-4 py-3 font-medium text-slate-500">Status</th>
+                      <th className="th">Title</th>
+                      <th className="th">Platforms</th>
+                      <th className="th">Type</th>
+                      <th className="th">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200">
+                  <tbody className="divide-y divide-slate-100">
                     {recent.map((item) => {
-                      const st = STATUS_STYLES[item.status] || { label: item.status.replace(/_/g, ' '), color: 'bg-slate-100 text-slate-700 border-slate-200' };
+                      const st = STATUS_STYLES[item.status] || {
+                        label: item.status.replace(/_/g, ' '),
+                        color: 'bg-slate-100 text-slate-700 border-slate-200',
+                      };
                       return (
-                        <tr key={item.id} className="hover:bg-slate-50 transition">
+                        <tr key={item.id} className="transition hover:bg-slate-50/70">
                           <td className="px-4 py-3">
-                            <Link href={`/content/items/${item.id}`} className="text-slate-900 hover:text-blue-600 font-medium">
+                            <Link href={`/content/items/${item.id}`} className="font-semibold text-slate-900 hover:text-brand-700">
                               {item.title}
                             </Link>
                           </td>
-                          <td className="px-4 py-3 text-slate-600 capitalize">{item.platform}</td>
-                          <td className="px-4 py-3 text-slate-600 capitalize">{item.type}</td>
+                          <td className="px-4 py-3 capitalize text-slate-600">{item.platform}</td>
+                          <td className="px-4 py-3 capitalize text-slate-600">{item.type}</td>
                           <td className="px-4 py-3">
-                            <span className={`px-2 py-1 rounded-full text-xs font-medium border whitespace-nowrap ${st.color}`}>{st.label}</span>
+                            <span className={`badge whitespace-nowrap ${st.color}`}>{st.label}</span>
                           </td>
                         </tr>
                       );
                     })}
                     {recent.length === 0 && (
                       <tr>
-                        <td colSpan={4} className="px-6 py-8 text-center text-slate-500">
-                          No content yet. Seed the FMCG/Medical library or generate your first content.
+                        <td colSpan={4} className="px-6 py-10 text-center text-sm text-slate-500">
+                          No content yet.{' '}
+                          <Link href="/content/items/create" className="font-semibold text-brand-600 hover:underline">
+                            Pehla content likhein
+                          </Link>
+                          .
                         </td>
                       </tr>
                     )}

@@ -9,12 +9,7 @@ export type PreviewPlatform =
   | 'google_ads'
   | 'meta_ads';
 
-export const SOCIAL_PREVIEW_PLATFORMS: PreviewPlatform[] = [
-  'facebook',
-  'instagram',
-  'youtube',
-  'linkedin',
-];
+export const SOCIAL_PREVIEW_PLATFORMS: PreviewPlatform[] = ['facebook', 'instagram'];
 
 export const ALL_PREVIEW_PLATFORMS: PreviewPlatform[] = [
   'facebook',
@@ -172,11 +167,14 @@ export function normalizePlatformList(value: any): string[] {
   );
 }
 
+/** Platforms that are live for preview and publishing in the UI. */
+export const LIVE_PREVIEW_PLATFORMS: PreviewPlatform[] = ['facebook', 'instagram'];
+
 export function orderedPlatforms(item: { targetPlatforms?: any }): PreviewPlatform[] {
   const normalized = normalizePlatformList(item?.targetPlatforms);
-  const known = ALL_PREVIEW_PLATFORMS.filter((p) => normalized.includes(p));
-  const extras = normalized.filter((p) => !ALL_PREVIEW_PLATFORMS.includes(p as PreviewPlatform));
-  return [...known, ...(extras as PreviewPlatform[])];
+  // Retired platforms (YouTube / LinkedIn / Ads) stay in saved payloads untouched
+  // but are no longer shown as active preview/publish targets in the UI.
+  return LIVE_PREVIEW_PLATFORMS.filter((p) => normalized.includes(p));
 }
 
 export function latestVersionOf(item: { versions?: PreviewVersion[] } | null | undefined): PreviewVersion | null {

@@ -201,40 +201,37 @@ export default function LeadsPage() {
   const countFor = (s: string) => byStatus.find((x) => x.status === s)?._count?.id || 0;
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className="app-page">
+      <div className="container-app">
         <div className="flex items-start justify-between gap-4 mb-6 flex-wrap">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Lead Management</h1>
-            <p className="text-slate-600 mt-1">
+            <span className="eyebrow">Pipeline</span>
+            <h1 className="page-title mt-1">Lead Management</h1>
+            <p className="page-subtitle">
               Leads captured from Facebook/Instagram, Meta Lead Ads, website and WhatsApp.
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <span className={`px-3 py-1.5 rounded-full text-xs font-medium border ${
+            <span className={`badge px-3 py-1.5 ${
               stats?.scope === 'all'
-                ? 'bg-blue-50 text-blue-800 border-blue-200'
+                ? 'bg-brand-50 text-brand-800 border-brand-200'
                 : 'bg-slate-100 text-slate-700 border-slate-200'
             }`}>
               {stats?.scope === 'all' ? 'Scope: all business leads' : 'Scope: leads assigned to you'}
             </span>
-            <button
-              onClick={load}
-              disabled={loading}
-              className="px-3 py-2 text-sm font-medium border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
+            <button onClick={load} disabled={loading} className="btn-secondary btn-sm">
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
           </div>
         </div>
 
         {notice && (
-          <div role="status" className="mb-4 p-3 rounded-md bg-green-50 border border-green-200 text-green-800 text-sm flex items-start gap-2">
+          <div role="status" className="alert-success mb-4">
             <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" /> <span>{notice}</span>
           </div>
         )}
         {error && (
-          <div role="alert" className="mb-4 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2">
+          <div role="alert" className="alert-error mb-4">
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /> <span>{error}</span>
           </div>
         )}
@@ -249,9 +246,9 @@ export default function LeadsPage() {
             { label: 'Closed Won', value: countFor('CLOSED_WON') },
             { label: 'Conversion Rate', value: `${conversionRate}%` },
           ].map((c) => (
-            <div key={c.label} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">{c.label}</p>
-              <p className="text-2xl font-bold text-slate-900 mt-1">{c.value}</p>
+            <div key={c.label} className="card p-4 sm:p-5">
+              <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">{c.label}</p>
+              <p className="mt-1 font-display text-2xl font-extrabold text-slate-900">{c.value}</p>
             </div>
           ))}
         </div>
@@ -283,12 +280,12 @@ export default function LeadsPage() {
         </div>
 
         {/* Lead List */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="table-shell">
           <div className="p-6">
           <div className="flex justify-between items-end mb-4">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Leads</h2>
-              <p className="text-xs text-slate-500">Click a lead to view activity and AI-suggested responses.</p>
+              <p className="text-xs text-slate-500">Click a lead to view activity and suggested responses.</p>
             </div>
             <span className="text-xs text-slate-500 inline-flex items-center gap-1">
               <Users className="w-3.5 h-3.5" /> {total} found
@@ -377,7 +374,7 @@ export default function LeadsPage() {
 
         {/* Lead Detail / Activity Panel */}
         {selectedLead && (
-          <div className="mt-6 bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
+          <div className="card mt-6 p-5 sm:p-6">
             <div className="flex justify-between items-start mb-5 gap-4">
               <div>
                 <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
@@ -420,7 +417,7 @@ export default function LeadsPage() {
                   <MessageCircle className="w-4 h-4" /> Suggested responses &amp; activity
                 </h3>
                 <p className="text-xs text-slate-500 mt-1">
-                  AI suggestions are never sent automatically. {canApprove ? 'As owner/admin you can approve and send them via WhatsApp.' : 'Only an owner or admin can approve and send a suggested response.'}
+                  Suggestions are never sent automatically. {canApprove ? 'As owner/admin you can approve and send them via WhatsApp.' : 'Only an owner or admin can approve and send a suggested response.'}
                 </p>
               </div>
 
@@ -442,7 +439,7 @@ export default function LeadsPage() {
                     <button
                       onClick={() => suggestResponse(selectedLead.id, inbound)}
                       disabled={busyId === 'suggest'}
-                      className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-lg disabled:opacity-50 inline-flex items-center justify-center gap-2"
+                      className="btn-primary btn-sm sm:px-4 sm:py-2.5"
                     >
                       {busyId === 'suggest' ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageCircle className="w-4 h-4" />}
                       Suggest response

@@ -16,9 +16,30 @@ const nextConfig = {
     return [
       {
         // Standalone Media library page is retired. Media is managed per content
-        // item and AI image/video generation lives in /content/generate?tab=media.
+        // item (Media Library or computer upload).
         source: '/media',
         destination: '/content/items',
+        permanent: false,
+      },
+      {
+        // Retired feature routes now live only on the Coming Soon roadmap tab.
+        source: '/content/generate',
+        destination: '/coming-soon',
+        permanent: false,
+      },
+      {
+        source: '/content/generate/:path*',
+        destination: '/coming-soon',
+        permanent: false,
+      },
+      {
+        source: '/ads',
+        destination: '/coming-soon',
+        permanent: false,
+      },
+      {
+        source: '/ads/:path*',
+        destination: '/coming-soon',
         permanent: false,
       },
     ];

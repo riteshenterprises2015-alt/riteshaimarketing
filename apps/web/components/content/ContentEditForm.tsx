@@ -16,7 +16,7 @@ import {
 import { api } from '@/lib/api';
 import MediaSourcePicker from './MediaSourcePicker';
 import {
-  CONTENT_FORMATS,
+  CONTENT_FORMAT_OPTIONS,
   PLATFORMS,
   SEGMENTS,
 } from '@/lib/content-options';
@@ -32,7 +32,7 @@ import ContentMedia, { isVideoMedia, resolveMediaSrc } from './ContentMedia';
 type ChangeHandler = (message: string) => Promise<PreviewItem | null | void> | PreviewItem | null | void;
 
 /* -------------------------------------------------------------------------- */
-/* Media manager: Media Library / Computer upload / AI generate / external    */
+/* Media manager: Media Library / Computer upload / external                  */
 /* URL attach, remove, preview. Shared by the Edit tab and the Media tab.     */
 /* -------------------------------------------------------------------------- */
 
@@ -129,7 +129,7 @@ export function ContentMediaManager({
           <Link2 className="w-4 h-4" /> Ya external image / video URL attach karein
         </h3>
         <label htmlFor="attach-media-url" className="block text-xs font-medium text-slate-600">
-          Image / video URL (YouTube / Vimeo links supported)
+          Image / video URL
         </label>
         <div className="flex flex-wrap gap-2">
           <input
@@ -140,7 +140,7 @@ export function ContentMediaManager({
             onKeyDown={(e) => {
               if (e.key === 'Enter') e.preventDefault();
             }}
-            placeholder="https://.../image.jpg, https://.../video.mp4 or https://youtube.com/shorts/..."
+            placeholder="https://.../image.jpg or https://.../video.mp4"
             className="flex-1 min-w-[180px] px-3 py-2 border border-slate-300 rounded-md bg-white text-sm"
           />
           <select
@@ -165,9 +165,8 @@ export function ContentMediaManager({
           </button>
         </div>
         <p className="text-[11px] text-slate-500">
-          Videos without a file extension (CDN links) should be attached as type <strong>Video</strong>. YouTube
-          Shorts / watch / youtu.be and Vimeo links are auto-detected as Video and play inline in the preview.
-          Preview shows the full image/video, never cropped.
+          Videos without a file extension (CDN links) should be attached as type <strong>Video</strong>. Preview shows
+          the full image/video, never cropped.
         </p>
         <p className="text-[11px] text-slate-500">
           Any media change clears earlier approval. On already-live content it also creates a new DRAFT version — the
@@ -234,7 +233,7 @@ export function ContentMediaManager({
                 )}
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs text-slate-500 break-all">
-                    {m.originalName || m.fileUrl || (m.provider === 'fal' ? 'AI generated media' : m.id)}
+                    {m.originalName || m.fileUrl || m.id}
                   </p>
                   {src && (
                     <a
@@ -358,11 +357,8 @@ export default function ContentEditForm({
   };
 
   const togglePlatform = (value: string) => {
-    const meta = PLATFORMS.find((p) => p.value === value);
     setForm((prev) => {
       const has = prev.platforms.includes(value);
-      // Coming Soon platforms can be kept/removed on existing content but not newly added.
-      if (meta?.comingSoon && !has) return prev;
       if (has && prev.platforms.length === 1) return prev; // keep at least one platform
       return {
         ...prev,
@@ -524,7 +520,7 @@ export default function ContentEditForm({
               onChange={(e) => set('format', e.target.value)}
               className={inputClass}
             >
-              {CONTENT_FORMATS.map((f) => (
+              {CONTENT_FORMAT_OPTIONS.map((f) => (
                 <option key={f.value} value={f.value}>
                   {f.label}
                 </option>
@@ -589,7 +585,6 @@ export default function ContentEditForm({
             <div className="flex flex-wrap gap-2" data-platform-picker>
               {PLATFORMS.map((p) => {
                 const active = form.platforms.includes(p.value);
-                const soon = !!p.comingSoon && !active;
                 return (
                   <button
                     key={p.value}
@@ -597,29 +592,20 @@ export default function ContentEditForm({
                     onClick={() => togglePlatform(p.value)}
                     data-platform-toggle={p.value}
                     aria-pressed={active}
-                    disabled={soon}
-                    title={soon ? 'LinkedIn connection abhi Coming Soon hai' : undefined}
-                    className={`px-3 py-1.5 rounded-full text-xs font-medium border transition inline-flex items-center gap-1.5 ${
-                      soon
-                        ? 'bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed'
-                        : active
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                      active
+                        ? 'border-slate-900 bg-slate-900 text-white'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                     }`}
                   >
                     {p.label}
-                    {soon && (
-                      <span className="px-1 py-0 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-semibold uppercase">
-                        Soon
-                      </span>
-                    )}
                   </button>
                 );
               })}
             </div>
             <p className="text-[11px] text-slate-500 mt-1">
-              Platform previews aur publishing targets isi selection ko follow karte hain. LinkedIn connection abhi
-              Coming Soon hai (purane LinkedIn content ka selection safe rahega).
+              Facebook aur Instagram abhi live hain. Platform previews aur publishing targets isi selection ko follow
+              karte hain.
             </p>
           </div>
         </div>
@@ -686,16 +672,6 @@ export default function ContentEditForm({
               placeholder="#MargERP #FMCG"
             />
           </div>
-          <div>
-            <FieldLabel htmlFor="edit-image-prompt">Image prompt</FieldLabel>
-            <input
-              id="edit-image-prompt"
-              value={form.imagePrompt}
-              onChange={(e) => set('imagePrompt', e.target.value)}
-              className={inputClass}
-              placeholder="Prompt used for AI image generation"
-            />
-          </div>
         </div>
       </section>
 
@@ -729,42 +705,6 @@ export default function ContentEditForm({
               className={inputClass}
               placeholder="Leave blank to use the base caption"
             />
-          </div>
-          {form.platforms.includes('linkedin') && (
-            <div>
-              <FieldLabel htmlFor="edit-linkedin-post">LinkedIn post (connection Coming Soon)</FieldLabel>
-              <textarea
-                id="edit-linkedin-post"
-                rows={3}
-                value={form.linkedinPost}
-                onChange={(e) => set('linkedinPost', e.target.value)}
-                className={inputClass}
-                placeholder="Leave blank to use the base caption"
-              />
-            </div>
-          )}
-          <div className="space-y-3">
-            <div>
-              <FieldLabel htmlFor="edit-youtube-title">YouTube title</FieldLabel>
-              <input
-                id="edit-youtube-title"
-                value={form.youtubeTitle}
-                onChange={(e) => set('youtubeTitle', e.target.value)}
-                className={inputClass}
-                placeholder="Leave blank to use the caption"
-              />
-            </div>
-            <div>
-              <FieldLabel htmlFor="edit-youtube-description">YouTube description</FieldLabel>
-              <textarea
-                id="edit-youtube-description"
-                rows={2}
-                value={form.youtubeDescription}
-                onChange={(e) => set('youtubeDescription', e.target.value)}
-                className={inputClass}
-                placeholder="Leave blank to use the caption"
-              />
-            </div>
           </div>
         </div>
       </section>

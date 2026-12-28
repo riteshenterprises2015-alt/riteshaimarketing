@@ -10,15 +10,14 @@ import {
   Shield,
   LayoutDashboard,
   BarChart3,
-  Film,
   MessageCircle,
-  Target,
   Share2,
   Users,
   Mail,
   CalendarClock,
   HelpCircle,
   UserCheck,
+  Rocket,
 } from 'lucide-react';
 import { removeToken, getUser, isAuthenticated, AuthUser } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -27,28 +26,27 @@ const NAV_ITEMS: Array<{
   name: string;
   href: string;
   icon: any;
-  soon?: boolean;
+  highlight?: boolean;
   adminOnly?: boolean;
 }> = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { name: 'Leads', href: '/leads', icon: Users },
   { name: 'Content', href: '/content', icon: Mail },
   { name: 'Schedule', href: '/schedule', icon: CalendarClock },
-  { name: 'AI Generator', href: '/content/generate', icon: Film, soon: true },
   { name: 'Social', href: '/social', icon: Share2 },
   { name: 'Approvals', href: '/approvals', icon: MessageCircle },
   { name: 'Analytics', href: '/analytics', icon: BarChart3 },
-  { name: 'Ads', href: '/ads', icon: Target },
   { name: 'Login Records', href: '/admin/login-records', icon: UserCheck, adminOnly: true },
+  { name: 'Coming Soon', href: '/coming-soon', icon: Rocket, highlight: true },
   { name: 'Settings', href: '/settings', icon: Shield },
   { name: 'Help', href: '/help', icon: HelpCircle },
 ];
 
 const ROLE_COLORS: Record<string, string> = {
-  OWNER: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
-  ADMIN: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
-  MARKETER: 'bg-blue-500/20 text-blue-300 border-blue-500/40',
-  VIEWER: 'bg-slate-500/20 text-slate-300 border-slate-500/40',
+  OWNER: 'bg-amber-400/15 text-amber-300 border-amber-400/30',
+  ADMIN: 'bg-violet-400/15 text-violet-300 border-violet-400/30',
+  MARKETER: 'bg-sky-400/15 text-sky-300 border-sky-400/30',
+  VIEWER: 'bg-slate-400/15 text-slate-300 border-slate-400/30',
 };
 
 export default function Navbar() {
@@ -60,6 +58,7 @@ export default function Navbar() {
   useEffect(() => {
     if (isAuthenticated()) setUser(getUser());
     else setUser(null);
+    setOpen(false);
   }, [pathname]);
 
   const signOut = async () => {
@@ -73,114 +72,162 @@ export default function Navbar() {
     router.replace('/login');
   };
 
-  const isActive = (href: string) =>
-    href === '/content'
-      ? pathname === '/content' || pathname.startsWith('/content/topics') || pathname.startsWith('/content/items')
-      : pathname === href || pathname.startsWith(`${href}/`);
+  const isActive = (href: string) => {
+    if (href === '/content') {
+      return (
+        pathname === '/content' ||
+        pathname.startsWith('/content/topics') ||
+        pathname.startsWith('/content/items')
+      );
+    }
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
 
   const role = String(user?.role || '').toUpperCase();
   const isAdminOrOwner = role === 'OWNER' || role === 'ADMIN';
   const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdminOrOwner);
+  const initials = (user?.fullName || user?.email || 'R')
+    .split(/\s+/)
+    .map((p) => p[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
 
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 border-b border-slate-700 bg-slate-900/95 backdrop-blur">
-      <div className="max-w-[1600px] mx-auto px-3 sm:px-5">
-        <div className="flex items-center justify-between h-16 gap-3">
-          <Link href="/dashboard" className="flex items-center gap-2 shrink-0">
-            <div className="w-8 h-8 bg-blue-500 rounded-lg flex items-center justify-center text-white font-bold">R</div>
-            <span className="hidden sm:inline text-base font-bold tracking-tight text-white whitespace-nowrap">
-              Ritesh AI Marketing
+    <nav className="nav-glass fixed inset-x-0 top-0 z-50 border-b border-white/10 shadow-nav backdrop-blur-xl">
+      <div className="mx-auto max-w-[1600px] px-3 sm:px-5">
+        <div className="flex h-16 items-center justify-between gap-3">
+          {/* Brand */}
+          <Link href="/dashboard" className="group flex shrink-0 items-center gap-2.5" aria-label="Ritesh AI Marketing home">
+            <span className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-brand-gradient text-base font-extrabold text-white shadow-brand ring-1 ring-white/20 transition group-hover:brightness-110">
+              R
+              <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-slate-950" />
+            </span>
+            <span className="hidden flex-col leading-none xl:flex">
+              <span className="text-[15px] font-bold tracking-tight text-white">Ritesh AI Marketing</span>
+              <span className="mt-1 text-[10px] font-medium uppercase tracking-[0.18em] text-slate-400">
+                Ritesh Enterprises
+              </span>
             </span>
           </Link>
 
           {/* Desktop nav */}
-          <div className="hidden lg:flex items-center gap-1 xl:gap-2 overflow-x-auto">
-            {visibleItems.map((item) => (
-              <Link
-                key={item.name}
-                href={item.href}
-                className={`px-2.5 py-2 rounded-md text-[13px] font-medium transition flex items-center gap-1.5 whitespace-nowrap ${
-                  isActive(item.href)
-                    ? 'bg-slate-700/80 text-white'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                }`}
-              >
-                <item.icon className="w-4 h-4" />
-                {item.name}
-                {item.soon && (
-                  <span className="px-1 py-0 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[9px] font-semibold uppercase">
-                    Soon
-                  </span>
-                )}
-              </Link>
-            ))}
+          <div className="hidden min-w-0 flex-1 items-center justify-center gap-0.5 lg:flex">
+            {visibleItems.map((item) => {
+              const active = isActive(item.href);
+              return (
+                <Link
+                  key={item.name}
+                  href={item.href}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-[12.5px] font-medium transition xl:px-2.5 xl:text-[13px] ${
+                    active
+                      ? 'bg-white/10 text-white shadow-inner ring-1 ring-white/15'
+                      : item.highlight
+                        ? 'text-amber-200 hover:bg-amber-400/10 hover:text-amber-100'
+                        : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                  }`}
+                >
+                  <item.icon
+                    className={`hidden h-4 w-4 shrink-0 xl:block ${
+                      active ? 'text-brand-200' : item.highlight ? 'text-amber-300' : 'text-slate-400'
+                    }`}
+                  />
+                  {item.name}
+                  {item.highlight && !active ? (
+                    <span className="ml-0.5 h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+                  ) : null}
+                </Link>
+              );
+            })}
           </div>
 
-          <div className="hidden lg:flex items-center gap-3 shrink-0">
+          {/* User */}
+          <div className="hidden shrink-0 items-center gap-2.5 lg:flex">
             {user && (
               <div className="flex items-center gap-2">
+                <div className="hidden h-8 w-8 items-center justify-center rounded-full bg-white/10 text-[11px] font-bold text-white ring-1 ring-white/15 xl:flex">
+                  {initials || 'R'}
+                </div>
                 <div className="text-right leading-tight">
-                  <div className="text-xs font-medium text-white max-w-[140px] truncate">{user.fullName}</div>
+                  <div className="max-w-[120px] truncate text-xs font-semibold text-white">{user.fullName}</div>
                   <span
-                    className={`inline-block mt-0.5 px-1.5 py-0 rounded border text-[10px] font-semibold ${
-                      ROLE_COLORS[String(user.role).toUpperCase()] || ROLE_COLORS.VIEWER
+                    className={`mt-0.5 inline-block rounded border px-1.5 py-0 text-[9px] font-bold tracking-wide ${
+                      ROLE_COLORS[role] || ROLE_COLORS.VIEWER
                     }`}
                   >
-                    {String(user.role).toUpperCase()}
+                    {role || 'USER'}
                   </span>
                 </div>
               </div>
             )}
             <button
               onClick={signOut}
-              className="text-sm font-medium text-slate-300 hover:text-red-400 transition flex items-center gap-1.5"
+              className="rounded-lg p-2 text-slate-300 transition hover:bg-white/10 hover:text-red-300"
               title="Sign out"
+              aria-label="Sign out"
             >
-              <LogOut className="w-4 h-4" />
-              <span className="hidden xl:inline">Sign out</span>
+              <LogOut className="h-4 w-4" />
             </button>
           </div>
 
+          {/* Mobile toggle */}
           <button
             onClick={() => setOpen(!open)}
-            className="lg:hidden text-slate-300 hover:text-white p-1"
+            className="rounded-lg p-2 text-slate-300 transition hover:bg-white/10 hover:text-white lg:hidden"
             aria-label="Toggle menu"
+            aria-expanded={open}
           >
-            {open ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+            {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
           </button>
         </div>
       </div>
 
+      {/* Mobile menu */}
       {open && (
-        <div className="lg:hidden bg-slate-900 border-t border-slate-700 px-4 py-3 max-h-[calc(100vh-4rem)] overflow-y-auto">
+        <div className="nav-glass max-h-[calc(100vh-4rem)] overflow-y-auto border-t border-white/10 px-4 pb-4 pt-3 lg:hidden">
           {user && (
-            <div className="pb-3 mb-2 border-b border-slate-700 text-xs text-slate-300">
-              {user.fullName} · <span className="font-semibold text-white">{String(user.role).toUpperCase()}</span>
+            <div className="mb-3 flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-gradient text-xs font-bold text-white">
+                {initials || 'R'}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-white">{user.fullName}</p>
+                <p className="text-[11px] font-medium text-slate-400">
+                  {role || 'USER'} · {user.email}
+                </p>
+              </div>
             </div>
           )}
-          {visibleItems.map((item) => (
-            <Link
-              key={item.name}
-              href={item.href}
-              onClick={() => setOpen(false)}
-              className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded-md transition ${
-                isActive(item.href) ? 'bg-slate-800 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-              }`}
-            >
-              <item.icon className="w-4 h-4" />
-              {item.name}
-              {item.soon && (
-                <span className="px-1.5 py-0 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[10px] font-semibold uppercase">
-                  Soon
-                </span>
-              )}
-            </Link>
-          ))}
+          <div className="grid grid-cols-2 gap-1.5">
+            {visibleItems.map((item) => {
+              const active = isActive(item.href);
+              return (
+                <Link
+                  key={item.name}
+                  href={item.href}
+                  onClick={() => setOpen(false)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                    active
+                      ? 'bg-white/10 text-white ring-1 ring-white/15'
+                      : item.highlight
+                        ? 'text-amber-200 hover:bg-white/5'
+                        : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                  }`}
+                >
+                  <item.icon className="h-4 w-4 shrink-0" />
+                  {item.name}
+                </Link>
+              );
+            })}
+          </div>
           <button
             onClick={signOut}
-            className="mt-2 flex items-center gap-2 w-full px-3 py-2.5 text-sm font-medium text-red-400 hover:bg-slate-800 rounded-md transition"
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-red-400/20 bg-red-500/10 px-3 py-2.5 text-sm font-semibold text-red-300 transition hover:bg-red-500/20"
           >
-            <LogOut className="w-4 h-4" /> Sign out
+            <LogOut className="h-4 w-4" /> Sign out
           </button>
         </div>
       )}

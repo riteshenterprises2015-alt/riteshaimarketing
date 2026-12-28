@@ -49,20 +49,21 @@ export default function CreateTopicPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
-        <Link href="/content/topics" className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 mb-6">
+    <div className="app-page">
+      <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+        <Link href="/content/topics" className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-slate-600 transition hover:text-brand-700">
           <ArrowLeft className="w-4 h-4" /> Back to Topics
         </Link>
 
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 sm:p-8">
-          <h1 className="text-xl font-bold text-slate-900 mb-1">Add New Topic</h1>
-          <p className="text-sm text-slate-500 mb-6">
+        <div className="card p-6 sm:p-8">
+          <span className="eyebrow">Content planning</span>
+          <h1 className="page-title mb-1 mt-1">Add New Topic</h1>
+          <p className="mb-6 text-sm text-slate-500">
             Topics group content for a segment (e.g. FMCG distribution, Medical/pharma retail).
           </p>
 
           {error && (
-            <div className="mb-5 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2">
+            <div className="alert-error mb-5">
               <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /> <span>{error}</span>
             </div>
           )}
@@ -143,19 +144,15 @@ export default function CreateTopicPage() {
                 onChange={(e) => setKeywords(e.target.value)}
               />
               <p className="text-xs text-slate-500 mt-1">
-                Keywords help the AI generator produce relevant content for this topic.
+                Keywords se is topic ka content search aur organize karna aasan hota hai.
               </p>
             </div>
 
             <div className="flex justify-end gap-3 pt-2">
-              <Link href="/content/topics" className="px-5 py-2 border border-slate-300 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-50">
+              <Link href="/content/topics" className="btn-ghost">
                 Cancel
               </Link>
-              <button
-                type="submit"
-                disabled={loading}
-                className="px-6 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-md disabled:opacity-50 transition"
-              >
+              <button type="submit" disabled={loading} className="btn-primary">
                 {loading ? 'Creating...' : 'Create Topic'}
               </button>
             </div>

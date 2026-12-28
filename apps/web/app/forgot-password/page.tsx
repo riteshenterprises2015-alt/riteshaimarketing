@@ -135,16 +135,20 @@ export default function ForgotPasswordPage() {
     !!status && !status.emailConfigured && !status.recoveryCodeEnabled;
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-10">
-      <div className="max-w-lg w-full bg-white rounded-xl shadow-lg border border-slate-200 p-8">
-        <div className="text-center mb-7">
-          <div className="inline-flex items-center justify-center w-12 h-12 bg-blue-600 rounded-lg mb-3">
+    <div className="relative min-h-screen flex items-center justify-center overflow-hidden bg-slate-950 px-4 py-12">
+      <div className="pointer-events-none absolute inset-0 bg-grid-dark opacity-60" aria-hidden="true" />
+      <div
+        className="pointer-events-none absolute -top-32 left-1/2 h-[420px] w-[680px] -translate-x-1/2 rounded-full bg-indigo-600/30 blur-3xl"
+        aria-hidden="true"
+      />
+      <div className="relative w-full max-w-lg rounded-3xl border border-white/10 bg-white p-7 shadow-2xl sm:p-8">
+        <div className="mb-7 text-center">
+          <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 shadow-brand">
             <KeyRound className="w-6 h-6 text-white" />
           </div>
-          <h1 className="text-2xl font-bold text-slate-900">Forgot password</h1>
-          <p className="text-slate-600 text-sm mt-2">
-            Reset your Ritesh AI Marketing account password
-          </p>
+          <span className="eyebrow">Account recovery</span>
+          <h1 className="page-title mt-1">Forgot password</h1>
+          <p className="mt-1 text-sm text-slate-500">Reset your Ritesh AI Marketing account password</p>
         </div>
 
         {statusLoading ? (
@@ -163,7 +167,7 @@ export default function ForgotPasswordPage() {
             <button
               type="button"
               onClick={loadStatus}
-              className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="btn-secondary w-full"
             >
               <RefreshCw className="w-4 h-4" /> Try again
             </button>
@@ -193,7 +197,7 @@ export default function ForgotPasswordPage() {
             </div>
             <Link
               href={`/login?reset=1&email=${encodeURIComponent(email.trim())}`}
-              className="mt-4 w-full flex justify-center py-3 px-4 rounded-lg text-sm font-medium text-white bg-slate-900 hover:bg-slate-800"
+              className="btn-primary mt-4 w-full py-3"
             >
               Go to Sign in
             </Link>
@@ -236,7 +240,7 @@ export default function ForgotPasswordPage() {
                   {status.resetTtlMinutes || 30} minutes).
                 </p>
                 <div>
-                  <label htmlFor="forgot-email" className="block text-sm font-medium text-slate-700 mb-1">
+                  <label htmlFor="forgot-email" className="label">
                     Email address
                   </label>
                   <div className="relative">
@@ -247,7 +251,7 @@ export default function ForgotPasswordPage() {
                       type="email"
                       required
                       autoComplete="email"
-                      className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                      className="input pl-10 pr-4"
                       placeholder="ragrawal183@gmail.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
@@ -291,7 +295,7 @@ export default function ForgotPasswordPage() {
                   id="forgot-email-submit"
                   type="submit"
                   disabled={emailBusy}
-                  className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-lg shadow-sm text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                  className="btn-primary w-full py-3"
                 >
                   {emailBusy ? (
                     <>
@@ -316,7 +320,7 @@ export default function ForgotPasswordPage() {
                 </div>
 
                 <div>
-                  <label htmlFor="recovery-email" className="block text-sm font-medium text-slate-700 mb-1">
+                  <label htmlFor="recovery-email" className="label">
                     Owner account email
                   </label>
                   <div className="relative">
@@ -327,7 +331,7 @@ export default function ForgotPasswordPage() {
                       type="email"
                       required
                       autoComplete="email"
-                      className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                      className="input pl-10 pr-4"
                       placeholder="ragrawal183@gmail.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
@@ -336,7 +340,7 @@ export default function ForgotPasswordPage() {
                 </div>
 
                 <div>
-                  <label htmlFor="recovery-code" className="block text-sm font-medium text-slate-700 mb-1">
+                  <label htmlFor="recovery-code" className="label">
                     Recovery code
                   </label>
                   <div className="relative">
@@ -348,7 +352,7 @@ export default function ForgotPasswordPage() {
                       required
                       autoComplete="off"
                       spellCheck={false}
-                      className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 font-mono focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                      className="input pl-10 pr-4 font-mono"
                       placeholder="RTSH-XXXX-XXXX-XXXX-XXXX"
                       value={recoveryCode}
                       onChange={(e) => setRecoveryCode(e.target.value)}
@@ -361,7 +365,7 @@ export default function ForgotPasswordPage() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="reset-new-password" className="block text-sm font-medium text-slate-700 mb-1">
+                    <label htmlFor="reset-new-password" className="label">
                       New password
                     </label>
                     <div className="relative">
@@ -373,7 +377,7 @@ export default function ForgotPasswordPage() {
                         required
                         minLength={8}
                         autoComplete="new-password"
-                        className="w-full pl-10 pr-10 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                        className="input pl-10 pr-10"
                         placeholder="Min 8 characters"
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
@@ -389,7 +393,7 @@ export default function ForgotPasswordPage() {
                     </div>
                   </div>
                   <div>
-                    <label htmlFor="reset-confirm-password" className="block text-sm font-medium text-slate-700 mb-1">
+                    <label htmlFor="reset-confirm-password" className="label">
                       Confirm password
                     </label>
                     <div className="relative">
@@ -401,7 +405,7 @@ export default function ForgotPasswordPage() {
                         required
                         minLength={8}
                         autoComplete="new-password"
-                        className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                        className="input pl-10 pr-4"
                         placeholder="Re-enter password"
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
@@ -424,7 +428,7 @@ export default function ForgotPasswordPage() {
                   id="recovery-submit"
                   type="submit"
                   disabled={recoveryBusy}
-                  className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-lg shadow-sm text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                  className="btn-primary w-full py-3"
                 >
                   {recoveryBusy ? (
                     <>
@@ -440,7 +444,7 @@ export default function ForgotPasswordPage() {
         )}
 
         <p className="mt-6 text-center text-sm text-slate-600">
-          <Link href="/login" className="inline-flex items-center gap-1 font-medium text-blue-600 hover:text-blue-500">
+          <Link href="/login" className="inline-flex items-center gap-1 font-semibold text-brand-600 hover:text-brand-700">
             <ArrowLeft className="w-3.5 h-3.5" /> Back to Sign in
           </Link>
         </p>

@@ -74,16 +74,20 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-10">
-      <div className="max-w-lg w-full bg-white rounded-xl shadow-lg border border-slate-200 p-8">
-        <div className="text-center mb-7">
-          <div className="inline-flex items-center justify-center w-12 h-12 bg-blue-600 rounded-lg mb-3">
+    <div className="relative min-h-screen flex items-center justify-center overflow-hidden bg-slate-950 px-4 py-12">
+      <div className="pointer-events-none absolute inset-0 bg-grid-dark opacity-60" aria-hidden="true" />
+      <div
+        className="pointer-events-none absolute -top-32 left-1/2 h-[420px] w-[680px] -translate-x-1/2 rounded-full bg-indigo-600/30 blur-3xl"
+        aria-hidden="true"
+      />
+      <div className="relative w-full max-w-lg rounded-3xl border border-white/10 bg-white p-7 shadow-2xl sm:p-8">
+        <div className="mb-7 text-center">
+          <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 shadow-brand">
             <UserPlus className="w-6 h-6 text-white" />
           </div>
-          <h1 className="text-2xl font-bold text-slate-900">Create account</h1>
-          <p className="text-slate-600 text-sm mt-2">
-            Ritesh Enterprises — AI Marketing Platform
-          </p>
+          <span className="eyebrow">Get started</span>
+          <h1 className="page-title mt-1">Create account</h1>
+          <p className="mt-1 text-sm text-slate-500">Ritesh Enterprises — AI Marketing Platform</p>
         </div>
 
         {error && (
@@ -113,7 +117,7 @@ export default function RegisterPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div>
-            <label htmlFor="fullName" className="block text-sm font-medium text-slate-700 mb-1">
+            <label htmlFor="fullName" className="label">
               Full name *
             </label>
             <div className="relative">
@@ -124,7 +128,7 @@ export default function RegisterPage() {
                 type="text"
                 required
                 autoComplete="name"
-                className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                className="input pl-10 pr-4"
                 placeholder="e.g. Ritesh Kumar"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
@@ -134,7 +138,7 @@ export default function RegisterPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="email" className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="email" className="label">
                 Email address *
               </label>
               <div className="relative">
@@ -145,7 +149,7 @@ export default function RegisterPage() {
                   type="email"
                   required
                   autoComplete="email"
-                  className="w-full pl-10 pr-3 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                  className="input pl-10 pr-3"
                   placeholder="you@company.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -153,7 +157,7 @@ export default function RegisterPage() {
               </div>
             </div>
             <div>
-              <label htmlFor="phone" className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="phone" className="label">
                 WhatsApp number (optional)
               </label>
               <div className="relative">
@@ -163,7 +167,7 @@ export default function RegisterPage() {
                   name="phone"
                   type="tel"
                   autoComplete="tel"
-                  className="w-full pl-10 pr-3 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                  className="input pl-10 pr-3"
                   placeholder="+919604919747"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
@@ -174,7 +178,7 @@ export default function RegisterPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="password" className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="password" className="label">
                 Password *
               </label>
               <div className="relative">
@@ -186,7 +190,7 @@ export default function RegisterPage() {
                   required
                   minLength={8}
                   autoComplete="new-password"
-                  className="w-full pl-10 pr-10 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                  className="input pl-10 pr-10"
                   placeholder="Min 8 characters"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -202,7 +206,7 @@ export default function RegisterPage() {
               </div>
             </div>
             <div>
-              <label htmlFor="confirmPassword" className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="confirmPassword" className="label">
                 Confirm password *
               </label>
               <div className="relative">
@@ -214,7 +218,7 @@ export default function RegisterPage() {
                   required
                   minLength={8}
                   autoComplete="new-password"
-                  className="w-full pl-10 pr-3 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                  className="input pl-10 pr-3"
                   placeholder="Re-enter password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
@@ -224,13 +228,13 @@ export default function RegisterPage() {
           </div>
 
           <div>
-            <label htmlFor="role" className="block text-sm font-medium text-slate-700 mb-1">
+            <label htmlFor="role" className="label">
               Account type
             </label>
             <select
               id="role"
               name="role"
-              className="w-full px-3 py-2.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+              className="input"
               value={role}
               onChange={(e) => setRole(e.target.value)}
             >
@@ -249,7 +253,7 @@ export default function RegisterPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-lg shadow-sm text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition"
+            className="btn-primary w-full py-3"
           >
             {loading ? 'Creating account...' : 'Create account'}
           </button>
@@ -257,7 +261,7 @@ export default function RegisterPage() {
 
         <p className="mt-6 text-center text-sm text-slate-600">
           Already have an account?{' '}
-          <Link href="/login" className="font-medium text-blue-600 hover:text-blue-500">
+          <Link href="/login" className="font-semibold text-brand-600 hover:text-brand-700">
             Sign in
           </Link>
         </p>

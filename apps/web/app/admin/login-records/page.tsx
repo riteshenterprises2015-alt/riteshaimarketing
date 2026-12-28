@@ -129,20 +129,20 @@ export default function AdminLoginRecordsPage() {
 
   if (forbidden || isRoleDeniedLocally) {
     return (
-      <div className="min-h-screen bg-slate-50 py-10">
-        <div className="max-w-xl mx-auto px-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-8 text-center">
-            <div className="w-14 h-14 rounded-full bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto mb-4">
+      <div className="app-page">
+        <div className="mx-auto max-w-xl px-4">
+          <div className="card p-8 text-center">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-200 bg-amber-50">
               <Shield className="w-7 h-7 text-amber-700" />
             </div>
-            <h1 className="text-xl font-bold text-slate-900">Access denied</h1>
+            <h1 className="page-title">Access denied</h1>
             <p className="text-sm text-slate-600 mt-2">
               Login Records sirf <strong>Owner</strong> aur <strong>Admin</strong> dekh sakte hain. Aapke account ko
               iski permission nahi hai.
             </p>
             <Link
               href="/dashboard"
-              className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium"
+              className="btn-primary btn-sm mt-5"
             >
               Dashboard par wapas jayein
             </Link>
@@ -153,14 +153,15 @@ export default function AdminLoginRecordsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-start justify-between gap-4 flex-wrap mb-6">
+    <div className="app-page">
+      <div className="container-app">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-              <UserCheck className="w-6 h-6 text-blue-600" /> Login Records
+            <span className="eyebrow">Admin</span>
+            <h1 className="page-title mt-1 flex items-center gap-2">
+              <UserCheck className="w-6 h-6 text-brand-600" /> Login Records
             </h1>
-            <p className="text-slate-600 mt-1 max-w-3xl">
+            <p className="page-subtitle max-w-3xl">
               Website par login karne wale customers/users ka real record — kaun, kab aur kahan se login hua. Sirf
               Owner/Admin ko dikhta hai; passwords ya tokens kabhi save/show nahi hote.
             </p>
@@ -169,13 +170,13 @@ export default function AdminLoginRecordsPage() {
             type="button"
             onClick={() => load(page)}
             disabled={loading}
-            className="px-3 py-2 text-sm font-medium border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 disabled:opacity-50"
+            className="btn-secondary btn-sm"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
           </button>
         </div>
 
-        <div className="mb-6 rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
+        <div className="alert-info mb-6 text-xs">
           {summary?.trackingSince ? (
             <>
               <strong>Tracking shuru:</strong> {formatDateTime(summary.trackingSince)}. Isse pehle ke logins ka data
@@ -207,7 +208,7 @@ export default function AdminLoginRecordsPage() {
             { label: 'Last 7 Days Logins', value: summary?.last7DaysLogins, icon: RefreshCw, hint: 'Pichhle 7 din ke logins' },
             { label: 'Active Registered Users', value: summary?.activeAccounts, icon: Users, hint: summary ? `Total accounts: ${summary.totalAccounts}` : 'Registered accounts' },
           ].map((card) => (
-            <div key={card.label} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+            <div key={card.label} className="card p-4 sm:p-5">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">{card.label}</p>
                 <card.icon className="w-4 h-4 text-slate-400 shrink-0" />
@@ -221,7 +222,7 @@ export default function AdminLoginRecordsPage() {
         </div>
 
         {/* Users summary */}
-        <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden mb-8">
+        <section className="table-shell mb-8">
           <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Registered Users — Login Summary</h2>
@@ -293,7 +294,7 @@ export default function AdminLoginRecordsPage() {
         </section>
 
         {/* Recent login events */}
-        <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <section className="table-shell">
           <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Recent Login Events</h2>

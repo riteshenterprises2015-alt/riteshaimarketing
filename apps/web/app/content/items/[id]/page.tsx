@@ -457,30 +457,31 @@ export default function ContentDetailPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <Link href="/content/items" className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 mb-5">
+    <div className="app-page">
+      <div className="container-app">
+        <Link href="/content/items" className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-slate-600 transition hover:text-brand-700">
           <ArrowLeft className="w-4 h-4" /> Back to Content Items
         </Link>
 
         {notice && (
-          <div className="mb-4 p-3 rounded-md bg-green-50 border border-green-200 text-green-800 text-sm flex items-start gap-2" role="status">
+          <div className="alert-success mb-4" role="status">
             <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" /> <span>{notice}</span>
           </div>
         )}
         {error && (
-          <div className="mb-4 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2" role="alert">
+          <div className="alert-error mb-4" role="alert">
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /> <span>{error}</span>
           </div>
         )}
 
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm">
+        <div className="card overflow-hidden">
           {/* Header */}
-          <div className="p-6 border-b border-slate-200">
-            <div className="flex items-start justify-between gap-4 flex-wrap mb-4">
+          <div className="border-b border-slate-100 p-5 sm:p-6">
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0">
-                <h1 className="text-xl font-bold text-slate-900 break-words">{item.title}</h1>
-                <p className="text-sm text-slate-600 mt-0.5">
+                <span className="eyebrow">Content item</span>
+                <h1 className="mt-1 break-words font-display text-xl font-bold text-slate-900 sm:text-2xl">{item.title}</h1>
+                <p className="mt-0.5 text-sm text-slate-600">
                   {item.topic?.title ? `Topic: ${item.topic.title}` : 'Standalone content'}
                   {latestVersion ? ` · Latest version v${latestVersion.versionNumber}` : ' · No version yet'}
                 </p>
@@ -547,7 +548,7 @@ export default function ContentDetailPage() {
                 disabled={busy !== null || item.versions.length === 0}
                 title={
                   item.versions.length === 0
-                    ? 'Add a version first (AI generator or manual version)'
+                    ? 'Add a version first (manual version ya Edit content)'
                     : manualMode
                       ? hasPending
                         ? 'Manual approval mode: koi automatic WhatsApp message nahi bheja jayega — neeche Open WhatsApp / Copy message use karein'
@@ -561,12 +562,6 @@ export default function ContentDetailPage() {
                 {busy === 'send' ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                 {approvalButtonLabel}
               </button>
-              <Link
-                href={`/content/generate?contentItemId=${item.id}`}
-                className="px-4 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium rounded-md flex items-center gap-2"
-              >
-                <Sparkles className="w-4 h-4 text-blue-600" /> Generate / update with AI
-              </Link>
               <button
                 type="button"
                 onClick={() => { setShowVersionForm((v) => !v); setTab('versions'); }}
@@ -577,7 +572,7 @@ export default function ContentDetailPage() {
             </div>
             {item.versions.length === 0 && (
               <p className="text-xs text-amber-700 mt-2">
-                This item has no content version yet. Use &ldquo;Edit content&rdquo;, &ldquo;Generate / update with AI&rdquo; or &ldquo;Add manual version&rdquo;, then send it for approval.
+                This item has no content version yet. Use &ldquo;Edit content&rdquo; or &ldquo;Add manual version&rdquo;, then send it for approval.
               </p>
             )}
             {hasPending && !manualMode && (
@@ -901,8 +896,9 @@ export default function ContentDetailPage() {
                         </button>
                       </div>
                       <p className="text-[11px] text-slate-500 mt-1">
-                        Saving a schedule clears any old approval and automatically sends a WhatsApp approval request.
-                        Due approved posts are published only after the owner approves.
+                        {manualMode
+                          ? 'Saving a schedule clears any old approval. Manual WhatsApp approval mode active hai — content item kholkar approval request banayein; approve hone ke baad post scheduled time par auto-publish hogi.'
+                          : 'Saving a schedule clears any old approval and sends a WhatsApp approval request. Due approved posts are published only after the owner approves.'}
                       </p>
                     </div>
                   </div>
@@ -918,11 +914,8 @@ export default function ContentDetailPage() {
                       <Field label="Caption / Message" value={latestVersion.caption} />
                       <Field label="Script" value={latestVersion.script} />
                       <Field label="Image prompt" value={latestVersion.imagePrompt} />
-                      <Field label="YouTube title" value={latestVersion.youtubeTitle} />
-                      <Field label="YouTube description" value={latestVersion.youtubeDescription} />
                       <Field label="Facebook caption" value={latestVersion.facebookCaption} />
                       <Field label="Instagram caption" value={latestVersion.instagramCaption} />
-                      <Field label="LinkedIn post" value={latestVersion.linkedinPost} />
                       <Field label="CTA" value={latestVersion.cta} />
                       {latestVersion.hashtags && latestVersion.hashtags.length > 0 && (
                         <div>
@@ -1012,11 +1005,8 @@ export default function ContentDetailPage() {
                     <Field label="Caption / Message" value={v.caption} />
                     <Field label="Script" value={v.script} />
                     <Field label="Image prompt" value={v.imagePrompt} />
-                    <Field label="YouTube title" value={v.youtubeTitle} />
-                    <Field label="YouTube description" value={v.youtubeDescription} />
                     <Field label="Facebook caption" value={v.facebookCaption} />
                     <Field label="Instagram caption" value={v.instagramCaption} />
-                    <Field label="LinkedIn post" value={v.linkedinPost} />
                     <Field label="CTA" value={v.cta} />
                     {v.hashtags && v.hashtags.length > 0 && (
                       <div className="flex flex-wrap gap-1">
@@ -1197,10 +1187,10 @@ function orderedPlatformsLabel(item: PreviewItem): string {
   const labels: Record<string, string> = {
     facebook: 'Facebook',
     instagram: 'Instagram',
-    youtube: 'YouTube',
-    linkedin: 'LinkedIn',
-    google_ads: 'Google Ads',
-    meta_ads: 'Meta Ads',
   };
-  return list.map((p) => labels[p.toLowerCase()] || p).join(', ');
+  const live = list
+    .map((p) => p.toLowerCase())
+    .filter((p) => p === 'facebook' || p === 'instagram');
+  if (live.length === 0) return '—';
+  return live.map((p) => labels[p]).join(', ');
 }

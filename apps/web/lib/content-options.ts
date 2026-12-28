@@ -1,17 +1,19 @@
-import { COMING_SOON } from './feature-flags';
-
-export const CONTENT_FORMATS: Array<{ value: string; label: string; short: string }> = [
+export const CONTENT_FORMATS: Array<{ value: string; label: string; short: string; legacy?: boolean }> = [
   { value: 'image_post', label: 'Image Post', short: 'Image' },
   { value: 'text_post', label: 'Text Post', short: 'Text' },
   { value: 'whatsapp_message', label: 'WhatsApp Message', short: 'WhatsApp Msg' },
   { value: 'reel', label: 'Reel', short: 'Reel' },
   { value: 'short_video', label: 'Short Video', short: 'Short Video' },
-  { value: 'youtube_video', label: 'YouTube Video', short: 'YouTube Video' },
+  // Kept only so older saved items still display a readable label.
+  { value: 'youtube_video', label: 'Video (legacy)', short: 'Video', legacy: true },
   { value: 'carousel', label: 'Carousel', short: 'Carousel' },
   { value: 'ad_copy', label: 'Ad Copy', short: 'Ad Copy' },
   { value: 'pdf', label: 'PDF (Brochure / Guide)', short: 'PDF' },
   { value: 'blog', label: 'Blog / Article', short: 'Blog' },
 ];
+
+/** Formats offered when creating or editing content (excludes retired legacy formats). */
+export const CONTENT_FORMAT_OPTIONS = CONTENT_FORMATS.filter((f) => !f.legacy);
 
 export const SEGMENTS: Array<{ value: string; label: string }> = [
   { value: 'fmcg', label: 'FMCG' },
@@ -23,14 +25,25 @@ export const SEGMENTS: Array<{ value: string; label: string }> = [
   { value: 'general', label: 'General' },
 ];
 
-export const PLATFORMS: Array<{ value: string; label: string; comingSoon?: boolean }> = [
+/** Platforms that are live for publishing and offered in content forms. */
+export const PLATFORMS: Array<{ value: string; label: string }> = [
   { value: 'instagram', label: 'Instagram' },
   { value: 'facebook', label: 'Facebook' },
-  { value: 'youtube', label: 'YouTube' },
-  { value: 'linkedin', label: 'LinkedIn', comingSoon: COMING_SOON.linkedinConnection },
-  { value: 'google_ads', label: 'Google Ads' },
-  { value: 'meta_ads', label: 'Meta Ads' },
 ];
+
+/** Readable labels for older saved items that may still reference retired platforms. */
+export const LEGACY_PLATFORM_LABELS: Record<string, string> = {
+  youtube: 'YouTube (legacy)',
+  linkedin: 'LinkedIn (legacy)',
+  google_ads: 'Google Ads (legacy)',
+  meta_ads: 'Meta Ads (legacy)',
+};
+
+export function platformLabel(value?: string | null): string {
+  if (!value) return '—';
+  const key = String(value).trim().toLowerCase();
+  return PLATFORMS.find((p) => p.value === key)?.label || LEGACY_PLATFORM_LABELS[key] || key;
+}
 
 export const CATEGORIES: Array<{ value: string; label: string }> = [
   { value: 'customer_problem', label: 'Customer Problem' },

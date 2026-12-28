@@ -78,13 +78,10 @@ interface WeeklyReportData {
 }
 
 const PLATFORM_COLORS: Record<string, string> = {
-  youtube: 'bg-red-500',
-  facebook: 'bg-blue-600',
-  instagram: 'bg-purple-500',
-  linkedin: 'bg-sky-700',
-  google_ads: 'bg-green-500',
-  meta_ads: 'bg-pink-500',
+  facebook: 'bg-[#1877F2]',
+  instagram: 'bg-gradient-to-tr from-amber-400 via-pink-500 to-purple-600',
 };
+const LIVE_PLATFORMS = ['facebook', 'instagram'];
 
 export default function AnalyticsPage() {
   const router = useRouter();
@@ -126,19 +123,20 @@ export default function AnalyticsPage() {
   const formatNumber = (n: number) => n.toLocaleString();
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-8">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between mb-6">
+    <div className="app-page">
+      <div className="container-app">
+        <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Marketing Analytics</h1>
-            <p className="text-slate-600 dark:text-slate-400 mt-1">
+            <span className="eyebrow">Insights</span>
+            <h1 className="page-title mt-1">Marketing Analytics</h1>
+            <p className="page-subtitle">
               Views, reach, engagement, CTR, ad spend, and performance insights.
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               onClick={() => router.push('/analytics/weekly-report')}
-              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-md transition flex items-center gap-2"
+              className="btn-primary btn-sm"
             >
               <FileText className="w-4 h-4" />
               Weekly Report
@@ -147,22 +145,22 @@ export default function AnalyticsPage() {
         </div>
 
         {error && (
-          <div className="mb-6 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm">
+          <div className="alert-error mb-6">
             {error}
           </div>
         )}
 
         {loading ? (
           <div className="flex items-center justify-center py-20">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500"></div>
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-500"></div>
           </div>
         ) : !summary ? (
-          <div className="bg-white rounded-xl border border-slate-200 p-10 text-center">
+          <div className="card p-10 text-center">
             <p className="text-sm font-medium text-slate-900">Analytics could not be loaded</p>
             <p className="text-sm text-slate-600 mt-1">{error || 'The analytics service did not return a summary.'}</p>
             <button
               onClick={() => window.location.reload()}
-              className="mt-4 px-4 py-2 bg-slate-900 text-white text-sm font-medium rounded-md hover:bg-slate-800"
+              className="btn-primary btn-sm mt-4"
             >
               Retry
             </button>
@@ -256,10 +254,10 @@ export default function AnalyticsPage() {
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white">Platform Comparison</h2>
               </div>
-              <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
+              <div className="table-shell">
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm text-left">
-                    <thead className="bg-slate-50 dark:bg-slate-800/50">
+                    <thead className="border-b border-slate-100 bg-slate-50/80">
                       <tr>
                         <th className="px-6 py-3 font-medium text-slate-500">Platform</th>
                         <th className="px-6 py-3 font-medium text-slate-500 text-right">Views</th>
@@ -271,7 +269,9 @@ export default function AnalyticsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-                      {platforms.map((p) => (
+                      {platforms
+                        .filter((p) => LIVE_PLATFORMS.includes(String(p.platform).toLowerCase()))
+                        .map((p) => (
                         <tr key={p.platform} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
                           <td className="px-6 py-4">
                             <div className="flex items-center gap-2">
@@ -304,7 +304,7 @@ export default function AnalyticsPage() {
                       {platforms.length === 0 && (
                         <tr>
                           <td colSpan={7} className="px-6 py-8 text-center text-slate-500">
-                            No platform data yet. Connect social & ads accounts and run metrics sync.
+                            No platform data yet. Connect your social accounts and publish approved content.
                           </td>
                         </tr>
                       )}
@@ -319,10 +319,10 @@ export default function AnalyticsPage() {
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white">Best Performing Topics</h2>
               </div>
-              <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
+              <div className="table-shell">
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm text-left">
-                    <thead className="bg-slate-50 dark:bg-slate-800/50">
+                    <thead className="border-b border-slate-100 bg-slate-50/80">
                       <tr>
                         <th className="px-6 py-3 font-medium text-slate-500">Topic</th>
                         <th className="px-6 py-3 font-medium text-slate-500 text-right">Category</th>
@@ -374,7 +374,7 @@ export default function AnalyticsPage() {
 
             {/* Weekly Report Card */}
             <section className="mb-8">
-              <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm p-6">
+              <div className="card p-6">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <Clock className="w-5 h-5" />
@@ -382,7 +382,7 @@ export default function AnalyticsPage() {
                   </h2>
                   <button
                     onClick={() => router.push('/analytics/weekly-report')}
-                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md transition"
+                    className="btn-primary btn-sm inline-flex items-center"
                   >
                     View Full Report <ChevronRight className="w-4 h-4 ml-1" />
                   </button>
@@ -435,14 +435,14 @@ function StatCard({
   color: string;
 }) {
   return (
-    <div className={`bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm p-6 ${color}`}>
-      <p className="text-xs text-slate-500 dark:text-slate-400 uppercase font-medium mb-2">
-        {title}
-      </p>
-      <p className="text-2xl font-bold text-slate-900 dark:text-white">{value}</p>
-      <div className="mt-2 flex items-center justify-end">
-        <Icon className="w-5 h-5 text-slate-400 dark:text-slate-600" />
+    <div className="card p-5 sm:p-6">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{title}</p>
+        <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${color}`}>
+          <Icon className="h-4 w-4" />
+        </div>
       </div>
+      <p className="mt-2 font-display text-2xl font-extrabold text-slate-900">{value}</p>
     </div>
   );
 }

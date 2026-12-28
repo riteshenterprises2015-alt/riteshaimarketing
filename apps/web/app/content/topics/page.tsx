@@ -62,31 +62,29 @@ export default function TopicsPage() {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-start justify-between gap-4 mb-6 flex-wrap">
+    <div className="app-page">
+      <div className="container-app">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-sm text-slate-500 mb-1">
-              <Link href="/content" className="hover:text-slate-800">Content</Link>
+            <div className="mb-1 flex items-center gap-2 text-sm text-slate-500">
+              <Link href="/content" className="hover:text-brand-700">Content</Link>
               <span>/</span>
               <span className="text-slate-700">Topics</span>
             </div>
-            <h1 className="text-2xl font-bold text-slate-900">Content Topics</h1>
-            <p className="text-slate-600 mt-1">
+            <span className="eyebrow">Ideas</span>
+            <h1 className="page-title mt-1">Content Topics</h1>
+            <p className="page-subtitle">
               Business topics and customer problems used to organise FMCG, Medical and general MargERP content.
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               onClick={load}
-              className="px-3 py-2 text-sm font-medium border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+              className="btn-secondary btn-sm"
             >
               <RefreshCw className="w-4 h-4" /> Refresh
             </button>
-            <Link
-              href="/content/topics/create"
-              className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-md transition"
-            >
+            <Link href="/content/topics/create" className="btn-primary btn-sm">
               <Plus className="w-4 h-4" /> Add Topic
             </Link>
           </div>

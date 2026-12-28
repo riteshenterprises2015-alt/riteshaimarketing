@@ -9,9 +9,9 @@ export function ComingSoonBadge({
 }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap ${className}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ${className}`}
     >
-      <Clock className="w-3 h-3" />
+      <Clock className="h-3 w-3" />
       {label}
     </span>
   );
@@ -37,19 +37,19 @@ export default function ComingSoonCard({
   className?: string;
 }) {
   return (
-    <div id={id} className={`bg-white rounded-xl border border-slate-200 shadow-sm p-6 ${className}`}>
-      <div className="flex items-start gap-3">
+    <div id={id} className={`card p-5 sm:p-6 ${className}`}>
+      <div className="flex items-start gap-3.5">
         {Icon ? (
-          <div className="w-10 h-10 rounded-lg border border-amber-200 bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
-            <Icon className="w-5 h-5" />
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50 to-orange-50 text-amber-700">
+            <Icon className="h-5 w-5" />
           </div>
         ) : null}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+            <h2 className="font-display text-base font-bold text-slate-900">{title}</h2>
             <ComingSoonBadge />
           </div>
-          <div className="text-sm text-slate-600 mt-1.5 space-y-1.5">{description}</div>
+          <div className="mt-1.5 space-y-1.5 text-sm leading-relaxed text-slate-600">{description}</div>
           {children}
         </div>
       </div>

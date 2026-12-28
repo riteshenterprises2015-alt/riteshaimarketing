@@ -266,21 +266,21 @@ export default function SchedulePage() {
   const selectedDate = new Date(`${selectedKey}T00:00:00`);
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-start justify-between gap-4 mb-6 flex-wrap">
+    <div className="app-page">
+      <div className="container-app">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-sm text-slate-500 mb-1">
-              <Link href="/content" className="hover:text-slate-800">Content</Link>
+            <div className="mb-1 flex items-center gap-2 text-sm text-slate-500">
+              <Link href="/content" className="hover:text-brand-700">Content</Link>
               <span>/</span>
               <span className="text-slate-700">Schedule</span>
             </div>
-            <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-              <CalendarClock className="w-6 h-6 text-blue-600" /> Content Schedule
+            <h1 className="page-title flex items-center gap-2">
+              <CalendarClock className="w-6 h-6 text-brand-600" /> Content Schedule
             </h1>
-            <p className="text-slate-600 mt-1">
-              Day-wise view of which post goes live when — and how it will look on every platform. Correct any post right
-              from its live preview.
+            <p className="page-subtitle max-w-2xl">
+              Day-wise view of which post goes live when — aur har post ka live preview. Kisi bhi post ko preview se hi
+              correct karein.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -288,53 +288,50 @@ export default function SchedulePage() {
               type="button"
               onClick={load}
               disabled={loading}
-              className="px-3 py-2 text-sm font-medium border border-slate-300 rounded-md bg-white text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-50"
+              className="btn-secondary btn-sm"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
-            <Link
-              href="/content/items"
-              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-md"
-            >
+            <Link href="/content/items" className="btn-primary btn-sm">
               All content
             </Link>
           </div>
         </div>
 
         {notice && (
-          <div className="mb-4 p-3 rounded-md bg-green-50 border border-green-200 text-green-800 text-sm flex items-start gap-2" role="status">
+          <div className="alert-success mb-4" role="status">
             <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" /> <span>{notice}</span>
           </div>
         )}
         {error && (
-          <div className="mb-4 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2" role="alert">
+          <div className="alert-error mb-4" role="alert">
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /> <span>{error}</span>
           </div>
         )}
 
         {/* Summary */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-            <p className="text-[11px] uppercase font-semibold tracking-wide text-slate-500">Upcoming scheduled</p>
-            <p className="text-2xl font-bold text-blue-700 mt-0.5">{stats.upcoming}</p>
+        <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="card p-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Upcoming scheduled</p>
+            <p className="mt-0.5 font-display text-2xl font-extrabold text-brand-700">{stats.upcoming}</p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-            <p className="text-[11px] uppercase font-semibold tracking-wide text-slate-500">Live posts</p>
-            <p className="text-2xl font-bold text-green-700 mt-0.5">{stats.live}</p>
+          <div className="card p-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Live posts</p>
+            <p className="mt-0.5 font-display text-2xl font-extrabold text-emerald-700">{stats.live}</p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-            <p className="text-[11px] uppercase font-semibold tracking-wide text-slate-500">Needs attention</p>
-            <p className="text-2xl font-bold text-amber-700 mt-0.5">{stats.attention}</p>
+          <div className="card p-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Needs attention</p>
+            <p className="mt-0.5 font-display text-2xl font-extrabold text-amber-700">{stats.attention}</p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-            <p className="text-[11px] uppercase font-semibold tracking-wide text-slate-500">Unscheduled drafts</p>
-            <p className="text-2xl font-bold text-slate-700 mt-0.5">{unscheduled.length}</p>
+          <div className="card p-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Unscheduled drafts</p>
+            <p className="mt-0.5 font-display text-2xl font-extrabold text-slate-700">{unscheduled.length}</p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-5 items-start">
+        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
           {/* Calendar */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" data-schedule-calendar>
+          <div className="card overflow-hidden" data-schedule-calendar>
             <div className="flex items-center justify-between gap-2 p-4 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <button
@@ -612,8 +609,8 @@ export default function SchedulePage() {
         </div>
 
         {/* Unscheduled drafts */}
-        <div className="mt-6 bg-white rounded-xl border border-slate-200 shadow-sm" data-unscheduled-list>
-          <div className="p-4 border-b border-slate-200 flex items-start justify-between gap-3 flex-wrap">
+        <div className="card mt-6 overflow-hidden" data-unscheduled-list>
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-4 sm:p-5">
             <div>
               <h2 className="text-base font-semibold text-slate-900">Unscheduled drafts ({unscheduled.length})</h2>
               <p className="text-xs text-slate-600 mt-0.5">

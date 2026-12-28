@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowLeft, AlertCircle, CheckCircle2, Send, Image as ImageIcon, Film, X, Sparkles } from 'lucide-react';
 import { api, apiUpload, resolveMediaUrl } from '@/lib/api';
 import { useQueryParams } from '@/lib/useQueryParams';
-import { CONTENT_FORMATS, PLATFORMS, SEGMENTS } from '@/lib/content-options';
+import { CONTENT_FORMAT_OPTIONS, PLATFORMS, SEGMENTS } from '@/lib/content-options';
 import MediaSourcePicker, { PendingMediaPick } from '@/components/content/MediaSourcePicker';
 
 interface TopicOption {
@@ -16,9 +16,7 @@ interface TopicOption {
   isActive: boolean;
 }
 
-const SOCIAL_PLATFORMS = PLATFORMS.filter((p) =>
-  ['instagram', 'facebook', 'youtube', 'linkedin'].includes(p.value)
-);
+const SOCIAL_PLATFORMS = PLATFORMS;
 
 const MAX_UPLOAD_MB = 4;
 
@@ -58,7 +56,7 @@ const QUICK_TEMPLATES: Array<{
     label: 'Reel / Short Video',
     hint: 'Chhote video ka script',
     format: 'reel',
-    platforms: ['facebook', 'instagram', 'youtube'],
+    platforms: ['facebook', 'instagram'],
     message:
       'Hook: [Pehli line jo viewer ko rukne par majboor kare]\n\nVideo me dikhayein:\n1. [Point 1]\n2. [Point 2]\n3. [Point 3]\n\nCTA: [Call / WhatsApp number]',
     hashtags: '#Reels #MargERP',
@@ -155,16 +153,16 @@ export default function CreateContentPage() {
   }, [initialTopicId]);
 
   const togglePlatform = (platform: string) => {
-    const meta = SOCIAL_PLATFORMS.find((p) => p.value === platform);
-    setSelectedPlatforms((prev) => {
-      if (meta?.comingSoon && !prev.includes(platform)) return prev;
-      return prev.includes(platform) ? prev.filter((p) => p !== platform) : [...prev, platform];
-    });
+    setSelectedPlatforms((prev) =>
+      prev.includes(platform) ? prev.filter((p) => p !== platform) : [...prev, platform]
+    );
   };
 
   const applyTemplate = (tpl: (typeof QUICK_TEMPLATES)[number]) => {
     setFormat(tpl.format);
-    setSelectedPlatforms(tpl.platforms.filter((p) => !SOCIAL_PLATFORMS.find((sp) => sp.value === p)?.comingSoon));
+    setSelectedPlatforms(
+      tpl.platforms.filter((p) => SOCIAL_PLATFORMS.some((sp) => sp.value === p))
+    );
     if (!message.trim()) setMessage(tpl.message);
     if (!hashtags.trim()) setHashtags(tpl.hashtags);
     setError('');
@@ -279,24 +277,25 @@ export default function CreateContentPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
-        <Link href="/content/items" className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 mb-6">
+    <div className="app-page">
+      <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+        <Link href="/content/items" className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-slate-600 transition hover:text-brand-700">
           <ArrowLeft className="w-4 h-4" /> Content Library
         </Link>
 
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 sm:p-8">
-          <h1 className="text-xl font-bold text-slate-900 mb-1">Naya Content Likho</h1>
-          <p className="text-sm text-slate-500 mb-4">
+        <div className="card p-6 sm:p-8">
+          <span className="eyebrow">New post</span>
+          <h1 className="page-title mt-1 mb-1">Naya Content Likho</h1>
+          <p className="mb-5 text-sm leading-relaxed text-slate-600">
             Bas 3 kaam: <strong>title + post ka text</strong> likhein, chahiye to <strong>photo/video</strong> lagayein,
-            aur <strong>save &amp; approval</strong> ke liye bhejein. Owner approve karega tabhi Facebook / Instagram /
-            YouTube par publish hoga.
+            aur <strong>save &amp; approval</strong> ke liye bhejein. Owner approve karega tabhi Facebook / Instagram
+            par publish hoga.
           </p>
 
           {/* Quick start templates */}
-          <div className="mb-6 rounded-xl border border-blue-200 bg-blue-50/60 p-4">
+          <div className="mb-6 rounded-2xl border border-brand-200 bg-brand-50/60 p-4">
             <p className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-blue-600" /> Quick Start — kya banana hai?
+              <Sparkles className="w-4 h-4 text-brand-600" /> Quick Start — kya banana hai?
             </p>
             <p className="text-xs text-slate-600 mt-0.5 mb-3">
               Ek option chunein — format aur platforms set ho jayenge, aur khaali message me ready sample bhar jayega.
@@ -308,7 +307,7 @@ export default function CreateContentPage() {
                   key={tpl.key}
                   type="button"
                   onClick={() => applyTemplate(tpl)}
-                  className="text-left px-3 py-2.5 rounded-lg border border-blue-200 bg-white hover:border-blue-400 hover:bg-blue-50 transition"
+                  className="rounded-xl border border-brand-100 bg-white px-3 py-2.5 text-left transition hover:border-brand-300 hover:bg-brand-50"
                 >
                   <span className="block text-sm font-medium text-slate-900">{tpl.label}</span>
                   <span className="block text-[11px] text-slate-500 mt-0.5">{tpl.hint}</span>
@@ -404,8 +403,8 @@ export default function CreateContentPage() {
               <div>
                 <p className="text-sm font-medium text-slate-700">3. Photo / Video (optional)</p>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Media Library se choose karein ya computer se upload karein (AI se generate karna Coming Soon hai).
-                  Choose ki hui media draft save karte hi content item se attach ho jayegi.
+                  Media Library se choose karein ya computer se upload karein. Choose ki hui media draft save karte hi
+                  content item se attach ho jayegi.
                 </p>
               </div>
               <MediaSourcePicker
@@ -437,11 +436,7 @@ export default function CreateContentPage() {
                     <p className="text-xs font-semibold text-blue-900 truncate">{pendingMedia.label}</p>
                     <p className="text-[11px] text-blue-800">
                       Selected (
-                      {pendingMedia.kind === 'library'
-                        ? 'Media Library'
-                        : pendingMedia.kind === 'ai'
-                          ? 'AI generated'
-                          : 'Computer upload'}
+                      {pendingMedia.kind === 'library' ? 'Media Library' : 'Computer upload'}
                       ) — draft save karte hi attach hogi.
                     </p>
                   </div>
@@ -456,21 +451,21 @@ export default function CreateContentPage() {
               )}
               <div>
                 <label htmlFor="content-media-url" className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-1">
-                  <ImageIcon className="w-3.5 h-3.5" /> Ya image / video ka link paste karein (YouTube / Vimeo links bhi chalte hain)
+                  <ImageIcon className="w-3.5 h-3.5" /> Ya image / video ka direct link paste karein
                 </label>
                 <input
                   id="content-media-url"
                   type="url"
                   disabled={!!pendingMedia}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 text-sm disabled:bg-slate-100"
-                  placeholder="https://.../video.mp4 or https://youtube.com/shorts/..."
+                  placeholder="https://.../video.mp4"
                   value={mediaUrl}
                   onChange={(e) => setMediaUrl(e.target.value)}
                 />
                 <p className="text-xs text-slate-500 mt-1">
                   {pendingMedia
                     ? 'External URL use karne ke liye pehle upar selected media Remove karein.'
-                    : `Direct URL large videos (above ${MAX_UPLOAD_MB} MB) ke liye use karein. YouTube Shorts / watch / youtu.be aur Vimeo links bhi chalte hain.`}
+                    : `Direct media URL large videos (above ${MAX_UPLOAD_MB} MB) ke liye use karein.`}
                 </p>
               </div>
             </div>
@@ -518,7 +513,7 @@ export default function CreateContentPage() {
             <div>
               <span className="block text-sm font-medium text-slate-700 mb-2">Content ka type *</span>
               <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                {CONTENT_FORMATS.map((fmt) => (
+                {CONTENT_FORMAT_OPTIONS.map((fmt) => (
                   <button
                     key={fmt.value}
                     type="button"
@@ -537,9 +532,8 @@ export default function CreateContentPage() {
 
             <div>
               <span className="block text-sm font-medium text-slate-700 mb-2">Kahan publish karna hai? *</span>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {SOCIAL_PLATFORMS.map((p) => {
-                  const soon = !!p.comingSoon;
                   const active = selectedPlatforms.includes(p.value);
                   return (
                     <button
@@ -547,32 +541,23 @@ export default function CreateContentPage() {
                       type="button"
                       onClick={() => togglePlatform(p.value)}
                       aria-pressed={active}
-                      disabled={soon}
-                      title={soon ? 'LinkedIn connection Coming Soon hai' : undefined}
-                      className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm font-medium transition ${
-                        soon
-                          ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed'
-                          : active
-                            ? 'bg-blue-100 border-blue-300 text-blue-800'
-                            : 'bg-white border-slate-200 text-slate-600 hover:border-blue-300'
+                      className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium transition ${
+                        active
+                          ? 'border-brand-300 bg-brand-50 text-brand-800'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-brand-300'
                       }`}
                     >
-                      <span className={`w-4 h-4 rounded border flex items-center justify-center text-[10px] ${active ? 'bg-blue-600 border-blue-600 text-white' : 'border-slate-300'}`}>
+                      <span className={`flex h-4 w-4 items-center justify-center rounded border text-[10px] ${active ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300'}`}>
                         {active ? '✓' : ''}
                       </span>
                       {p.label}
-                      {soon && (
-                        <span className="ml-auto px-1.5 py-0 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-semibold uppercase">
-                          Soon
-                        </span>
-                      )}
                     </button>
                   );
                 })}
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Facebook, Instagram aur YouTube abhi live hain. LinkedIn connection Coming Soon hai. Approval ke baad
-                platform badalna ho to dobara approval lena hoga.
+                Facebook aur Instagram abhi live hain. Approval ke baad platform badalna ho to dobara approval lena
+                hoga.
               </p>
             </div>
 
@@ -612,14 +597,14 @@ export default function CreateContentPage() {
             </div>
 
             <div className="flex flex-wrap justify-end gap-3 pt-2">
-              <Link href="/content/items" className="px-5 py-2 border border-slate-300 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-50">
+              <Link href="/content/items" className="btn-ghost">
                 Cancel
               </Link>
               <button
                 type="button"
                 onClick={() => handleSubmit('draft')}
                 disabled={loading !== null}
-                className="px-5 py-2 border border-slate-300 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition"
+                className="btn-secondary"
               >
                 {loading === 'draft' ? 'Saving...' : 'Draft me Save karein'}
               </button>
@@ -627,7 +612,7 @@ export default function CreateContentPage() {
                 type="button"
                 onClick={() => handleSubmit('approval')}
                 disabled={loading !== null}
-                className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md disabled:opacity-50 transition inline-flex items-center gap-2"
+                className="btn-primary bg-gradient-to-r from-emerald-600 to-teal-600 shadow-none"
               >
                 {loading === 'approval' ? (
                   'Saving...'
