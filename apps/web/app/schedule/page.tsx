@@ -16,6 +16,10 @@ import {
   Pencil,
   RefreshCw,
   Send,
+  BarChart3,
+  AlertTriangle,
+  FileEdit,
+  ArrowRight,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatLabel, statusInfo } from '@/lib/content-options';
@@ -33,11 +37,23 @@ import {
 import ContentMedia from '@/components/content/ContentMedia';
 import PlatformPreviewGrid, { PlatformBadge, StatusPill } from '@/components/content/PlatformPreview';
 
+interface ScheduleSummary {
+  live: number;
+  upcoming: number;
+  duePending: number;
+  livePosts?: number;
+  failedPosts?: number;
+  unscheduled?: number;
+}
+
 interface ScheduleResponse {
   items: PreviewItem[];
   unscheduled: PreviewItem[];
+  summary?: ScheduleSummary;
   generatedAt?: string;
 }
+
+const EMPTY_SUMMARY: ScheduleSummary = { live: 0, upcoming: 0, duePending: 0 };
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -89,6 +105,7 @@ export default function SchedulePage() {
   const router = useRouter();
   const [items, setItems] = useState<PreviewItem[]>([]);
   const [unscheduled, setUnscheduled] = useState<PreviewItem[]>([]);
+  const [summary, setSummary] = useState<ScheduleSummary>(EMPTY_SUMMARY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -105,6 +122,11 @@ export default function SchedulePage() {
       const data = await api.get<ScheduleResponse>('/api/content/schedule');
       setItems(data.items || []);
       setUnscheduled(data.unscheduled || []);
+      setSummary(
+        data.summary
+          ? { ...EMPTY_SUMMARY, ...data.summary, unscheduled: data.summary.unscheduled ?? (data.unscheduled || []).length }
+          : { ...EMPTY_SUMMARY, unscheduled: (data.unscheduled || []).length }
+      );
     } catch (err: any) {
       setError(err.message || 'Failed to load the schedule');
     } finally {
@@ -166,29 +188,70 @@ export default function SchedulePage() {
     return keys[0] || null;
   }, [itemsByDay, todayKey]);
 
-  const stats = useMemo(() => {
+  // Fallback counts if an older API response without `summary` is returned.
+  const localSummary = useMemo<ScheduleSummary>(() => {
     const now = Date.now();
-    const nowKey = toLocalDateKey(new Date());
-    let live = 0;
-    let upcoming = 0;
-    let attention = 0;
+    const counts: ScheduleSummary = { ...EMPTY_SUMMARY, unscheduled: unscheduled.length };
     for (const item of items) {
-      if (item.status === 'PUBLISHED') live += 1;
-      else if (item.scheduledFor && new Date(item.scheduledFor).getTime() >= now) upcoming += 1;
-      const statuses = orderedPlatforms(item)
-        .filter((p) => p !== 'google_ads' && p !== 'meta_ads')
-        .map((p) => previewStatusFor(item, p));
-      if (
-        statuses.some((s) =>
-          ['failed', 'rejected', 'changes_requested'].includes(s.key)
-        ) ||
-        (item.status !== 'PUBLISHED' && item.status !== 'DRAFT' && item.status !== 'APPROVED' && item.scheduledFor && toLocalDateKey(new Date(item.scheduledFor)) <= nowKey)
-      ) {
-        attention += 1;
+      if (item.status === 'PUBLISHED') counts.live += 1;
+      else if (item.scheduledFor) {
+        const t = new Date(item.scheduledFor).getTime();
+        if (!Number.isNaN(t)) {
+          if (t > now) counts.upcoming += 1;
+          else counts.duePending += 1;
+        }
       }
     }
-    return { live, upcoming, attention };
-  }, [items]);
+    return counts;
+  }, [items, unscheduled.length]);
+
+  const stats = summary;
+  const summaryCards: Array<{
+    key: string;
+    label: string;
+    hint: string;
+    value: number;
+    tone: string;
+    valueTone: string;
+    icon: any;
+  }> = [
+    {
+      key: 'live',
+      label: 'Live ho gaye',
+      hint: 'Published posts',
+      value: stats.live ?? localSummary.live,
+      tone: 'hover:border-emerald-300 hover:bg-emerald-50/60',
+      valueTone: 'text-emerald-700',
+      icon: CheckCircle2,
+    },
+    {
+      key: 'upcoming',
+      label: 'Baki hain',
+      hint: 'Aane wale scheduled posts',
+      value: stats.upcoming ?? localSummary.upcoming,
+      tone: 'hover:border-brand-300 hover:bg-brand-50/60',
+      valueTone: 'text-brand-700',
+      icon: Clock,
+    },
+    {
+      key: 'due',
+      label: 'Hona baki hai',
+      hint: 'Due ho gaye, abhi live nahi',
+      value: stats.duePending ?? localSummary.duePending,
+      tone: 'hover:border-amber-300 hover:bg-amber-50/60',
+      valueTone: 'text-amber-700',
+      icon: AlertTriangle,
+    },
+    {
+      key: 'unscheduled',
+      label: 'Unscheduled drafts',
+      hint: 'Bina time/channel wale drafts',
+      value: stats.unscheduled ?? unscheduled.length,
+      tone: 'hover:border-slate-300 hover:bg-slate-50',
+      valueTone: 'text-slate-700',
+      icon: FileEdit,
+    },
+  ];
 
   const changeMonth = (delta: number) => {
     setMonthCursor((prev) => {
@@ -292,7 +355,10 @@ export default function SchedulePage() {
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
-            <Link href="/content/items" className="btn-primary btn-sm">
+            <Link href="/schedule/report" className="btn-primary btn-sm">
+              <BarChart3 className="w-4 h-4" /> Report dekhein
+            </Link>
+            <Link href="/content/items" className="btn-secondary btn-sm">
               All content
             </Link>
           </div>
@@ -309,24 +375,40 @@ export default function SchedulePage() {
           </div>
         )}
 
-        {/* Summary */}
+        {/* Clickable summary — har number par click karke day-wise report khulti hai */}
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Schedule summary — number par click karke day-wise report dekhein
+          </p>
+          <Link href="/schedule/report" className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline">
+            Full report <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
         <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-          <div className="card p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Upcoming scheduled</p>
-            <p className="mt-0.5 font-display text-2xl font-extrabold text-brand-700">{stats.upcoming}</p>
-          </div>
-          <div className="card p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Live posts</p>
-            <p className="mt-0.5 font-display text-2xl font-extrabold text-emerald-700">{stats.live}</p>
-          </div>
-          <div className="card p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Needs attention</p>
-            <p className="mt-0.5 font-display text-2xl font-extrabold text-amber-700">{stats.attention}</p>
-          </div>
-          <div className="card p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Unscheduled drafts</p>
-            <p className="mt-0.5 font-display text-2xl font-extrabold text-slate-700">{unscheduled.length}</p>
-          </div>
+          {summaryCards.map((c) => {
+            const Icon = c.icon;
+            return (
+              <Link
+                key={c.key}
+                href={`/schedule/report?bucket=${c.key}`}
+                data-schedule-summary={c.key}
+                className={`card group p-4 transition ${c.tone}`}
+                title={`${c.label} — report kholein`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{c.label}</p>
+                  <Icon className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:text-slate-600" />
+                </div>
+                <p className={`mt-0.5 font-display text-2xl font-extrabold ${c.valueTone}`}>
+                  {loading ? '—' : c.value}
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">{c.hint}</p>
+                <p className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 group-hover:underline">
+                  Report dekhein <ArrowRight className="h-3 w-3" />
+                </p>
+              </Link>
+            );
+          })}
         </div>
 
         <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
@@ -513,7 +595,7 @@ export default function SchedulePage() {
                               <p className="text-xs text-slate-500 mt-0.5">
                                 {formatLabel(item.format)}
                                 {version ? ` · v${version.versionNumber}` : ' · No version yet'}
-                                {item.businessSegment ? ` · ${item.businessSegment.replace(/_/g, ' ')}` : ''}
+                                {item.topic?.title ? ` · ${item.topic.title}` : ''}
                               </p>
                               <div className="text-xs text-slate-600 mt-1 space-y-0.5">
                                 {item.scheduledFor && (

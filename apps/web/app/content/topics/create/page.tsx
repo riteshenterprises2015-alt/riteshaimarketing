@@ -5,13 +5,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, AlertCircle } from 'lucide-react';
 import { api } from '@/lib/api';
-import { CATEGORIES, SEGMENTS } from '@/lib/content-options';
+import { CATEGORIES } from '@/lib/content-options';
 
 export default function CreateTopicPage() {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('customer_problem');
   const [description, setDescription] = useState('');
-  const [businessSegment, setBusinessSegment] = useState('fmcg');
   const [keywords, setKeywords] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -35,7 +34,6 @@ export default function CreateTopicPage() {
         title: title.trim(),
         category,
         description: description.trim() || undefined,
-        business_segment: businessSegment || undefined,
         keywords: keywordList,
         is_active: true,
       });
@@ -59,7 +57,7 @@ export default function CreateTopicPage() {
           <span className="eyebrow">Content planning</span>
           <h1 className="page-title mb-1 mt-1">Add New Topic</h1>
           <p className="mb-6 text-sm text-slate-500">
-            Topics group content for a segment (e.g. FMCG distribution, Medical/pharma retail).
+            Topic ek subject ya customer problem hai — ek topic ke andar aap multiple posts bana sakte hain.
           </p>
 
           {error && (
@@ -84,7 +82,7 @@ export default function CreateTopicPage() {
               />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4">
               <div>
                 <label htmlFor="topic-category" className="block text-sm font-medium text-slate-700 mb-2">
                   Category *
@@ -97,21 +95,6 @@ export default function CreateTopicPage() {
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c.value} value={c.value}>{c.label}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="topic-segment" className="block text-sm font-medium text-slate-700 mb-2">
-                  Business Segment *
-                </label>
-                <select
-                  id="topic-segment"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                  value={businessSegment}
-                  onChange={(e) => setBusinessSegment(e.target.value)}
-                >
-                  {SEGMENTS.map((s) => (
-                    <option key={s.value} value={s.value}>{s.label}</option>
                   ))}
                 </select>
               </div>

@@ -166,6 +166,59 @@ router.post(
   }
 );
 
+// ---------- Topic-wise overview (content hub) ----------
+router.get(
+  '/topics/overview',
+  authenticate,
+  async (_req: AuthenticatedRequest, res) => {
+    const itemSelect = {
+      id: true,
+      title: true,
+      format: true,
+      status: true,
+      targetPlatforms: true,
+      scheduledFor: true,
+      publishedAt: true,
+      updatedAt: true,
+    } as const;
+    const [topics, standaloneCount, standaloneRecent] = await Promise.all([
+      db.contentTopic.findMany({
+        where: { isActive: true },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          _count: { select: { contentItems: true } },
+          contentItems: {
+            orderBy: { updatedAt: 'desc' },
+            take: 4,
+            select: itemSelect,
+          },
+        },
+      }),
+      db.contentItem.count({ where: { topicId: null, status: { not: 'ARCHIVED' } } }),
+      db.contentItem.findMany({
+        where: { topicId: null, status: { not: 'ARCHIVED' } },
+        orderBy: { updatedAt: 'desc' },
+        take: 4,
+        select: itemSelect,
+      }),
+    ]);
+    res.json({
+      topics: topics.map((t) => ({
+        id: t.id,
+        title: t.title,
+        category: t.category,
+        description: t.description,
+        contentCount: t._count?.contentItems ?? 0,
+        recentItems: t.contentItems || [],
+      })),
+      standalone: {
+        contentCount: standaloneCount,
+        recentItems: standaloneRecent,
+      },
+    });
+  }
+);
+
 // ---------- Content Items ----------
 router.get(
   '/items',
@@ -173,15 +226,17 @@ router.get(
   validateQuery(
     z.object({
       status: z.string().optional(),
-      topicId: z.string().uuid().optional(),
+      topicId: z.union([z.string().uuid(), z.literal('none')]).optional(),
       segment: z.string().optional(),
       format: z.string().optional(),
+      search: z.string().optional(),
+      q: z.string().optional(),
       limit: z.string().optional(),
       page: z.string().optional(),
     })
   ),
   async (req: AuthenticatedRequest, res) => {
-    const { status, topicId, segment, format, limit, page } = req.query as any;
+    const { status, topicId, segment, format, search, q, limit, page } = req.query as any;
     const where: any = {};
     if (status) {
       const upper = String(status).toUpperCase();
@@ -189,9 +244,29 @@ router.get(
         where.status = upper;
       }
     }
-    if (topicId) where.topicId = topicId;
+    // Archived content is hidden from the default library/schedule views; it
+    // is only returned when ARCHIVED status is explicitly requested.
+    if (!where.status) where.status = { not: 'ARCHIVED' };
+    if (topicId) where.topicId = topicId === 'none' ? null : topicId;
     if (segment) where.businessSegment = segment;
     if (format) where.format = format;
+    const searchTerm = String(search ?? q ?? '').trim();
+    if (searchTerm) {
+      // Case-insensitive search across the item title, its topic and its text.
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        {
+          OR: [
+            { title: { contains: searchTerm, mode: 'insensitive' } },
+            { topic: { title: { contains: searchTerm, mode: 'insensitive' } } },
+            { versions: { some: { caption: { contains: searchTerm, mode: 'insensitive' } } } },
+            { versions: { some: { hook: { contains: searchTerm, mode: 'insensitive' } } } },
+            { versions: { some: { facebookCaption: { contains: searchTerm, mode: 'insensitive' } } } },
+            { versions: { some: { instagramCaption: { contains: searchTerm, mode: 'insensitive' } } } },
+          ],
+        },
+      ];
+    }
 
     // Backwards compatible: callers that do not send `page` still get the old
     // single-shot list (default 200, old max 500). Paginated callers get a
@@ -324,6 +399,100 @@ router.get(
     if (!item) return res.status(404).json({ error: 'Content item not found' });
     const previewAccounts = await getPreviewAccounts(req.user!.id, item.createdBy);
     res.json({ item: { ...item, previewAccounts } });
+  }
+);
+
+/**
+ * DELETE /api/content/items/:id
+ * Drafts / never-published items are deleted permanently together with their
+ * own versions, media and approvals. Content that is already live or has any
+ * publish history is NEVER hard-deleted: its history, metrics and leads stay
+ * intact and it is archived (hidden from active content) instead.
+ */
+router.delete(
+  '/items/:id',
+  authenticate,
+  authorize('owner', 'admin', 'marketer'),
+  validateParams(z.object({ id: z.string().uuid() })),
+  async (req: AuthenticatedRequest, res) => {
+    const existing = await db.contentItem.findUnique({
+      where: { id: req.params.id },
+      include: {
+        publishedContent: {
+          select: { id: true, status: true, externalPostId: true },
+        },
+      },
+    });
+    if (!existing) return res.status(404).json({ error: 'Content item not found' });
+
+    const hasPublishHistory =
+      existing.status === 'PUBLISHED' ||
+      existing.publishedContent.some(
+        (p) => String(p.status || '').toUpperCase() === 'PUBLISHED' || Boolean(p.externalPostId)
+      ) ||
+      existing.publishedContent.length > 0;
+
+    if (hasPublishHistory) {
+      const archived = await db.contentItem.update({
+        where: { id: existing.id },
+        data: {
+          status: 'ARCHIVED',
+          approvedVersionId: null,
+          approvedAt: null,
+          approvedBy: null,
+          approvalExpiresAt: null,
+        },
+      });
+      // Expire any pending approval so archived content can never be published.
+      await db.approval
+        .updateMany({
+          where: { contentItemId: existing.id, decision: 'PENDING' },
+          data: { decision: 'EXPIRED' },
+        })
+        .catch(() => undefined);
+      await db.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'content_archive',
+          resourceType: 'content_item',
+          resourceId: existing.id,
+          details: {
+            title: existing.title,
+            previousStatus: existing.status,
+            publishHistoryRows: existing.publishedContent.length,
+          },
+        },
+      });
+      return res.json({
+        deleted: false,
+        archived: true,
+        item: { id: archived.id, status: archived.status },
+        message:
+          'Ye content publish ho chuka hai, isliye delete nahi kiya — archive kar diya gaya. Live post, uske metrics aur publish history safe hain.',
+      });
+    }
+
+    await db.$transaction(async (tx) => {
+      await tx.approval.deleteMany({ where: { contentItemId: existing.id } });
+      await tx.generatedMedia.deleteMany({ where: { contentItemId: existing.id } });
+      await tx.contentVersion.deleteMany({ where: { contentItemId: existing.id } });
+      await tx.contentItem.delete({ where: { id: existing.id } });
+    });
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'content_delete',
+        resourceType: 'content_item',
+        resourceId: existing.id,
+        details: { title: existing.title, format: existing.format, topicId: existing.topicId },
+      },
+    });
+    res.json({
+      deleted: true,
+      archived: false,
+      item: { id: existing.id, status: 'DELETED' },
+      message: 'Content delete ho gaya.',
+    });
   }
 );
 
@@ -1169,10 +1338,240 @@ router.get(
     res.json({
       items: itemsWithAccounts,
       unscheduled: unscheduledWithAccounts,
+      summary: {
+        ...summarizeSchedule(items),
+        unscheduled: unscheduledWithAccounts.length,
+      },
       window: {
         from: fromDate ? fromDate.toISOString() : null,
         to: toDate ? toDate.toISOString() : null,
       },
+      generatedAt: new Date().toISOString(),
+    });
+  }
+);
+
+/** IST calendar day key (YYYY-MM-DD) so the report's "din" matches Indian users. */
+const IST_DAY_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+function istDayKey(value: Date | string): string {
+  const d = typeof value === 'string' ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return '';
+  try {
+    return IST_DAY_FORMATTER.format(d);
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}
+
+function itemPrimaryDate(item: any): Date | null {
+  const iso =
+    String(item?.status || '').toUpperCase() === 'PUBLISHED' && item?.publishedAt
+      ? item.publishedAt
+      : item?.scheduledFor || item?.publishedAt;
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Live ho gaye / baki hain (upcoming) / due pending counts for the schedule board. */
+function summarizeSchedule(items: any[], now: Date = new Date()) {
+  let live = 0;
+  let upcoming = 0;
+  let duePending = 0;
+  let livePosts = 0;
+  let failedPosts = 0;
+  for (const item of items) {
+    const status = String(item?.status || '').toUpperCase();
+    const sched = item?.scheduledFor ? new Date(item.scheduledFor) : null;
+    if (status === 'PUBLISHED') live += 1;
+    else if (sched && !Number.isNaN(sched.getTime()) && sched.getTime() > now.getTime()) upcoming += 1;
+    else if (sched && !Number.isNaN(sched.getTime()) && sched.getTime() <= now.getTime()) duePending += 1;
+    for (const pc of item?.publishedContent || []) {
+      const ps = String(pc?.status || '').toUpperCase();
+      if (ps === 'PUBLISHED') livePosts += 1;
+      else if (ps === 'FAILED') failedPosts += 1;
+    }
+  }
+  return { live, upcoming, duePending, livePosts, failedPosts };
+}
+
+/**
+ * GET /api/content/schedule/report
+ * Day-wise schedule report: kitne post hue, kitne live hue, failed hue,
+ * views aaye aur kitne lead/order aaye. Views come from the latest synced
+ * PlatformMetric of each live post; leads/orders are counted only when a Lead
+ * is attributed to that post (sourcePostId = external post id / published id).
+ */
+router.get(
+  '/schedule/report',
+  authenticate,
+  async (_req: AuthenticatedRequest, res) => {
+    const now = new Date();
+    const [items, unscheduledCount, leads] = await Promise.all([
+      db.contentItem.findMany({
+        where: {
+          status: { not: 'ARCHIVED' },
+          OR: [{ scheduledFor: { not: null } }, { publishedAt: { not: null } }],
+        },
+        include: {
+          topic: { select: { id: true, title: true } },
+          publishedContent: {
+            include: {
+              metrics: { orderBy: { metricDate: 'desc' as const }, take: 1 },
+            },
+          },
+        },
+        orderBy: [{ scheduledFor: 'asc' as const }, { publishedAt: 'desc' as const }],
+        take: 400,
+      }),
+      db.contentItem.count({
+        where: {
+          scheduledFor: null,
+          publishedAt: null,
+          status: { notIn: ['PUBLISHED', 'ARCHIVED'] },
+        },
+      }),
+      db.lead.findMany({
+        where: { sourcePostId: { not: null } },
+        select: { id: true, sourcePostId: true, createdAt: true },
+        take: 2000,
+      }),
+    ]);
+
+    const leadsByPost = new Map<string, string[]>();
+    for (const lead of leads) {
+      const key = String(lead.sourcePostId || '').trim();
+      if (!key) continue;
+      const list = leadsByPost.get(key) || [];
+      list.push(lead.id);
+      leadsByPost.set(key, list);
+    }
+
+    const dayMap = new Map<
+      string,
+      {
+        date: string;
+        scheduled: number;
+        published: number;
+        livePosts: number;
+        failedPosts: number;
+        views: number;
+        reach: number;
+        engagement: number;
+        clicks: number;
+        leads: number;
+      }
+    >();
+    const dayBucket = (date: string) => {
+      if (!dayMap.has(date)) {
+        dayMap.set(date, {
+          date,
+          scheduled: 0,
+          published: 0,
+          livePosts: 0,
+          failedPosts: 0,
+          views: 0,
+          reach: 0,
+          engagement: 0,
+          clicks: 0,
+          leads: 0,
+        });
+      }
+      return dayMap.get(date)!;
+    };
+
+    const entries: any[] = [];
+    for (const item of items) {
+      const status = String(item.status || '').toUpperCase();
+      const primary = itemPrimaryDate(item);
+      const dayKey = primary ? istDayKey(primary) : '';
+      const bucket: 'live' | 'upcoming' | 'due' | 'other' =
+        status === 'PUBLISHED'
+          ? 'live'
+          : item.scheduledFor && !Number.isNaN(new Date(item.scheduledFor).getTime())
+            ? new Date(item.scheduledFor).getTime() > now.getTime()
+              ? 'upcoming'
+              : 'due'
+            : 'other';
+
+      const pubRows = item.publishedContent || [];
+      let livePosts = 0;
+      let failedPosts = 0;
+      let views = 0;
+      let reach = 0;
+      let engagement = 0;
+      let clicks = 0;
+      const matchedLeadIds = new Set<string>();
+      for (const pc of pubRows) {
+        const ps = String(pc.status || '').toUpperCase();
+        if (ps === 'PUBLISHED') {
+          livePosts += 1;
+          const latest = Array.isArray(pc.metrics) ? pc.metrics[0] : null;
+          if (latest) {
+            views += Number(latest.views) || 0;
+            reach += Number(latest.reach) || 0;
+            engagement += Number(latest.engagement) || 0;
+            clicks += Number(latest.clicks) || 0;
+          }
+          for (const key of [pc.id, pc.externalPostId].filter(Boolean)) {
+            for (const leadId of leadsByPost.get(String(key)) || []) matchedLeadIds.add(leadId);
+          }
+        } else if (ps === 'FAILED') {
+          failedPosts += 1;
+        }
+      }
+      const leadCount = matchedLeadIds.size;
+
+      if (dayKey) {
+        const day = dayBucket(dayKey);
+        if (item.scheduledFor) day.scheduled += 1;
+        if (status === 'PUBLISHED') day.published += 1;
+        day.livePosts += livePosts;
+        day.failedPosts += failedPosts;
+        day.views += views;
+        day.reach += reach;
+        day.engagement += engagement;
+        day.clicks += clicks;
+        day.leads += leadCount;
+      }
+
+      entries.push({
+        id: item.id,
+        title: item.title,
+        status,
+        day: dayKey,
+        dayKey,
+        bucket,
+        topicTitle: item.topic?.title ?? null,
+        scheduledFor: item.scheduledFor,
+        publishedAt: item.publishedAt,
+        livePosts,
+        failedPosts,
+        totalPlatforms: pubRows.length,
+        views,
+        reach,
+        engagement,
+        clicks,
+        leads: leadCount,
+      });
+    }
+
+    const summary = {
+      ...summarizeSchedule(items, now),
+      unscheduled: unscheduledCount,
+      tracked: items.length,
+    };
+
+    res.json({
+      summary,
+      days: Array.from(dayMap.values()).sort((a, b) => b.date.localeCompare(a.date)),
+      items: entries,
       generatedAt: new Date().toISOString(),
     });
   }

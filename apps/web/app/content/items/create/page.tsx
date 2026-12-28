@@ -1,19 +1,44 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, AlertCircle, CheckCircle2, Send, Image as ImageIcon, Film, X, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft,
+  AlertCircle,
+  CheckCircle2,
+  Send,
+  Image as ImageIcon,
+  Film,
+  X,
+  Sparkles,
+  Eye,
+  ChevronDown,
+} from 'lucide-react';
 import { api, apiUpload, resolveMediaUrl } from '@/lib/api';
 import { useQueryParams } from '@/lib/useQueryParams';
-import { CONTENT_FORMAT_OPTIONS, PLATFORMS, SEGMENTS } from '@/lib/content-options';
+import { CONTENT_FORMAT_OPTIONS, PLATFORMS } from '@/lib/content-options';
 import MediaSourcePicker, { PendingMediaPick } from '@/components/content/MediaSourcePicker';
+import { PlatformPreviewCard } from '@/components/content/PlatformPreview';
+import type { PreviewAccount, PreviewItem, PreviewMedia, PreviewVersion } from '@/lib/content-preview';
 
 interface TopicOption {
   id: string;
   title: string;
   businessSegment?: string;
   isActive: boolean;
+}
+
+interface SocialAccountRow {
+  id: string;
+  platform: string;
+  accountName?: string | null;
+  accountId?: string | null;
+  pageId?: string | null;
+  profilePictureUrl?: string | null;
+  instagramAccountUsername?: string | null;
+  isVerified?: boolean | null;
+  isActive?: boolean | null;
 }
 
 const SOCIAL_PLATFORMS = PLATFORMS;
@@ -85,6 +110,10 @@ function parseHashtags(raw: string): string[] {
   ).slice(0, 40);
 }
 
+function isVideoUrl(url: string): boolean {
+  return /\.(mp4|mov|webm|m4v|ogv)(\?|#|$)/i.test(url) || /(?:video|reel|stream)/i.test(url);
+}
+
 function PendingUploadThumb({ file, label }: { file: File; label: string }) {
   const [src, setSrc] = useState('');
   useEffect(() => {
@@ -116,16 +145,17 @@ export default function CreateContentPage() {
   const initialTopicId = query?.get('topicId') || '';
 
   const [topics, setTopics] = useState<TopicOption[]>([]);
+  const [accounts, setAccounts] = useState<PreviewAccount[]>([]);
   const [title, setTitle] = useState('');
   const [topicId, setTopicId] = useState('');
   const [format, setFormat] = useState('image_post');
   const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(['facebook', 'instagram']);
-  const [businessSegment, setBusinessSegment] = useState('fmcg');
   const [message, setMessage] = useState('');
   const [targetUrl, setTargetUrl] = useState('');
   const [hashtags, setHashtags] = useState('');
   const [mediaUrl, setMediaUrl] = useState('');
   const [pendingMedia, setPendingMedia] = useState<PendingMediaPick | null>(null);
+  const [uploadPreviewUrl, setUploadPreviewUrl] = useState('');
   const [scheduledFor, setScheduledFor] = useState('');
   const [priority, setPriority] = useState(3);
   const [loading, setLoading] = useState<'draft' | 'approval' | null>(null);
@@ -142,15 +172,50 @@ export default function CreateContentPage() {
         setTopics(list);
         if (initialTopicId && list.some((t) => t.id === initialTopicId)) {
           setTopicId(initialTopicId);
-          const seg = list.find((t) => t.id === initialTopicId)?.businessSegment;
-          if (seg) setBusinessSegment(seg);
         }
       })
       .catch(() => {
         if (mounted) setTopics([]);
       });
-    return () => { mounted = false; };
+    // Connected accounts are only used to show the real account name/logo in
+    // the live preview. Failure here must not block creating content.
+    api
+      .get<{ accounts?: SocialAccountRow[] }>('/api/social/accounts')
+      .then((data) => {
+        if (!mounted) return;
+        const mapped: PreviewAccount[] = (data.accounts || [])
+          .filter((a) => a.isActive !== false)
+          .filter((a) => ['facebook', 'instagram'].includes(String(a.platform || '').toLowerCase()))
+          .map((a) => ({
+            id: a.id,
+            platform: String(a.platform || '').toLowerCase(),
+            accountName: a.accountName || '',
+            accountId: a.accountId || null,
+            pageId: a.pageId || null,
+            profilePictureUrl: a.profilePictureUrl || null,
+            instagramAccountUsername: a.instagramAccountUsername || null,
+            isVerified: a.isVerified ?? null,
+          }));
+        setAccounts(mapped);
+      })
+      .catch(() => {
+        if (mounted) setAccounts([]);
+      });
+    return () => {
+      mounted = false;
+    };
   }, [initialTopicId]);
+
+  // Local object URL so a just-picked computer upload also shows up in the
+  // live preview before the draft is saved.
+  useEffect(() => {
+    if (pendingMedia?.kind === 'upload' && pendingMedia.file) {
+      const url = URL.createObjectURL(pendingMedia.file);
+      setUploadPreviewUrl(url);
+      return () => URL.revokeObjectURL(url);
+    }
+    setUploadPreviewUrl('');
+  }, [pendingMedia]);
 
   const togglePlatform = (platform: string) => {
     setSelectedPlatforms((prev) =>
@@ -167,6 +232,58 @@ export default function CreateContentPage() {
     if (!hashtags.trim()) setHashtags(tpl.hashtags);
     setError('');
   };
+
+  // Live Facebook / Instagram preview built from the current form values.
+  const draftPreview: PreviewItem = useMemo(() => {
+    const tags = parseHashtags(hashtags);
+    const previewMedia: PreviewMedia[] = [];
+    if (pendingMedia) {
+      const url = pendingMedia.fileUrl || uploadPreviewUrl;
+      if (url) {
+        const type =
+          pendingMedia.kind === 'upload' && pendingMedia.file
+            ? pendingMedia.file.type.startsWith('video/')
+              ? 'VIDEO'
+              : 'IMAGE'
+            : isVideoUrl(url) || (pendingMedia.kind === 'library' && /video|reel/i.test(pendingMedia.label))
+              ? 'VIDEO'
+              : 'IMAGE';
+        previewMedia.push({
+          id: `draft-media-${pendingMedia.kind}`,
+          mediaType: type,
+          status: 'READY',
+          fileUrl: url,
+          originalName: pendingMedia.label,
+        });
+      }
+    } else if (mediaUrl.trim() && /^https?:\/\//i.test(mediaUrl.trim())) {
+      const url = mediaUrl.trim();
+      previewMedia.push({
+        id: 'draft-media-url',
+        mediaType: isVideoUrl(url) ? 'VIDEO' : 'IMAGE',
+        status: 'READY',
+        fileUrl: url,
+      });
+    }
+    const versions: PreviewVersion[] = message.trim()
+      ? [{ id: 'draft', versionNumber: 1, caption: message, hashtags: tags }]
+      : [];
+    return {
+      id: 'draft-preview',
+      title: title.trim() || 'Untitled draft',
+      format,
+      status: 'DRAFT',
+      targetPlatforms: selectedPlatforms,
+      targetUrl: targetUrl.trim() || null,
+      priority: Number(priority),
+      versions,
+      approvals: [],
+      media: previewMedia,
+      previewAccounts: accounts,
+    };
+  }, [title, format, selectedPlatforms, targetUrl, priority, message, hashtags, pendingMedia, uploadPreviewUrl, mediaUrl, accounts]);
+
+  const previewPlatforms = SOCIAL_PLATFORMS.filter((p) => selectedPlatforms.includes(p.value));
 
   const handleSubmit = async (action: 'draft' | 'approval') => {
     setError('');
@@ -216,7 +333,6 @@ export default function CreateContentPage() {
           title: title.trim(),
           format,
           target_platforms: selectedPlatforms,
-          business_segment: businessSegment || undefined,
           priority: Number(priority),
         };
         if (topicId) payload.topic_id = topicId;
@@ -278,352 +394,382 @@ export default function CreateContentPage() {
 
   return (
     <div className="app-page">
-      <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <Link href="/content/items" className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-slate-600 transition hover:text-brand-700">
           <ArrowLeft className="w-4 h-4" /> Content Library
         </Link>
 
-        <div className="card p-6 sm:p-8">
-          <span className="eyebrow">New post</span>
-          <h1 className="page-title mt-1 mb-1">Naya Content Likho</h1>
-          <p className="mb-5 text-sm leading-relaxed text-slate-600">
-            Bas 3 kaam: <strong>title + post ka text</strong> likhein, chahiye to <strong>photo/video</strong> lagayein,
-            aur <strong>save &amp; approval</strong> ke liye bhejein. Owner approve karega tabhi Facebook / Instagram
-            par publish hoga.
-          </p>
-
-          {/* Quick start templates */}
-          <div className="mb-6 rounded-2xl border border-brand-200 bg-brand-50/60 p-4">
-            <p className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-brand-600" /> Quick Start — kya banana hai?
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
+          {/* ---------------- Form ---------------- */}
+          <div className="card p-6 sm:p-8">
+            <span className="eyebrow">New post</span>
+            <h1 className="page-title mt-1 mb-1">Naya Content Likho</h1>
+            <p className="mb-5 text-sm leading-relaxed text-slate-600">
+              Bas <strong>title + post ka text</strong> likhein, chahiye to <strong>photo/video</strong> lagayein — right
+              side me <strong>live Facebook / Instagram preview</strong> saath-saath dikhega. Owner approve karega tabhi
+              post publish hoga.
             </p>
-            <p className="text-xs text-slate-600 mt-0.5 mb-3">
-              Ek option chunein — format aur platforms set ho jayenge, aur khaali message me ready sample bhar jayega.
-              Fir apne hisaab se edit karein.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {QUICK_TEMPLATES.map((tpl) => (
-                <button
-                  key={tpl.key}
-                  type="button"
-                  onClick={() => applyTemplate(tpl)}
-                  className="rounded-xl border border-brand-100 bg-white px-3 py-2.5 text-left transition hover:border-brand-300 hover:bg-brand-50"
-                >
-                  <span className="block text-sm font-medium text-slate-900">{tpl.label}</span>
-                  <span className="block text-[11px] text-slate-500 mt-0.5">{tpl.hint}</span>
-                </button>
-              ))}
-            </div>
-          </div>
 
-          {error && (
-            <div className="mb-5 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /> <span>{error}</span>
-            </div>
-          )}
-          {createdItemId && (
-            <div className="mb-5 p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-sm flex items-start gap-2">
-              <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
-              <span>
-                Draft save ho gaya.{' '}
-                <Link href={`/content/items/${createdItemId}`} className="font-medium underline">
-                  Content khol kar
-                </Link>{' '}
-                media upload karein ya approval ke liye bhejein.
-              </span>
-            </div>
-          )}
-
-          <div className="space-y-5">
-            <div>
-              <label htmlFor="content-title" className="block text-sm font-medium text-slate-700 mb-2">
-                1. Title * <span className="font-normal text-slate-500">(library me pehchan ke liye)</span>
-              </label>
-              <input
-                id="content-title"
-                type="text"
-                required
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                placeholder="e.g. MargERP FMCG billing — Near-expiry alert post"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-              <p className="text-xs text-slate-500 mt-1">Ye sirf aapko content pehchanne ke liye hai — customer ko nahi dikhta.</p>
-            </div>
-
-            <div>
-              <label htmlFor="content-message" className="block text-sm font-medium text-slate-700 mb-2">
-                2. Post ka text / caption
-              </label>
-              <textarea
-                id="content-message"
-                rows={5}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                placeholder="Yahan exact post ka text likhein — jo customer ko dikhega wahi owner approval ke liye jayega..."
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-              />
-              <p className="text-xs text-slate-500 mt-1">
-                Approval bhejne se pehle ye zaroori hai. Jo yahan likha hai, owner wahi exact message approve karega.
+            {/* Quick start templates */}
+            <div className="mb-6 rounded-2xl border border-brand-200 bg-brand-50/60 p-4">
+              <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                <Sparkles className="w-4 h-4 text-brand-600" /> Quick Start — kya banana hai?
               </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="content-target-url" className="block text-sm font-medium text-slate-700 mb-2">
-                  Link (optional)
-                </label>
-                <input
-                  id="content-target-url"
-                  type="url"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                  placeholder="https://riteshenterprises.in/..."
-                  value={targetUrl}
-                  onChange={(e) => setTargetUrl(e.target.value)}
-                />
-                <p className="text-xs text-slate-500 mt-1">Post ke neeche website link lagana ho to daalein.</p>
-              </div>
-              <div>
-                <label htmlFor="content-hashtags" className="block text-sm font-medium text-slate-700 mb-2">
-                  Hashtags (optional)
-                </label>
-                <input
-                  id="content-hashtags"
-                  type="text"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                  placeholder="#MargERP #FMCG #Billing"
-                  value={hashtags}
-                  onChange={(e) => setHashtags(e.target.value)}
-                />
-                <p className="text-xs text-slate-500 mt-1">Jaise #MargERP #FMCG — space ya comma se alag karein, # apne aap jud jata hai.</p>
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-slate-200 p-4 bg-slate-50/50 space-y-4">
-              <div>
-                <p className="text-sm font-medium text-slate-700">3. Photo / Video (optional)</p>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Media Library se choose karein ya computer se upload karein. Choose ki hui media draft save karte hi
-                  content item se attach ho jayegi.
-                </p>
-              </div>
-              <MediaSourcePicker
-                onPicked={(message, pick) => {
-                  if (pick) setPendingMedia(pick);
-                  setError('');
-                }}
-                activePick={pendingMedia}
-              />
-              {pendingMedia && (
-                <div className="flex items-center gap-3 rounded-lg border border-blue-200 bg-blue-50/60 p-3">
-                  <div className="w-16 h-16 rounded-md border border-blue-200 bg-white flex items-center justify-center overflow-hidden shrink-0">
-                    {pendingMedia.fileUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={resolveMediaUrl(pendingMedia.fileUrl)}
-                        alt={pendingMedia.label}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : pendingMedia.kind === 'upload' &&
-                      pendingMedia.file &&
-                      /^image\//.test(pendingMedia.file.type) ? (
-                      <PendingUploadThumb file={pendingMedia.file} label={pendingMedia.label} />
-                    ) : (
-                      <Film className="w-6 h-6 text-slate-400" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-blue-900 truncate">{pendingMedia.label}</p>
-                    <p className="text-[11px] text-blue-800">
-                      Selected (
-                      {pendingMedia.kind === 'library' ? 'Media Library' : 'Computer upload'}
-                      ) — draft save karte hi attach hogi.
-                    </p>
-                  </div>
+              <p className="mt-0.5 mb-3 text-xs text-slate-600">
+                Ek option chunein — format aur platforms set ho jayenge, aur khaali message me ready sample bhar jayega.
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {QUICK_TEMPLATES.map((tpl) => (
                   <button
+                    key={tpl.key}
                     type="button"
-                    onClick={() => setPendingMedia(null)}
-                    className="px-2 py-1 rounded-md border border-blue-200 bg-white text-blue-800 hover:bg-blue-50 text-xs font-medium inline-flex items-center gap-1 shrink-0"
+                    onClick={() => applyTemplate(tpl)}
+                    className="rounded-xl border border-brand-100 bg-white px-3 py-2.5 text-left transition hover:border-brand-300 hover:bg-brand-50"
                   >
-                    <X className="w-3.5 h-3.5" /> Remove
-                  </button>
-                </div>
-              )}
-              <div>
-                <label htmlFor="content-media-url" className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-1">
-                  <ImageIcon className="w-3.5 h-3.5" /> Ya image / video ka direct link paste karein
-                </label>
-                <input
-                  id="content-media-url"
-                  type="url"
-                  disabled={!!pendingMedia}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 text-sm disabled:bg-slate-100"
-                  placeholder="https://.../video.mp4"
-                  value={mediaUrl}
-                  onChange={(e) => setMediaUrl(e.target.value)}
-                />
-                <p className="text-xs text-slate-500 mt-1">
-                  {pendingMedia
-                    ? 'External URL use karne ke liye pehle upar selected media Remove karein.'
-                    : `Direct media URL large videos (above ${MAX_UPLOAD_MB} MB) ke liye use karein.`}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="content-topic" className="block text-sm font-medium text-slate-700 mb-2">
-                  Topic (optional — kisi topic se juda hai to chunein)
-                </label>
-                <select
-                  id="content-topic"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                  value={topicId}
-                  onChange={(e) => {
-                    setTopicId(e.target.value);
-                    const t = topics.find((x) => x.id === e.target.value);
-                    if (t?.businessSegment) setBusinessSegment(t.businessSegment);
-                  }}
-                >
-                  <option value="">Koi topic nahi (alag content)</option>
-                  {topics.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="content-segment" className="block text-sm font-medium text-slate-700 mb-2">
-                  Business Segment
-                </label>
-                <select
-                  id="content-segment"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                  value={businessSegment}
-                  onChange={(e) => setBusinessSegment(e.target.value)}
-                >
-                  {SEGMENTS.map((s) => (
-                    <option key={s.value} value={s.value}>{s.label}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <span className="block text-sm font-medium text-slate-700 mb-2">Content ka type *</span>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                {CONTENT_FORMAT_OPTIONS.map((fmt) => (
-                  <button
-                    key={fmt.value}
-                    type="button"
-                    onClick={() => setFormat(fmt.value)}
-                    className={`px-3 py-2 rounded-lg border text-sm font-medium transition text-left ${
-                      format === fmt.value
-                        ? 'bg-blue-100 border-blue-300 text-blue-800'
-                        : 'bg-white border-slate-200 text-slate-600 hover:border-blue-300'
-                    }`}
-                  >
-                    {fmt.label}
+                    <span className="block text-sm font-medium text-slate-900">{tpl.label}</span>
+                    <span className="mt-0.5 block text-[11px] text-slate-500">{tpl.hint}</span>
                   </button>
                 ))}
               </div>
             </div>
 
-            <div>
-              <span className="block text-sm font-medium text-slate-700 mb-2">Kahan publish karna hai? *</span>
-              <div className="grid grid-cols-2 gap-2">
-                {SOCIAL_PLATFORMS.map((p) => {
-                  const active = selectedPlatforms.includes(p.value);
-                  return (
+            {error && (
+              <div className="mb-5 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> <span>{error}</span>
+              </div>
+            )}
+            {createdItemId && (
+              <div className="mb-5 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  Draft save ho gaya.{' '}
+                  <Link href={`/content/items/${createdItemId}`} className="font-medium underline">
+                    Content khol kar
+                  </Link>{' '}
+                  media upload karein ya approval ke liye bhejein.
+                </span>
+              </div>
+            )}
+
+            <div className="space-y-5">
+              <div>
+                <label htmlFor="content-title" className="mb-2 block text-sm font-medium text-slate-700">
+                  1. Title * <span className="font-normal text-slate-500">(library me pehchan ke liye)</span>
+                </label>
+                <input
+                  id="content-title"
+                  type="text"
+                  required
+                  className="input"
+                  placeholder="e.g. MargERP FMCG billing — Near-expiry alert post"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+                <p className="mt-1 text-xs text-slate-500">Ye sirf aapko content pehchanne ke liye hai — customer ko nahi dikhta.</p>
+              </div>
+
+              <div>
+                <label htmlFor="content-message" className="mb-2 block text-sm font-medium text-slate-700">
+                  2. Post ka text / caption *
+                </label>
+                <textarea
+                  id="content-message"
+                  rows={5}
+                  className="input"
+                  placeholder="Yahan exact post ka text likhein — jo customer ko dikhega wahi owner approval ke liye jayega..."
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                />
+                <p className="mt-1 text-xs text-slate-500">
+                  Jo yahan likha hai, owner wahi exact message approve karega. Right side preview me turant dikh raha hai.
+                </p>
+              </div>
+
+              {/* Media */}
+              <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50/50 p-4">
+                <div>
+                  <p className="text-sm font-medium text-slate-700">3. Photo / Video (optional)</p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Media Library se choose karein ya computer se upload karein — live preview me turant dikhega.
+                  </p>
+                </div>
+                <MediaSourcePicker
+                  onPicked={(msg, pick) => {
+                    if (pick) setPendingMedia(pick);
+                    setError('');
+                  }}
+                  activePick={pendingMedia}
+                />
+                {pendingMedia && (
+                  <div className="flex items-center gap-3 rounded-lg border border-brand-200 bg-brand-50/60 p-3">
+                    <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md border border-brand-200 bg-white">
+                      {pendingMedia.fileUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={resolveMediaUrl(pendingMedia.fileUrl)}
+                          alt={pendingMedia.label}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : pendingMedia.kind === 'upload' &&
+                        pendingMedia.file &&
+                        /^image\//.test(pendingMedia.file.type) ? (
+                        <PendingUploadThumb file={pendingMedia.file} label={pendingMedia.label} />
+                      ) : (
+                        <Film className="h-6 w-6 text-slate-400" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold text-brand-900">{pendingMedia.label}</p>
+                      <p className="text-[11px] text-brand-800">
+                        Selected ({pendingMedia.kind === 'library' ? 'Media Library' : 'Computer upload'}) — draft save
+                        karte hi attach hogi.
+                      </p>
+                    </div>
                     <button
-                      key={p.value}
                       type="button"
-                      onClick={() => togglePlatform(p.value)}
-                      aria-pressed={active}
-                      className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium transition ${
-                        active
+                      onClick={() => setPendingMedia(null)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-brand-200 bg-white px-2 py-1 text-xs font-medium text-brand-800 hover:bg-brand-50"
+                    >
+                      <X className="h-3.5 w-3.5" /> Remove
+                    </button>
+                  </div>
+                )}
+                <div>
+                  <label htmlFor="content-media-url" className="mb-1 flex items-center gap-1 text-xs font-medium text-slate-600">
+                    <ImageIcon className="h-3.5 w-3.5" /> Ya image / video ka direct link paste karein
+                  </label>
+                  <input
+                    id="content-media-url"
+                    type="url"
+                    disabled={!!pendingMedia}
+                    className="input text-sm disabled:bg-slate-100"
+                    placeholder="https://.../image.jpg ya https://.../video.mp4"
+                    value={mediaUrl}
+                    onChange={(e) => setMediaUrl(e.target.value)}
+                  />
+                  <p className="mt-1 text-xs text-slate-500">
+                    {pendingMedia
+                      ? 'External URL use karne ke liye pehle upar selected media Remove karein.'
+                      : `Direct media URL large videos (above ${MAX_UPLOAD_MB} MB) ke liye use karein.`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                  <label htmlFor="content-topic" className="mb-2 block text-sm font-medium text-slate-700">
+                    Topic <span className="font-normal text-slate-500">(optional)</span>
+                  </label>
+                  <select
+                    id="content-topic"
+                    className="input"
+                    value={topicId}
+                    onChange={(e) => setTopicId(e.target.value)}
+                  >
+                    <option value="">Koi topic nahi (alag content)</option>
+                    {topics.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-xs text-slate-500">Ek topic ke andar multiple content ho sakte hain.</p>
+                </div>
+                <div>
+                  <span className="mb-2 block text-sm font-medium text-slate-700">
+                    Kahan publish karna hai? *
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    {SOCIAL_PLATFORMS.map((p) => {
+                      const active = selectedPlatforms.includes(p.value);
+                      return (
+                        <button
+                          key={p.value}
+                          type="button"
+                          onClick={() => togglePlatform(p.value)}
+                          aria-pressed={active}
+                          className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium transition ${
+                            active
+                              ? 'border-brand-300 bg-brand-50 text-brand-800'
+                              : 'border-slate-200 bg-white text-slate-600 hover:border-brand-300'
+                          }`}
+                        >
+                          <span
+                            className={`flex h-4 w-4 items-center justify-center rounded border text-[10px] ${
+                              active ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300'
+                            }`}
+                          >
+                            {active ? '✓' : ''}
+                          </span>
+                          {p.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <span className="mb-2 block text-sm font-medium text-slate-700">Content ka type *</span>
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+                  {CONTENT_FORMAT_OPTIONS.map((fmt) => (
+                    <button
+                      key={fmt.value}
+                      type="button"
+                      onClick={() => setFormat(fmt.value)}
+                      className={`rounded-lg border px-3 py-2 text-left text-sm font-medium transition ${
+                        format === fmt.value
                           ? 'border-brand-300 bg-brand-50 text-brand-800'
                           : 'border-slate-200 bg-white text-slate-600 hover:border-brand-300'
                       }`}
                     >
-                      <span className={`flex h-4 w-4 items-center justify-center rounded border text-[10px] ${active ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300'}`}>
-                        {active ? '✓' : ''}
-                      </span>
-                      {p.label}
+                      {fmt.label}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
-              <p className="text-xs text-slate-500 mt-1">
-                Facebook aur Instagram abhi live hain. Approval ke baad platform badalna ho to dobara approval lena
-                hoga.
-              </p>
-            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="content-schedule" className="block text-sm font-medium text-slate-700 mb-2">
-                  Kab publish karna hai? (optional)
+                <label htmlFor="content-target-url" className="mb-2 block text-sm font-medium text-slate-700">
+                  Link <span className="font-normal text-slate-500">(optional)</span>
                 </label>
                 <input
-                  id="content-schedule"
-                  type="datetime-local"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                  value={scheduledFor}
-                  onChange={(e) => setScheduledFor(e.target.value)}
+                  id="content-target-url"
+                  type="url"
+                  className="input"
+                  placeholder="https://riteshenterprises.in/..."
+                  value={targetUrl}
+                  onChange={(e) => setTargetUrl(e.target.value)}
                 />
-                <p className="text-xs text-slate-500 mt-1">
-                  Time set karenge to approval request pehle hi taiyar ho jayegi, aur owner approve karega tabhi due time
-                  par post publish hoga. Khaali chhodenge to aaj hi publish kar sakte hain (approval ke baad).
-                </p>
+                <p className="mt-1 text-xs text-slate-500">Post ke neeche website link lagana ho to daalein — preview me bhi jud jayega.</p>
               </div>
+
               <div>
-                <label htmlFor="content-priority" className="block text-sm font-medium text-slate-700 mb-2">
-                  Priority (0 = normal, 10 = sabse pehle): <span className="font-semibold text-slate-900">{priority}</span>
+                <label htmlFor="content-hashtags" className="mb-2 block text-sm font-medium text-slate-700">
+                  Hashtags <span className="font-normal text-slate-500">(optional)</span>
                 </label>
                 <input
-                  id="content-priority"
-                  type="range"
-                  min="0"
-                  max="10"
-                  step="1"
-                  value={priority}
-                  onChange={(e) => setPriority(Number(e.target.value))}
-                  className="w-full accent-blue-600 mt-2"
+                  id="content-hashtags"
+                  type="text"
+                  className="input"
+                  placeholder="#MargERP #FMCG #Billing"
+                  value={hashtags}
+                  onChange={(e) => setHashtags(e.target.value)}
                 />
-                <p className="text-xs text-slate-500 mt-1">Zyada priority wala content list me upar dikhta hai.</p>
+                <p className="mt-1 text-xs text-slate-500">Space ya comma se alag karein — # apne aap jud jata hai.</p>
               </div>
-            </div>
 
-            <div className="flex flex-wrap justify-end gap-3 pt-2">
-              <Link href="/content/items" className="btn-ghost">
-                Cancel
-              </Link>
-              <button
-                type="button"
-                onClick={() => handleSubmit('draft')}
-                disabled={loading !== null}
-                className="btn-secondary"
-              >
-                {loading === 'draft' ? 'Saving...' : 'Draft me Save karein'}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSubmit('approval')}
-                disabled={loading !== null}
-                className="btn-primary bg-gradient-to-r from-emerald-600 to-teal-600 shadow-none"
-              >
-                {loading === 'approval' ? (
-                  'Saving...'
-                ) : (
-                  <>
-                    <Send className="w-4 h-4" /> Save &amp; Approval ke liye bhejein
-                  </>
-                )}
-              </button>
+              {/* Advanced: schedule + priority */}
+              <details className="group rounded-lg border border-slate-200 bg-slate-50/40">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-medium text-slate-700">
+                  <span className="inline-flex items-center gap-2">
+                    <ChevronDown className="h-4 w-4 transition group-open:rotate-180" />
+                    Advanced options — Schedule aur Priority (optional)
+                    {scheduledFor && (
+                      <span className="rounded-full border border-brand-200 bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700">
+                        Scheduled
+                      </span>
+                    )}
+                  </span>
+                </summary>
+                <div className="grid grid-cols-1 gap-4 border-t border-slate-200 p-4 md:grid-cols-2">
+                  <div>
+                    <label htmlFor="content-schedule" className="mb-2 block text-sm font-medium text-slate-700">
+                      Kab publish karna hai?
+                    </label>
+                    <input
+                      id="content-schedule"
+                      type="datetime-local"
+                      className="input"
+                      value={scheduledFor}
+                      onChange={(e) => setScheduledFor(e.target.value)}
+                    />
+                    <p className="mt-1 text-xs text-slate-500">
+                      Time set karenge to owner approve karega tabhi due time par post auto-publish hoga. Khaali chhodenge
+                      to approval ke baad aaj hi publish kar sakte hain.
+                    </p>
+                  </div>
+                  <div>
+                    <label htmlFor="content-priority" className="mb-2 block text-sm font-medium text-slate-700">
+                      Priority (0 = normal, 10 = sabse pehle):{' '}
+                      <span className="font-semibold text-slate-900">{priority}</span>
+                    </label>
+                    <input
+                      id="content-priority"
+                      type="range"
+                      min="0"
+                      max="10"
+                      step="1"
+                      value={priority}
+                      onChange={(e) => setPriority(Number(e.target.value))}
+                      className="mt-2 w-full accent-brand-600"
+                    />
+                    <p className="mt-1 text-xs text-slate-500">Zyada priority wala content list me upar dikhta hai.</p>
+                  </div>
+                </div>
+              </details>
+
+              <div className="flex flex-wrap justify-end gap-3 pt-2">
+                <Link href="/content/items" className="btn-ghost">
+                  Cancel
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => handleSubmit('draft')}
+                  disabled={loading !== null}
+                  className="btn-secondary"
+                >
+                  {loading === 'draft' ? 'Saving...' : 'Draft me Save karein'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSubmit('approval')}
+                  disabled={loading !== null}
+                  className="btn-primary bg-gradient-to-r from-emerald-600 to-teal-600 shadow-none"
+                >
+                  {loading === 'approval' ? (
+                    'Saving...'
+                  ) : (
+                    <>
+                      <Send className="w-4 h-4" /> Save &amp; Approval ke liye bhejein
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
+
+          {/* ---------------- Live preview ---------------- */}
+          <aside className="space-y-3 lg:sticky lg:top-6" data-live-preview>
+            <div className="card p-4">
+              <div className="flex items-center gap-2">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-gradient text-white shadow-brand">
+                  <Eye className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2 className="font-display text-base font-bold text-slate-900">Live Preview</h2>
+                  <p className="text-[11px] text-slate-500">
+                    Facebook aur Instagram par post aisa dikhega — likhte waqt turant update hota hai.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {previewPlatforms.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
+                Preview dekhne ke liye kam se kam ek platform (Facebook ya Instagram) select karein.
+              </div>
+            ) : (
+              previewPlatforms.map((p) => (
+                <PlatformPreviewCard key={p.value} item={draftPreview} platform={p.value} />
+              ))
+            )}
+
+            <p className="px-1 text-[11px] leading-relaxed text-slate-500">
+              Ye preview aapke likhe text, link, hashtags aur media se banta hai. Publish karne se pehle owner ko WhatsApp
+              approval request bhejni hogi — bina approval ke kuch publish nahi hota.
+            </p>
+          </aside>
         </div>
       </div>
     </div>

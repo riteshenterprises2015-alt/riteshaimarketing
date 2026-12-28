@@ -60,7 +60,7 @@ describe('GET /api/content/items pagination', () => {
     const args = dbMock.contentItem.findMany.mock.calls[0][0];
     expect(args.skip).toBe(0);
     expect(args.take).toBe(200);
-    expect(dbMock.contentItem.count).toHaveBeenCalledWith({ where: {} });
+    expect(dbMock.contentItem.count).toHaveBeenCalledWith({ where: { status: { not: 'ARCHIVED' } } });
   });
 
   it('paginates and forwards filters', async () => {

@@ -321,7 +321,6 @@ export default function ApprovalsPage() {
                           <div className="text-xs text-slate-500 mt-0.5">
                             {String(a.contentItem.format || '').replace(/_/g, ' ')}
                             {a.contentVersion ? ` · v${a.contentVersion.versionNumber}` : ''}
-                            {a.contentItem.businessSegment ? ` · ${a.contentItem.businessSegment}` : ''}
                           </div>
                           {scheduledFor && (
                             <div className="text-[11px] text-blue-700 mt-0.5 font-medium">

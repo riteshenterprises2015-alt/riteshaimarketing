@@ -64,7 +64,20 @@ router.get(
 );
 
 // ============================================================================
-// Analytics — Metrics Sync (scheduled job endpoint)
+// Analytics — Post-wise performance (live FB/IG posts + latest metrics)
+// ============================================================================
+
+router.get(
+  '/post-wise',
+  authenticate,
+  async (_req: Request, res: Response) => {
+    const data = await analyticsService.getPostWisePerformance();
+    res.json(data);
+  }
+);
+
+// ============================================================================
+// Analytics — Metrics Sync (real Meta Graph insights, read-only)
 // ============================================================================
 
 router.post(
@@ -73,22 +86,45 @@ router.post(
   authorize('owner', 'admin'),
   async (req: Request, res: Response) => {
     logger.info({ action: 'metrics_sync' }, 'Manual metrics sync triggered');
-
-    await db.auditLog.create({
-      data: {
-        userId: (req as AuthenticatedRequest).user!.id,
-        action: 'analytics_metrics_sync',
-        resourceType: 'analytics',
-        resourceId: randomUUID(),
-        details: { syncedAt: new Date().toISOString() },
-      },
-    });
-
-    res.json({
-      message: 'Metrics sync triggered',
-      syncedAt: new Date().toISOString(),
-      platforms: ['youtube', 'facebook', 'instagram', 'linkedin', 'google_ads', 'meta_ads'],
-    });
+    try {
+      const result = await analyticsService.syncPublishedMetrics();
+      const userId = (req as AuthenticatedRequest).user!.id;
+      await db.auditLog
+        .create({
+          data: {
+            userId,
+            action: 'analytics_metrics_sync',
+            resourceType: 'analytics',
+            resourceId: randomUUID(),
+            details: {
+              syncedAt: result.syncedAt,
+              ok: result.ok,
+              synced: result.synced,
+              postsProcessed: result.postsProcessed,
+              postsSucceeded: result.postsSucceeded,
+              postsFailed: result.postsFailed,
+              errorCount: Array.isArray(result.errors) ? result.errors.length : 0,
+            },
+          },
+        })
+        .catch((err: any) => logger.warn({ error: err?.message }, 'Could not write metrics sync audit log'));
+      res.json(result);
+    } catch (err: any) {
+      logger.error({ err }, 'Metrics sync failed');
+      res.status(502).json({
+        ok: false,
+        synced: false,
+        syncedAt: new Date().toISOString(),
+        postsProcessed: 0,
+        postsSucceeded: 0,
+        postsFailed: 0,
+        accounts: [],
+        results: [],
+        errors: [],
+        message: err?.message || 'Metrics sync failed',
+        error: err?.message || 'Metrics sync failed',
+      });
+    }
   }
 );
 

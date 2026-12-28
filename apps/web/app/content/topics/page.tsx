@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Plus, Activity, ChevronRight, RefreshCw, AlertCircle } from 'lucide-react';
 import { api } from '@/lib/api';
-import { categoryLabel, segmentLabel } from '@/lib/content-options';
+import { categoryLabel } from '@/lib/content-options';
 
 interface Topic {
   id: string;
@@ -26,17 +26,10 @@ const CATEGORY_COLORS: Record<string, string> = {
   general_businessman_topic: 'bg-purple-100 text-purple-700 border-purple-200',
 };
 
-const SEGMENT_FILTERS = [
-  { value: 'all', label: 'All' },
-  { value: 'fmcg', label: 'FMCG' },
-  { value: 'medical', label: 'Medical / Pharma' },
-];
-
 export default function TopicsPage() {
   const [topics, setTopics] = useState<Topic[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [segmentFilter, setSegmentFilter] = useState('all');
 
   const load = async () => {
     setError('');
@@ -56,11 +49,6 @@ export default function TopicsPage() {
     load();
   }, []);
 
-  const filtered = useMemo(
-    () => (segmentFilter === 'all' ? topics : topics.filter((t) => t.businessSegment === segmentFilter)),
-    [topics, segmentFilter]
-  );
-
   return (
     <div className="app-page">
       <div className="container-app">
@@ -74,7 +62,7 @@ export default function TopicsPage() {
             <span className="eyebrow">Ideas</span>
             <h1 className="page-title mt-1">Content Topics</h1>
             <p className="page-subtitle">
-              Business topics and customer problems used to organise FMCG, Medical and general MargERP content.
+              Business topics aur customer problems — har topic ke andar multiple posts organise karein.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -97,22 +85,6 @@ export default function TopicsPage() {
           </div>
         )}
 
-        <div className="flex flex-wrap gap-2 mb-5">
-          {SEGMENT_FILTERS.map((f) => (
-            <button
-              key={f.value}
-              onClick={() => setSegmentFilter(f.value)}
-              className={`px-3 py-1.5 rounded-full text-sm font-medium transition border ${
-                segmentFilter === f.value
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
@@ -120,7 +92,6 @@ export default function TopicsPage() {
                 <tr>
                   <th className="px-5 py-3 font-medium text-slate-500">Title</th>
                   <th className="px-5 py-3 font-medium text-slate-500">Category</th>
-                  <th className="px-5 py-3 font-medium text-slate-500">Segment</th>
                   <th className="px-5 py-3 font-medium text-slate-500">Keywords</th>
                   <th className="px-5 py-3 font-medium text-slate-500">Status</th>
                   <th className="px-5 py-3 font-medium text-slate-500 text-right">Actions</th>
@@ -129,10 +100,10 @@ export default function TopicsPage() {
               <tbody className="divide-y divide-slate-200">
                 {loading && (
                   <tr>
-                    <td colSpan={6} className="px-6 py-10 text-center text-slate-500">Loading topics...</td>
+                    <td colSpan={5} className="px-6 py-10 text-center text-slate-500">Loading topics...</td>
                   </tr>
                 )}
-                {!loading && filtered.map((topic) => (
+                {!loading && topics.map((topic) => (
                   <tr key={topic.id} className="hover:bg-slate-50 transition align-top">
                     <td className="px-5 py-4 max-w-[340px]">
                       <div className="font-medium text-slate-900">{topic.title}</div>
@@ -144,9 +115,6 @@ export default function TopicsPage() {
                       <span className={`px-2 py-1 rounded-full text-xs font-medium border whitespace-nowrap ${CATEGORY_COLORS[topic.category] || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
                         {categoryLabel(topic.category)}
                       </span>
-                    </td>
-                    <td className="px-5 py-4 text-slate-600 whitespace-nowrap">
-                      {segmentLabel(topic.businessSegment)}
                     </td>
                     <td className="px-5 py-4 text-slate-600 text-xs max-w-[240px]">
                       {(topic.keywords || []).join(', ') || '—'}
@@ -179,10 +147,10 @@ export default function TopicsPage() {
                     </td>
                   </tr>
                 ))}
-                {!loading && filtered.length === 0 && (
+                {!loading && topics.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="px-6 py-10 text-center text-slate-500">
-                      No topics found{segmentFilter !== 'all' ? ' for this segment' : ''}. Add a topic to get started.
+                    <td colSpan={5} className="px-6 py-10 text-center text-slate-500">
+                      Abhi koi topic nahi hai. Naya topic add karein.
                     </td>
                   </tr>
                 )}

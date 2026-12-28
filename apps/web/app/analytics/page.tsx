@@ -1,15 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import {
-  ArrowLeft,
   BarChart3,
   PieChart as PieChartIcon,
-  LineChart,
   Clock,
   FileText,
-  Mail,
   RefreshCw,
   Phone,
   TrendingUp,
@@ -18,8 +16,20 @@ import {
   Eye,
   ExternalLink,
   ChevronRight,
+  AlertCircle,
+  CheckCircle2,
+  MousePointerClick,
+  Mail,
+  Send,
+  Heart,
+  MessageCircle,
+  Share2,
+  Bookmark,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { isAdminOrOwner } from '@/lib/auth';
+import { formatDateTime } from '@/lib/content-preview';
+import { PlatformBadge } from '@/components/content/PlatformPreview';
 
 interface AnalyticsSummary {
   totalContent: number;
@@ -27,25 +37,32 @@ interface AnalyticsSummary {
   pending: number;
   drafts: number;
   views: number;
+  liveViews?: number;
+  visits?: number;
   reach: number;
   engagement: number;
   clicks: number;
   ctr: number;
+  leads?: number;
   adSpendCents: number;
   adSpendInr: number;
   conversions: number;
   costPerConversionCents: number;
   cplCents: number;
   cplInr: number;
+  lastMetricsSyncAt?: string | null;
 }
 
 interface PlatformComparison {
   platform: string;
   views: number;
+  liveViews?: number;
   reach: number;
   engagement: number;
   clicks: number;
+  visits?: number;
   ctr: number;
+  leads?: number;
   adSpendCents: number;
   conversions: number;
   cplCents: number;
@@ -73,9 +90,90 @@ interface WeeklyReportData {
   totalEngagement: number;
   totalAdSpendCents: number;
   totalAdSpendInr: number;
-  bestPerformingTopics: TopicPerformance[];
+  bestPerformingTopics?: TopicPerformance[];
   generatedAt: string;
 }
+
+interface PostWiseRow {
+  publishedContentId: string;
+  contentItemId: string;
+  title: string;
+  topicTitle: string | null;
+  platform: string;
+  externalPostId: string | null;
+  externalUrl: string | null;
+  publishedAt: string | null;
+  accountName: string | null;
+  views: number;
+  liveViews: number;
+  reach: number;
+  engagement: number;
+  clicks: number;
+  visits: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  saves: number;
+  ctr: number;
+  leads: number;
+  hasMetrics: boolean;
+  metricDate: string | null;
+}
+
+interface PostWisePerformance {
+  posts: PostWiseRow[];
+  totals: {
+    posts: number;
+    views: number;
+    liveViews: number;
+    reach: number;
+    engagement: number;
+    clicks: number;
+    visits: number;
+    likes: number;
+    comments: number;
+    shares: number;
+    saves: number;
+    leads: number;
+    lastSyncedAt: string | null;
+  };
+  generatedAt: string;
+}
+
+interface SyncPostResult {
+  publishedContentId: string;
+  contentItemId?: string;
+  title?: string;
+  platform: string;
+  externalPostId?: string;
+  ok: boolean;
+  warnings?: string[];
+  error?: string;
+  metrics?: Record<string, any>;
+}
+
+interface SyncResult {
+  ok: boolean;
+  synced: boolean;
+  syncedAt: string;
+  postsProcessed: number;
+  postsSucceeded: number;
+  postsFailed: number;
+  accounts?: Array<{ id: string; platform: string; accountName?: string | null }>;
+  results?: SyncPostResult[];
+  errors?: Array<{ publishedContentId?: string; platform?: string; externalPostId?: string; title?: string; error: string }>;
+  message: string;
+}
+
+type SectionKey = 'summary' | 'platforms' | 'topics' | 'weekly' | 'postWise';
+
+const SECTION_LABELS: Record<SectionKey, string> = {
+  summary: 'Summary totals',
+  platforms: 'Platform comparison',
+  topics: 'Topic performance',
+  weekly: 'Weekly report',
+  postWise: 'Post-wise performance',
+};
 
 const PLATFORM_COLORS: Record<string, string> = {
   facebook: 'bg-[#1877F2]',
@@ -83,230 +181,640 @@ const PLATFORM_COLORS: Record<string, string> = {
 };
 const LIVE_PLATFORMS = ['facebook', 'instagram'];
 
+function errorMessage(reason: any): string {
+  return reason?.message || reason?.error || 'Request fail hua';
+}
+
+function SectionError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="alert-error mb-4" role="alert">
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+      <span className="flex-1">{message}</span>
+      <button type="button" onClick={onRetry} className="shrink-0 font-semibold underline">
+        Retry
+      </button>
+    </div>
+  );
+}
+
+function EmptyRow({ colSpan, children }: { colSpan: number; children: React.ReactNode }) {
+  return (
+    <tr>
+      <td colSpan={colSpan} className="px-6 py-8 text-center text-sm text-slate-500">
+        {children}
+      </td>
+    </tr>
+  );
+}
+
 export default function AnalyticsPage() {
   const router = useRouter();
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
   const [platforms, setPlatforms] = useState<PlatformComparison[]>([]);
   const [topics, setTopics] = useState<TopicPerformance[]>([]);
   const [weeklyReport, setWeeklyReport] = useState<WeeklyReportData | null>(null);
+  const [postWise, setPostWise] = useState<PostWisePerformance | null>(null);
+  const [sectionErrors, setSectionErrors] = useState<Partial<Record<SectionKey, string>>>({});
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const [canSync, setCanSync] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
+  const [syncError, setSyncError] = useState('');
 
   useEffect(() => {
-    let mounted = true;
-    async function load() {
-      try {
-        const [sumRes, platRes, topicRes, reportRes] = await Promise.all([
-          api.get<AnalyticsSummary>('/api/analytics/summary').catch(() => null),
-          api.get<{ comparison: PlatformComparison[] }>('/api/analytics/platform-comparison').catch(() => ({ comparison: [] })),
-          api.get<{ topics: TopicPerformance[] }>('/api/analytics/topics').catch(() => ({ topics: [] })),
-          api.get<WeeklyReportData>('/api/analytics/weekly-report').catch(() => null),
-        ]);
-
-        if (mounted) {
-          if (sumRes) setSummary(sumRes);
-          if (platRes) setPlatforms(platRes.comparison);
-          if (topicRes) setTopics(topicRes.topics);
-          if (reportRes) setWeeklyReport(reportRes);
-        }
-      } catch (err: any) {
-        if (mounted) setError(err.message || 'Failed to load analytics');
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    }
-    load();
-    return () => { mounted = false; };
+    setCanSync(isAdminOrOwner());
   }, []);
 
-  const formatCurrency = (cents: number) => `₹${(cents / 100).toLocaleString()}`;
-  const formatNumber = (n: number) => n.toLocaleString();
+  const loadAll = useCallback(async (initial = false) => {
+    if (initial) setLoading(true);
+    else setRefreshing(true);
+    setError('');
+
+    const [sumRes, platRes, topicRes, reportRes, postRes] = await Promise.allSettled([
+      api.get<AnalyticsSummary>('/api/analytics/summary'),
+      api.get<{ comparison?: PlatformComparison[] }>('/api/analytics/platform-comparison'),
+      api.get<{ topics?: TopicPerformance[] }>('/api/analytics/topics'),
+      api.get<WeeklyReportData>('/api/analytics/weekly-report'),
+      api.get<PostWisePerformance>('/api/analytics/post-wise'),
+    ]);
+
+    const errs: Partial<Record<SectionKey, string>> = {};
+    if (sumRes.status === 'fulfilled') setSummary(sumRes.value);
+    else {
+      errs.summary = errorMessage(sumRes.reason);
+      setError(errorMessage(sumRes.reason));
+    }
+
+    if (platRes.status === 'fulfilled') setPlatforms(platRes.value?.comparison || []);
+    else {
+      setPlatforms([]);
+      errs.platforms = errorMessage(platRes.reason);
+    }
+
+    if (topicRes.status === 'fulfilled') setTopics(topicRes.value?.topics || []);
+    else {
+      setTopics([]);
+      errs.topics = errorMessage(topicRes.reason);
+    }
+
+    if (reportRes.status === 'fulfilled') setWeeklyReport(reportRes.value);
+    else {
+      setWeeklyReport(null);
+      errs.weekly = errorMessage(reportRes.reason);
+    }
+
+    if (postRes.status === 'fulfilled') setPostWise(postRes.value);
+    else {
+      setPostWise(null);
+      errs.postWise = errorMessage(postRes.reason);
+    }
+
+    setSectionErrors(errs);
+    setLoading(false);
+    setRefreshing(false);
+  }, []);
+
+  useEffect(() => {
+    loadAll(true);
+  }, [loadAll]);
+
+  const syncMetrics = async () => {
+    setSyncBusy(true);
+    setSyncError('');
+    setSyncResult(null);
+    try {
+      const res = await api.post<SyncResult>('/api/analytics/sync-metrics');
+      setSyncResult(res);
+      await loadAll();
+    } catch (err: any) {
+      setSyncError(err.message || 'Meta metrics sync fail hua');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const formatCurrency = (cents: number) => `₹${(Number(cents || 0) / 100).toLocaleString('en-IN')}`;
+  const formatNumber = (n: number) => Number(n || 0).toLocaleString('en-IN');
+
+  const fbIgPlatforms = platforms.filter((p) => LIVE_PLATFORMS.includes(String(p.platform).toLowerCase()));
+  const posts = postWise?.posts || [];
+  const totals = postWise?.totals;
+  const anyMetrics = posts.some((p) => p.hasMetrics);
+  const liveViews = summary?.liveViews ?? 0;
+  const visits = summary?.visits ?? summary?.clicks ?? 0;
+  const leads = summary?.leads ?? 0;
+  const anyError = Object.values(sectionErrors).some(Boolean);
+
+  const syncFailures =
+    syncResult?.errors && syncResult.errors.length > 0
+      ? syncResult.errors
+      : (syncResult?.results || [])
+          .filter((r) => !r.ok)
+          .map((r) => ({
+            publishedContentId: r.publishedContentId,
+            platform: r.platform,
+            externalPostId: r.externalPostId,
+            title: r.title,
+            error: r.error || 'Insights fetch fail hua',
+          }));
 
   return (
     <div className="app-page">
       <div className="container-app">
-        <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
             <span className="eyebrow">Insights</span>
             <h1 className="page-title mt-1">Marketing Analytics</h1>
-            <p className="page-subtitle">
-              Views, reach, engagement, CTR, ad spend, and performance insights.
+            <p className="page-subtitle max-w-3xl">
+              Facebook aur Instagram ka combined real data — total views, live views, visits (link clicks), reach,
+              engagement, leads aur post-wise performance.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => router.push('/analytics/weekly-report')}
-              className="btn-primary btn-sm"
+              type="button"
+              onClick={() => loadAll()}
+              disabled={loading || refreshing}
+              className="btn-secondary btn-sm"
             >
-              <FileText className="w-4 h-4" />
-              Weekly Report
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+            {canSync && (
+              <button
+                type="button"
+                onClick={syncMetrics}
+                disabled={syncBusy}
+                data-sync-metrics
+                className="btn-primary btn-sm"
+                title="Meta Graph API se live Facebook/Instagram posts ke real insights sync karein (read-only)"
+              >
+                {syncBusy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <TrendingUp className="h-4 w-4" />}
+                {syncBusy ? 'Syncing metrics...' : 'Sync Meta metrics'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => router.push('/analytics/weekly-report')}
+              className="btn-secondary btn-sm"
+            >
+              <FileText className="h-4 w-4" /> Weekly Report
             </button>
           </div>
         </div>
 
-        {error && (
-          <div className="alert-error mb-6">
-            {error}
+        {/* Sync result — honest status + provider errors */}
+        {syncError && (
+          <div className="alert-error mb-5" role="alert">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              Metrics sync fail hua: {syncError}
+            </span>
+          </div>
+        )}
+        {syncResult && (
+          <div
+            className={`mb-5 rounded-xl border p-4 ${
+              syncResult.ok
+                ? 'border-emerald-200 bg-emerald-50'
+                : syncResult.synced
+                  ? 'border-amber-200 bg-amber-50'
+                  : 'border-red-200 bg-red-50'
+            }`}
+            role="status"
+            data-sync-result
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-start gap-2">
+                {syncResult.ok ? (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                ) : (
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                )}
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">{syncResult.message}</p>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Processed {syncResult.postsProcessed} post(s) · Synced {syncResult.postsSucceeded} · Failed{' '}
+                    {syncResult.postsFailed} · {formatDateTime(syncResult.syncedAt)}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSyncResult(null)}
+                className="text-xs font-semibold text-slate-600 hover:underline"
+              >
+                Band karein
+              </button>
+            </div>
+            {syncFailures.length > 0 && (
+              <ul className="mt-3 space-y-1.5 text-xs text-slate-700">
+                {syncFailures.map((f, idx) => (
+                  <li key={`${f.publishedContentId || idx}-${idx}`} className="flex items-start gap-1.5">
+                    <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-red-500" />
+                    <span>
+                      <strong className="capitalize">{f.platform}</strong>
+                      {f.title ? ` — ${f.title}` : ''}: {f.error}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {(syncResult.results || []).some((r) => (r.warnings || []).length > 0) && (
+              <details className="mt-2">
+                <summary className="cursor-pointer text-xs font-semibold text-slate-600">
+                  Provider warnings dekhein
+                </summary>
+                <ul className="mt-1 space-y-1 text-[11px] text-slate-600">
+                  {(syncResult.results || [])
+                    .filter((r) => (r.warnings || []).length > 0)
+                    .map((r, idx) => (
+                      <li key={`${r.publishedContentId}-${idx}`}>
+                        <strong className="capitalize">{r.platform}</strong> — {r.title || r.externalPostId}:{' '}
+                        {(r.warnings || []).join(' · ')}
+                      </li>
+                    ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        )}
+
+        {anyError && !loading && (
+          <div className="alert-error mb-5" role="alert">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span className="flex-1">
+              Kuch sections load nahi ho paye: {Object.keys(sectionErrors).map((k) => SECTION_LABELS[k as SectionKey]).join(', ')}.
+              Baaki data neeche dikh raha hai.
+            </span>
+            <button type="button" onClick={() => loadAll()} className="font-semibold underline">
+              Retry
+            </button>
           </div>
         )}
 
         {loading ? (
           <div className="flex items-center justify-center py-20">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-500"></div>
+            <div className="h-12 w-12 animate-spin rounded-full border-b-2 border-brand-500" />
           </div>
         ) : !summary ? (
           <div className="card p-10 text-center">
-            <p className="text-sm font-medium text-slate-900">Analytics could not be loaded</p>
-            <p className="text-sm text-slate-600 mt-1">{error || 'The analytics service did not return a summary.'}</p>
-            <button
-              onClick={() => window.location.reload()}
-              className="btn-primary btn-sm mt-4"
-            >
-              Retry
+            <p className="text-sm font-medium text-slate-900">Analytics load nahi ho paya</p>
+            <p className="mt-1 text-sm text-slate-600">{error || 'Analytics service ne summary return nahi ki.'}</p>
+            <button type="button" onClick={() => loadAll(true)} className="btn-primary btn-sm mt-4">
+              <RefreshCw className="h-4 w-4" /> Retry
             </button>
           </div>
         ) : (
           <>
-            {/* Summary Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            {sectionErrors.summary && <SectionError message={`Summary: ${sectionErrors.summary}`} onRetry={() => loadAll()} />}
+
+            {/* Content counts */}
+            <div className="mb-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
               <StatCard
                 title="Total Content"
-                value={summary!.totalContent}
+                value={formatNumber(summary.totalContent)}
                 icon={FileText}
-                color="bg-blue-50 text-blue-600 border-blue-200"
+                color="bg-brand-50 text-brand-600 border-brand-200"
               />
               <StatCard
                 title="Published"
-                value={summary!.published}
+                value={formatNumber(summary.published)}
                 icon={TrendingUp}
-                color="bg-green-50 text-green-600 border-green-200"
+                color="bg-emerald-50 text-emerald-600 border-emerald-200"
               />
               <StatCard
                 title="Pending Approval"
-                value={summary!.pending}
+                value={formatNumber(summary.pending)}
                 icon={Clock}
                 color="bg-amber-50 text-amber-600 border-amber-200"
               />
               <StatCard
                 title="Drafts"
-                value={summary!.drafts}
+                value={formatNumber(summary.drafts)}
                 icon={FileText}
                 color="bg-slate-50 text-slate-600 border-slate-200"
               />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-              <StatCard
-                title="Views"
-                value={formatNumber(summary!.views)}
-                icon={Eye}
-                color="bg-indigo-50 text-indigo-600 border-indigo-200"
-              />
-              <StatCard
-                title="Reach"
-                value={formatNumber(summary!.reach)}
-                icon={Users}
-                color="bg-purple-50 text-purple-600 border-purple-200"
-              />
-              <StatCard
-                title="Engagement"
-                value={formatNumber(summary!.engagement)}
-                icon={BarChart3}
-                color="bg-rose-50 text-rose-600 border-rose-200"
-              />
-              <StatCard
-                title="CTR"
-                value={`${summary!.ctr.toFixed(1)}%`}
-                icon={PieChartIcon}
-                color="bg-orange-50 text-orange-600 border-orange-200"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-              <StatCard
-                title="Ad Spend"
-                value={formatCurrency(summary!.adSpendCents)}
-                icon={DollarSign}
-                color="bg-red-50 text-red-600 border-red-200"
-              />
-              <StatCard
-                title="Conversions"
-                value={formatNumber(summary!.conversions)}
-                icon={Eye}
-                color="bg-emerald-50 text-emerald-600 border-emerald-200"
-              />
-              <StatCard
-                title="Cost per Lead"
-                value={formatCurrency(summary!.cplCents)}
-                icon={Mail}
-                color="bg-indigo-50 text-indigo-600 border-indigo-200"
-              />
-              <StatCard
-                title="Cost per Conversion"
-                value={formatCurrency(summary!.costPerConversionCents)}
-                icon={DollarSign}
-                color="bg-cyan-50 text-cyan-600 border-cyan-200"
-              />
-            </div>
-
-            {/* Platform Comparison */}
-            <section className="mb-8">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white">Platform Comparison</h2>
+            {/* Combined social totals */}
+            <section className="mb-8" data-analytics-section="totals">
+              <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-lg font-bold text-slate-900">
+                    Combined Totals — Facebook + Instagram
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Last 30 days ka synced data. Live views = live published posts ke views; Visits = link clicks.
+                  </p>
+                </div>
+                {summary.lastMetricsSyncAt && (
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Last metrics sync: {formatDateTime(summary.lastMetricsSyncAt)}
+                  </span>
+                )}
               </div>
+
+              {summary.views === 0 && !summary.lastMetricsSyncAt && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-200 bg-brand-50/70 px-4 py-3 text-xs text-slate-700">
+                  <span>
+                    Abhi koi Meta insights sync nahi hua hai — isliye views, live views aur visits 0 dikh rahe hain. Ye
+                    sirf real synced data se bharte hain, koi dummy number nahi.
+                  </span>
+                  {canSync && (
+                    <button type="button" onClick={syncMetrics} disabled={syncBusy} className="btn-primary btn-sm">
+                      {syncBusy ? 'Syncing...' : 'Sync Meta metrics'}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <StatCard
+                  title="Total Views"
+                  value={formatNumber(summary.views)}
+                  icon={Eye}
+                  color="bg-indigo-50 text-indigo-600 border-indigo-200"
+                  testId="views"
+                />
+                <StatCard
+                  title="Live Views"
+                  value={formatNumber(liveViews)}
+                  icon={TrendingUp}
+                  color="bg-sky-50 text-sky-600 border-sky-200"
+                  testId="live-views"
+                />
+                <StatCard
+                  title="Visits / Link Clicks"
+                  value={formatNumber(visits)}
+                  icon={MousePointerClick}
+                  color="bg-cyan-50 text-cyan-600 border-cyan-200"
+                  testId="visits"
+                />
+                <StatCard
+                  title="CTR"
+                  value={`${Number(summary.ctr || 0).toFixed(1)}%`}
+                  icon={PieChartIcon}
+                  color="bg-orange-50 text-orange-600 border-orange-200"
+                  testId="ctr"
+                />
+                <StatCard
+                  title="Reach"
+                  value={formatNumber(summary.reach)}
+                  icon={Users}
+                  color="bg-purple-50 text-purple-600 border-purple-200"
+                  testId="reach"
+                />
+                <StatCard
+                  title="Engagement"
+                  value={formatNumber(summary.engagement)}
+                  icon={BarChart3}
+                  color="bg-rose-50 text-rose-600 border-rose-200"
+                  testId="engagement"
+                />
+                <StatCard
+                  title="Leads / Orders"
+                  value={formatNumber(leads)}
+                  icon={Phone}
+                  color="bg-emerald-50 text-emerald-600 border-emerald-200"
+                  testId="leads"
+                />
+                <StatCard
+                  title="Live Posts"
+                  value={formatNumber(totals?.posts ?? posts.length)}
+                  icon={Send}
+                  color="bg-brand-50 text-brand-600 border-brand-200"
+                  testId="live-posts"
+                />
+              </div>
+              <p className="mt-2 text-[11px] text-slate-500">
+                Visits = Meta insights ke link clicks; agar post par link clicks available nahi hain to 0. Leads/Orders
+                sirf CRM me capture hue aur post se attribute hue leads se count hote hain.
+              </p>
+            </section>
+
+            {/* Ads totals (kept from earlier analytics scope) */}
+            <section className="mb-8" data-analytics-section="ads">
+              <h2 className="mb-3 font-display text-lg font-bold text-slate-900">Ads Performance</h2>
+              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <StatCard
+                  title="Ad Spend"
+                  value={formatCurrency(summary.adSpendCents)}
+                  icon={DollarSign}
+                  color="bg-red-50 text-red-600 border-red-200"
+                />
+                <StatCard
+                  title="Conversions"
+                  value={formatNumber(summary.conversions)}
+                  icon={TrendingUp}
+                  color="bg-emerald-50 text-emerald-600 border-emerald-200"
+                />
+                <StatCard
+                  title="Cost per Lead"
+                  value={formatCurrency(summary.cplCents)}
+                  icon={Mail}
+                  color="bg-indigo-50 text-indigo-600 border-indigo-200"
+                />
+                <StatCard
+                  title="Cost per Conversion"
+                  value={formatCurrency(summary.costPerConversionCents)}
+                  icon={DollarSign}
+                  color="bg-cyan-50 text-cyan-600 border-cyan-200"
+                />
+              </div>
+            </section>
+
+            {/* Post-wise performance */}
+            <section className="mb-8" data-analytics-section="post-wise">
+              <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-lg font-bold text-slate-900">Post-wise Performance</h2>
+                  <p className="text-xs text-slate-500">
+                    Har live Facebook / Instagram post ke real views, live views, visits, engagement aur leads.
+                  </p>
+                </div>
+                {totals?.lastSyncedAt && (
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Last synced: {formatDateTime(totals.lastSyncedAt)}
+                  </span>
+                )}
+              </div>
+              {sectionErrors.postWise && (
+                <SectionError message={`Post-wise performance: ${sectionErrors.postWise}`} onRetry={() => loadAll()} />
+              )}
               <div className="table-shell">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-left">
+                  <table className="w-full text-left text-sm" data-post-wise-table>
                     <thead className="border-b border-slate-100 bg-slate-50/80">
                       <tr>
-                        <th className="px-6 py-3 font-medium text-slate-500">Platform</th>
-                        <th className="px-6 py-3 font-medium text-slate-500 text-right">Views</th>
-                        <th className="px-6 py-3 font-medium text-slate-500 text-right">Reach</th>
-                        <th className="px-6 py-3 font-medium text-slate-500 text-right">Engagement</th>
-                        <th className="px-6 py-3 font-medium text-slate-500 text-right">CTR</th>
-                        <th className="px-6 py-3 font-medium text-slate-500 text-right">Ad Spend</th>
-                        <th className="px-6 py-3 font-medium text-slate-500 text-right">CPL</th>
+                        <th className="th">Post</th>
+                        <th className="th">Published</th>
+                        <th className="th text-right">Views</th>
+                        <th className="th text-right">Live Views</th>
+                        <th className="th text-right">Reach</th>
+                        <th className="th text-right">Engagement</th>
+                        <th className="th text-right">Likes</th>
+                        <th className="th text-right">Comments</th>
+                        <th className="th text-right">Shares</th>
+                        <th className="th text-right">Visits / Clicks</th>
+                        <th className="th text-right">Leads</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-                      {platforms
-                        .filter((p) => LIVE_PLATFORMS.includes(String(p.platform).toLowerCase()))
-                        .map((p) => (
-                        <tr key={p.platform} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
-                          <td className="px-6 py-4">
-                            <div className="flex items-center gap-2">
-                              <span className={`w-2 h-2 rounded-full ${PLATFORM_COLORS[p.platform] || 'bg-slate-400'}`}></span>
-                              <span className="text-sm font-medium text-slate-900 dark:text-white capitalize">
-                                {p.platform.replace('_', ' ')}
-                              </span>
+                    <tbody className="divide-y divide-slate-100">
+                      {posts.length === 0 && (
+                        <EmptyRow colSpan={11}>
+                          {postWise
+                            ? 'Abhi koi live Facebook / Instagram post nahi hai. Publish hone ke baad yahan post-wise views aur visits dikhenge.'
+                            : 'Post-wise data load nahi hua.'}
+                        </EmptyRow>
+                      )}
+                      {posts.map((p) => (
+                        <tr key={p.publishedContentId} className="transition hover:bg-slate-50/70" data-post-row={p.publishedContentId}>
+                          <td className="td min-w-[220px] max-w-[320px]">
+                            <div className="flex items-start gap-2">
+                              <PlatformBadge platform={p.platform} size="sm" />
+                              <div className="min-w-0">
+                                <Link
+                                  href={`/content/items/${p.contentItemId}`}
+                                  className="font-semibold text-slate-900 hover:text-brand-700"
+                                >
+                                  {p.title}
+                                </Link>
+                                <div className="mt-0.5 text-[11px] text-slate-500">
+                                  {p.platform === 'instagram' ? 'Instagram' : 'Facebook'}
+                                  {p.accountName ? ` · ${p.accountName}` : ''}
+                                  {p.topicTitle ? ` · ${p.topicTitle}` : ''}
+                                </div>
+                                <div className="mt-0.5 text-[10px] text-slate-400">
+                                  {p.hasMetrics
+                                    ? `Metrics synced ${formatDateTime(p.metricDate)}`
+                                    : 'Metrics abhi sync nahi hue'}
+                                </div>
+                              </div>
                             </div>
                           </td>
-                          <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-right">
-                            {formatNumber(p.views)}
+                          <td className="td whitespace-nowrap text-xs text-slate-600">
+                            {p.publishedAt ? formatDateTime(p.publishedAt) : '—'}
+                            {p.externalUrl && (
+                              <div className="mt-1">
+                                <a
+                                  href={p.externalUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 hover:underline"
+                                >
+                                  Live post <ExternalLink className="h-3 w-3" />
+                                </a>
+                              </div>
+                            )}
                           </td>
-                          <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-right">
-                            {formatNumber(p.reach)}
-                          </td>
-                          <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-right">
-                            {formatNumber(p.engagement)}
-                          </td>
-                          <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-right">
-                            {p.ctr.toFixed(1)}%
-                          </td>
-                          <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-right">
-                            {formatCurrency(p.adSpendCents)}
-                          </td>
-                          <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-right">
-                            {formatCurrency(p.cplCents)}
-                          </td>
+                          <td className="td text-right font-semibold text-slate-900">{formatNumber(p.views)}</td>
+                          <td className="td text-right text-slate-700">{formatNumber(p.liveViews)}</td>
+                          <td className="td text-right text-slate-700">{formatNumber(p.reach)}</td>
+                          <td className="td text-right text-slate-700">{formatNumber(p.engagement)}</td>
+                          <td className="td text-right text-slate-700">{formatNumber(p.likes)}</td>
+                          <td className="td text-right text-slate-700">{formatNumber(p.comments)}</td>
+                          <td className="td text-right text-slate-700">{formatNumber(p.shares)}</td>
+                          <td className="td text-right text-slate-700">{formatNumber(p.visits ?? p.clicks)}</td>
+                          <td className="td text-right text-slate-700">{formatNumber(p.leads)}</td>
                         </tr>
                       ))}
-                      {platforms.length === 0 && (
+                    </tbody>
+                    {posts.length > 0 && totals && (
+                      <tfoot className="border-t border-slate-200 bg-slate-50/80 font-semibold text-slate-900">
                         <tr>
-                          <td colSpan={7} className="px-6 py-8 text-center text-slate-500">
-                            No platform data yet. Connect your social accounts and publish approved content.
+                          <td className="td" colSpan={2}>
+                            Combined total ({posts.length} live post{posts.length === 1 ? '' : 's'})
                           </td>
+                          <td className="td text-right">{formatNumber(totals.views)}</td>
+                          <td className="td text-right">{formatNumber(totals.liveViews)}</td>
+                          <td className="td text-right">{formatNumber(totals.reach)}</td>
+                          <td className="td text-right">{formatNumber(totals.engagement)}</td>
+                          <td className="td text-right">{formatNumber(totals.likes)}</td>
+                          <td className="td text-right">{formatNumber(totals.comments)}</td>
+                          <td className="td text-right">{formatNumber(totals.shares)}</td>
+                          <td className="td text-right">{formatNumber(totals.visits ?? totals.clicks)}</td>
+                          <td className="td text-right">{formatNumber(totals.leads)}</td>
                         </tr>
+                      </tfoot>
+                    )}
+                  </table>
+                </div>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+                <span className="inline-flex items-center gap-1">
+                  <Heart className="h-3 w-3" /> Likes
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <MessageCircle className="h-3 w-3" /> Comments
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Share2 className="h-3 w-3" /> Shares
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Bookmark className="h-3 w-3" /> Saves (Instagram)
+                </span>
+                {!anyMetrics && posts.length > 0 && (
+                  <span className="font-medium text-amber-700">
+                    In posts ke metrics abhi sync nahi hue — &ldquo;Sync Meta metrics&rdquo; dabayein.
+                  </span>
+                )}
+              </div>
+            </section>
+
+            {/* Platform Comparison */}
+            <section className="mb-8" data-analytics-section="platforms">
+              <div className="mb-3">
+                <h2 className="font-display text-lg font-bold text-slate-900">Platform Comparison</h2>
+                <p className="text-xs text-slate-500">Facebook aur Instagram ka side-by-side real performance.</p>
+              </div>
+              {sectionErrors.platforms && (
+                <SectionError message={`Platform comparison: ${sectionErrors.platforms}`} onRetry={() => loadAll()} />
+              )}
+              <div className="table-shell">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-100 bg-slate-50/80">
+                      <tr>
+                        <th className="th">Platform</th>
+                        <th className="th text-right">Views</th>
+                        <th className="th text-right">Live Views</th>
+                        <th className="th text-right">Reach</th>
+                        <th className="th text-right">Engagement</th>
+                        <th className="th text-right">Clicks</th>
+                        <th className="th text-right">Visits</th>
+                        <th className="th text-right">CTR</th>
+                        <th className="th text-right">Leads</th>
+                        <th className="th text-right">Ad Spend</th>
+                        <th className="th text-right">CPL</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {fbIgPlatforms.map((p) => (
+                        <tr key={p.platform} className="transition hover:bg-slate-50/70">
+                          <td className="td">
+                            <div className="flex items-center gap-2">
+                              <span className={`h-2 w-2 rounded-full ${PLATFORM_COLORS[p.platform] || 'bg-slate-400'}`} />
+                              <span className="font-medium capitalize text-slate-900">{p.platform}</span>
+                            </div>
+                          </td>
+                          <td className="td text-right text-slate-700">{formatNumber(p.views)}</td>
+                          <td className="td text-right text-slate-700">{formatNumber(p.liveViews ?? 0)}</td>
+                          <td className="td text-right text-slate-700">{formatNumber(p.reach)}</td>
+                          <td className="td text-right text-slate-700">{formatNumber(p.engagement)}</td>
+                          <td className="td text-right text-slate-700">{formatNumber(p.clicks)}</td>
+                          <td className="td text-right text-slate-700">{formatNumber(p.visits ?? p.clicks)}</td>
+                          <td className="td text-right text-slate-700">{Number(p.ctr || 0).toFixed(1)}%</td>
+                          <td className="td text-right text-slate-700">{formatNumber(p.leads ?? 0)}</td>
+                          <td className="td text-right text-slate-700">{formatCurrency(p.adSpendCents)}</td>
+                          <td className="td text-right text-slate-700">{formatCurrency(p.cplCents)}</td>
+                        </tr>
+                      ))}
+                      {fbIgPlatforms.length === 0 && (
+                        <EmptyRow colSpan={11}>
+                          Koi platform data nahi mila. Published posts ke baad &ldquo;Sync Meta metrics&rdquo; dabayein.
+                        </EmptyRow>
                       )}
                     </tbody>
                   </table>
@@ -315,56 +823,44 @@ export default function AnalyticsPage() {
             </section>
 
             {/* Best Performing Topics */}
-            <section className="mb-8">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white">Best Performing Topics</h2>
+            <section className="mb-8" data-analytics-section="topics">
+              <div className="mb-3">
+                <h2 className="font-display text-lg font-bold text-slate-900">Best Performing Topics</h2>
+                <p className="text-xs text-slate-500">Topics ke hisaab se views aur engagement (last 30 days).</p>
               </div>
+              {sectionErrors.topics && (
+                <SectionError message={`Topic performance: ${sectionErrors.topics}`} onRetry={() => loadAll()} />
+              )}
               <div className="table-shell">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-left">
+                  <table className="w-full text-left text-sm">
                     <thead className="border-b border-slate-100 bg-slate-50/80">
                       <tr>
-                        <th className="px-6 py-3 font-medium text-slate-500">Topic</th>
-                        <th className="px-6 py-3 font-medium text-slate-500 text-right">Category</th>
-                        <th className="px-6 py-3 font-medium text-slate-500 text-right">Content</th>
-                        <th className="px-6 py-3 font-medium text-slate-500 text-right">Published</th>
-                        <th className="px-6 py-3 font-medium text-slate-500 text-right">Views</th>
-                        <th className="px-6 py-3 font-medium text-slate-500 text-right">Engagement</th>
-                        <th className="px-6 py-3 font-medium text-slate-500 text-right">Avg CTR</th>
+                        <th className="th">Topic</th>
+                        <th className="th text-right">Category</th>
+                        <th className="th text-right">Content</th>
+                        <th className="th text-right">Published</th>
+                        <th className="th text-right">Views</th>
+                        <th className="th text-right">Engagement</th>
+                        <th className="th text-right">Avg CTR</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
+                    <tbody className="divide-y divide-slate-100">
                       {topics.map((t) => (
-                        <tr key={t.topicId} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
-                          <td className="px-6 py-4 text-slate-900 dark:text-white font-medium">
-                            {t.topicTitle}
-                          </td>
-                          <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-right capitalize">
-                            {t.category.replace(/_/g, ' ')}
-                          </td>
-                          <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-right">
-                            {t.contentCount}
-                          </td>
-                          <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-right">
-                            {t.publishedCount}
-                          </td>
-                          <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-right">
-                            {formatNumber(t.totalViews)}
-                          </td>
-                          <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-right">
-                            {formatNumber(t.totalEngagement)}
-                          </td>
-                          <td className="px-6 py-4 text-slate-600 dark:text-slate-400 text-right">
-                            {t.avgCtr.toFixed(1)}%
-                          </td>
+                        <tr key={t.topicId} className="transition hover:bg-slate-50/70">
+                          <td className="td font-medium text-slate-900">{t.topicTitle}</td>
+                          <td className="td text-right capitalize text-slate-600">{t.category.replace(/_/g, ' ')}</td>
+                          <td className="td text-right text-slate-600">{t.contentCount}</td>
+                          <td className="td text-right text-slate-600">{t.publishedCount}</td>
+                          <td className="td text-right text-slate-600">{formatNumber(t.totalViews)}</td>
+                          <td className="td text-right text-slate-600">{formatNumber(t.totalEngagement)}</td>
+                          <td className="td text-right text-slate-600">{Number(t.avgCtr || 0).toFixed(1)}%</td>
                         </tr>
                       ))}
                       {topics.length === 0 && (
-                        <tr>
-                          <td colSpan={7} className="px-6 py-8 text-center text-slate-500">
-                            No topic data yet. Publish content and collect metrics.
-                          </td>
-                        </tr>
+                        <EmptyRow colSpan={7}>
+                          Abhi koi topic performance data nahi hai. Topic se content publish karein aur metrics sync karein.
+                        </EmptyRow>
                       )}
                     </tbody>
                   </table>
@@ -373,47 +869,61 @@ export default function AnalyticsPage() {
             </section>
 
             {/* Weekly Report Card */}
-            <section className="mb-8">
+            <section className="mb-8" data-analytics-section="weekly">
+              {sectionErrors.weekly && (
+                <SectionError message={`Weekly report: ${sectionErrors.weekly}`} onRetry={() => loadAll()} />
+              )}
               <div className="card p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Clock className="w-5 h-5" />
-                    Weekly Report
+                <div className="mb-4 flex items-center justify-between gap-2">
+                  <h2 className="flex items-center gap-2 font-display text-lg font-bold text-slate-900">
+                    <Clock className="h-5 w-5 text-brand-600" /> Weekly Report
                   </h2>
                   <button
+                    type="button"
                     onClick={() => router.push('/analytics/weekly-report')}
-                    className="btn-primary btn-sm inline-flex items-center"
+                    className="btn-primary btn-sm"
                   >
-                    View Full Report <ChevronRight className="w-4 h-4 ml-1" />
+                    View Full Report <ChevronRight className="h-4 w-4" />
                   </button>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  <div className="bg-slate-50 dark:bg-slate-800/50 rounded-lg p-4">
-                    <p className="text-xs text-slate-500 dark:text-slate-400 uppercase font-medium">Period</p>
-                    <p className="text-lg font-semibold text-slate-900 dark:text-white">
-                      {weeklyReport?.period.startDate.slice(0, 10)} to{' '}
-                      {weeklyReport?.period.endDate.slice(0, 10)}
-                    </p>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 rounded-lg p-4">
-                    <p className="text-xs text-slate-500 dark:text-slate-400 uppercase font-medium">Published This Week</p>
-                    <p className="text-lg font-semibold text-slate-900 dark:text-white">
-                      {weeklyReport?.publishedThisWeek}
-                    </p>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 rounded-lg p-4">
-                    <p className="text-xs text-slate-500 dark:text-slate-400 uppercase font-medium">Weekly Ad Spend</p>
-                    <p className="text-lg font-semibold text-slate-900 dark:text-white">
-                      {formatCurrency(weeklyReport?.totalAdSpendCents || 0)}
-                    </p>
-                  </div>
-                </div>
-                <div className="mt-6">
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
-                    Best performing topic this week:{' '}
-                    {weeklyReport?.bestPerformingTopics[0]?.topicTitle || '—'}
-                  </p>
-                </div>
+                {!weeklyReport ? (
+                  <p className="text-sm text-slate-500">Weekly report load nahi hua.</p>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                      <div className="rounded-lg bg-slate-50 p-4">
+                        <p className="text-xs font-medium uppercase text-slate-500">Period</p>
+                        <p className="text-sm font-semibold text-slate-900">
+                          {weeklyReport.period.startDate.slice(0, 10)} to {weeklyReport.period.endDate.slice(0, 10)}
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-slate-50 p-4">
+                        <p className="text-xs font-medium uppercase text-slate-500">Published This Week</p>
+                        <p className="text-lg font-semibold text-slate-900">{weeklyReport.publishedThisWeek}</p>
+                      </div>
+                      <div className="rounded-lg bg-slate-50 p-4">
+                        <p className="text-xs font-medium uppercase text-slate-500">Weekly Ad Spend</p>
+                        <p className="text-lg font-semibold text-slate-900">
+                          {formatCurrency(weeklyReport.totalAdSpendCents || 0)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-slate-600">
+                      <span>
+                        Best performing topic this week:{' '}
+                        <strong className="text-slate-900">
+                          {weeklyReport.bestPerformingTopics?.[0]?.topicTitle || '—'}
+                        </strong>
+                      </span>
+                      <span>
+                        This week views: <strong className="text-slate-900">{formatNumber(weeklyReport.summary.views)}</strong>
+                      </span>
+                      <span>
+                        This week visits: <strong className="text-slate-900">{formatNumber(weeklyReport.summary.visits ?? weeklyReport.summary.clicks)}</strong>
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
             </section>
           </>
@@ -428,14 +938,16 @@ function StatCard({
   value,
   icon: Icon,
   color,
+  testId,
 }: {
   title: string;
   value: number | string;
   icon: any;
   color: string;
+  testId?: string;
 }) {
   return (
-    <div className="card p-5 sm:p-6">
+    <div className="card p-5" data-analytics-card={testId}>
       <div className="flex items-center justify-between gap-3">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{title}</p>
         <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${color}`}>

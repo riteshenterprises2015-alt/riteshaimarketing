@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   Clock,
@@ -24,10 +24,11 @@ import {
   Image as ImageIcon,
   Copy,
   Check,
+  Trash2,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { isAdminOrOwner } from '@/lib/auth';
-import { formatLabel, segmentLabel, statusInfo } from '@/lib/content-options';
+import { formatLabel, statusInfo } from '@/lib/content-options';
 import { useQueryParams } from '@/lib/useQueryParams';
 import {
   formatDateTime,
@@ -115,6 +116,7 @@ function toLocalDatetimeInput(iso: string): string {
 
 export default function ContentDetailPage() {
   const params = useParams();
+  const router = useRouter();
   const itemId = String((params as any)?.id || '');
   const query = useQueryParams();
 
@@ -272,6 +274,39 @@ export default function ContentDetailPage() {
     const res = await api.patch<any>(`/api/content/items/${item.id}/edit`, patch);
     setNotice(res.message || 'Correction saved.');
     await load();
+  };
+
+  /**
+   * Delete this content item. Drafts that were never published are removed
+   * permanently; anything with publish history is archived instead so the
+   * live post, its metrics and history stay intact.
+   */
+  const deleteContent = async () => {
+    if (!item) return;
+    const ok = window.confirm(
+      `"${item.title}" delete karein?\n\nDraft kabhi publish nahi hua to wo permanently delete ho jayega. Agar ye post publish ho chuka hai to delete nahi hoga — archive ho jayega aur live post, uske metrics aur history safe rahenge.`
+    );
+    if (!ok) return;
+    setError('');
+    setNotice('');
+    setBusy('delete');
+    try {
+      const res = await api.delete<{ deleted?: boolean; archived?: boolean; message?: string }>(
+        `/api/content/items/${item.id}`
+      );
+      if (res?.archived) {
+        setNotice(
+          res.message ||
+            'Ye content publish ho chuka hai, isliye delete nahi kiya — archive kar diya gaya. Live post aur history safe hain.'
+        );
+        await load();
+        return;
+      }
+      router.push(`/content/items?notice=${encodeURIComponent(res?.message || 'Content delete ho gaya.')}`);
+    } catch (err: any) {
+      setError(err.message || 'Content delete nahi ho paya');
+      setBusy(null);
+    }
   };
 
   const copyText = async (text: string, which: 'message' | 'code') => {
@@ -491,14 +526,10 @@ export default function ContentDetailPage() {
               </span>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm mb-5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm mb-5">
               <div>
                 <p className="text-slate-500 text-[11px] uppercase font-semibold">Format</p>
                 <p className="text-slate-900 mt-0.5">{formatLabel(item.format)}</p>
-              </div>
-              <div>
-                <p className="text-slate-500 text-[11px] uppercase font-semibold">Segment</p>
-                <p className="text-slate-900 mt-0.5">{segmentLabel(item.businessSegment)}</p>
               </div>
               <div>
                 <p className="text-slate-500 text-[11px] uppercase font-semibold">Platforms</p>
@@ -568,6 +599,25 @@ export default function ContentDetailPage() {
                 className="px-4 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium rounded-md flex items-center gap-2"
               >
                 <Plus className="w-4 h-4" /> Add manual version
+              </button>
+              <button
+                type="button"
+                onClick={deleteContent}
+                disabled={busy !== null}
+                data-delete-content
+                title={
+                  item.status === 'PUBLISHED'
+                    ? 'Publish ho chuka content delete nahi hota — ye archive hoga (live post aur history safe)'
+                    : 'Content delete karein'
+                }
+                className="ml-auto px-4 py-2 border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-sm font-medium rounded-md disabled:opacity-50 flex items-center gap-2"
+              >
+                {busy === 'delete' ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Trash2 className="w-4 h-4" />
+                )}
+                {busy === 'delete' ? 'Deleting...' : 'Delete'}
               </button>
             </div>
             {item.versions.length === 0 && (
