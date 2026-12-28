@@ -234,8 +234,8 @@ export default function ApprovalsPage() {
                   <strong>Reject</strong> / <strong>Modify</strong> dabayein. Sirf website par approved content publish
                   hota hai. Approve kiye hue scheduled posts apne scheduled time par{' '}
                   <strong>automatically publish</strong> hote hain; unscheduled approved posts Social page se manually
-                  publish karein. Pending requests 48 ghante me expire ho jati hain. Automatic Twilio/Meta delivery wapas
-                  on karne ke liye Social → Setup &amp; Keys → WhatsApp card me Automatic mode choose karein.
+                  publish karein. Pending requests 48 ghante me expire ho jati hain. Automatic WhatsApp connection
+                  (Twilio/Meta) abhi Coming Soon hai — Manual mode active rakhein taaki approval workflow chalta rahe.
                 </>
               ) : (
                 <>

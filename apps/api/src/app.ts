@@ -22,6 +22,7 @@ import businessProfileRoutes from './modules/settings/business-profile';
 import publishControlRoutes from './modules/social-publishing/publish-control';
 import leadsRoutes from './modules/leads/routes';
 import cronRoutes from './modules/cron/routes';
+import adminRoutes from './modules/admin';
 
 const app = express();
 
@@ -146,6 +147,7 @@ app.use('/api', settingsRoutes);
 app.use('/api', businessProfileRoutes);
 app.use('/api', publishControlRoutes);
 app.use('/api', leadsRoutes);
+app.use('/api/admin', adminRoutes);
 app.use('/api/cron', cronRoutes);
 
 // Root endpoint
@@ -165,6 +167,7 @@ app.get('/', (_req, res) => {
       'POST /api/auth/reset-password',
       'POST /api/auth/reset-password/recovery',
       'POST /api/auth/change-password',
+      'GET /api/admin/login-records',
       'GET /api/content/topics',
       'POST /api/content/topics',
       'GET /api/content/items',
@@ -263,6 +266,7 @@ const WEB_PAGE_PATHS = [
   '/leads',
   '/analytics',
   '/ads',
+  '/admin',
 ];
 const frontendBase = env.FRONTEND_URL.replace(/\/$/, '');
 for (const pagePath of WEB_PAGE_PATHS) {

@@ -358,8 +358,11 @@ export default function ContentEditForm({
   };
 
   const togglePlatform = (value: string) => {
+    const meta = PLATFORMS.find((p) => p.value === value);
     setForm((prev) => {
       const has = prev.platforms.includes(value);
+      // Coming Soon platforms can be kept/removed on existing content but not newly added.
+      if (meta?.comingSoon && !has) return prev;
       if (has && prev.platforms.length === 1) return prev; // keep at least one platform
       return {
         ...prev,
@@ -586,6 +589,7 @@ export default function ContentEditForm({
             <div className="flex flex-wrap gap-2" data-platform-picker>
               {PLATFORMS.map((p) => {
                 const active = form.platforms.includes(p.value);
+                const soon = !!p.comingSoon && !active;
                 return (
                   <button
                     key={p.value}
@@ -593,19 +597,29 @@ export default function ContentEditForm({
                     onClick={() => togglePlatform(p.value)}
                     data-platform-toggle={p.value}
                     aria-pressed={active}
-                    className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
-                      active
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    disabled={soon}
+                    title={soon ? 'LinkedIn connection abhi Coming Soon hai' : undefined}
+                    className={`px-3 py-1.5 rounded-full text-xs font-medium border transition inline-flex items-center gap-1.5 ${
+                      soon
+                        ? 'bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed'
+                        : active
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
                     {p.label}
+                    {soon && (
+                      <span className="px-1 py-0 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-semibold uppercase">
+                        Soon
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
             <p className="text-[11px] text-slate-500 mt-1">
-              Platform previews and live publishing targets follow this selection.
+              Platform previews aur publishing targets isi selection ko follow karte hain. LinkedIn connection abhi
+              Coming Soon hai (purane LinkedIn content ka selection safe rahega).
             </p>
           </div>
         </div>
@@ -716,17 +730,19 @@ export default function ContentEditForm({
               placeholder="Leave blank to use the base caption"
             />
           </div>
-          <div>
-            <FieldLabel htmlFor="edit-linkedin-post">LinkedIn post</FieldLabel>
-            <textarea
-              id="edit-linkedin-post"
-              rows={3}
-              value={form.linkedinPost}
-              onChange={(e) => set('linkedinPost', e.target.value)}
-              className={inputClass}
-              placeholder="Leave blank to use the base caption"
-            />
-          </div>
+          {form.platforms.includes('linkedin') && (
+            <div>
+              <FieldLabel htmlFor="edit-linkedin-post">LinkedIn post (connection Coming Soon)</FieldLabel>
+              <textarea
+                id="edit-linkedin-post"
+                rows={3}
+                value={form.linkedinPost}
+                onChange={(e) => set('linkedinPost', e.target.value)}
+                className={inputClass}
+                placeholder="Leave blank to use the base caption"
+              />
+            </div>
+          )}
           <div className="space-y-3">
             <div>
               <FieldLabel htmlFor="edit-youtube-title">YouTube title</FieldLabel>

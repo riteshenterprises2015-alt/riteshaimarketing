@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, AlertCircle, CheckCircle2, Send, Image as ImageIcon, Film, X } from 'lucide-react';
+import { ArrowLeft, AlertCircle, CheckCircle2, Send, Image as ImageIcon, Film, X, Sparkles } from 'lucide-react';
 import { api, apiUpload, resolveMediaUrl } from '@/lib/api';
 import { useQueryParams } from '@/lib/useQueryParams';
 import { CONTENT_FORMATS, PLATFORMS, SEGMENTS } from '@/lib/content-options';
@@ -21,6 +21,59 @@ const SOCIAL_PLATFORMS = PLATFORMS.filter((p) =>
 );
 
 const MAX_UPLOAD_MB = 4;
+
+// One-click starters for common posts. Clicking a template only sets the
+// content type / platforms and fills the message field when it is still empty.
+const QUICK_TEMPLATES: Array<{
+  key: string;
+  label: string;
+  hint: string;
+  format: string;
+  platforms: string[];
+  message: string;
+  hashtags: string;
+}> = [
+  {
+    key: 'offer',
+    label: 'Offer / Scheme Post',
+    hint: 'Discount ya scheme announce karein',
+    format: 'image_post',
+    platforms: ['facebook', 'instagram'],
+    message:
+      '🎉 [Offer ka naam]\n\n[2 lines me offer batayein — kya milega, kiske liye, kab tak valid hai]\n\n📞 Aaj hi call karein: [phone number]\n🌐 Website: [website]',
+    hashtags: '#MargERP #Offer',
+  },
+  {
+    key: 'feature',
+    label: 'Product Feature Post',
+    hint: 'Ek feature aur uska fayda',
+    format: 'text_post',
+    platforms: ['facebook', 'instagram'],
+    message:
+      'Aaj ka feature: [feature ka naam]\n\n[1-2 lines me benefit batayein — customer ka time/paisa kaise bachta hai]\n\nFree demo ke liye call karein: [phone number]',
+    hashtags: '#MargERP #Business',
+  },
+  {
+    key: 'reel',
+    label: 'Reel / Short Video',
+    hint: 'Chhote video ka script',
+    format: 'reel',
+    platforms: ['facebook', 'instagram', 'youtube'],
+    message:
+      'Hook: [Pehli line jo viewer ko rukne par majboor kare]\n\nVideo me dikhayein:\n1. [Point 1]\n2. [Point 2]\n3. [Point 3]\n\nCTA: [Call / WhatsApp number]',
+    hashtags: '#Reels #MargERP',
+  },
+  {
+    key: 'greeting',
+    label: 'Festival / Greeting Post',
+    hint: 'Tyohaar ya special day ki wish',
+    format: 'image_post',
+    platforms: ['facebook', 'instagram'],
+    message:
+      '🎊 [Festival / Occasion] ki hardik shubhkamnayein!\n\n[Apne business ki 1 line aur customer ke liye dhanyavaad]\n\n📞 [phone number]',
+    hashtags: '#Festival #MargERP',
+  },
+];
 
 function parseHashtags(raw: string): string[] {
   return Array.from(
@@ -102,9 +155,19 @@ export default function CreateContentPage() {
   }, [initialTopicId]);
 
   const togglePlatform = (platform: string) => {
-    setSelectedPlatforms((prev) =>
-      prev.includes(platform) ? prev.filter((p) => p !== platform) : [...prev, platform]
-    );
+    const meta = SOCIAL_PLATFORMS.find((p) => p.value === platform);
+    setSelectedPlatforms((prev) => {
+      if (meta?.comingSoon && !prev.includes(platform)) return prev;
+      return prev.includes(platform) ? prev.filter((p) => p !== platform) : [...prev, platform];
+    });
+  };
+
+  const applyTemplate = (tpl: (typeof QUICK_TEMPLATES)[number]) => {
+    setFormat(tpl.format);
+    setSelectedPlatforms(tpl.platforms.filter((p) => !SOCIAL_PLATFORMS.find((sp) => sp.value === p)?.comingSoon));
+    if (!message.trim()) setMessage(tpl.message);
+    if (!hashtags.trim()) setHashtags(tpl.hashtags);
+    setError('');
   };
 
   const handleSubmit = async (action: 'draft' | 'approval') => {
@@ -118,10 +181,10 @@ export default function CreateContentPage() {
       return;
     }
     if (action === 'approval' && !message.trim()) {
-      setError('Write the post message first — the owner approves the exact message shown on WhatsApp.');
+      setError('Pehle post ka text likhein — owner wahi exact message approve karega.');
       return;
     }
-    const urlErr = validateHttpUrl(targetUrl, 'Target URL');
+    const urlErr = validateHttpUrl(targetUrl, 'Link');
     if (urlErr) {
       setError(urlErr);
       return;
@@ -132,17 +195,17 @@ export default function CreateContentPage() {
       return;
     }
     if (pendingMedia && mediaUrl.trim()) {
-      setError('Media Library / Computer / AI se media choose karein YA media URL paste karein — dono ek saath nahi.');
+      setError('Media Library / Computer se media choose karein YA media URL paste karein — dono ek saath nahi.');
       return;
     }
     if (scheduledFor) {
       const when = new Date(scheduledFor);
       if (Number.isNaN(when.getTime())) {
-        setError('Scheduled time is invalid.');
+        setError('Publish ka time sahi nahi hai.');
         return;
       }
       if (when.getTime() <= Date.now()) {
-        setError('Scheduled time must be in the future.');
+        setError('Publish ka time aane wale samay me hona chahiye.');
         return;
       }
     }
@@ -207,8 +270,8 @@ export default function CreateContentPage() {
     } catch (err: any) {
       setError(
         createdItemId
-          ? `Saved, but a later step failed: ${err.message || 'unknown error'}. Open the content item to retry.`
-          : err.message || 'Failed to create content item'
+          ? `Save ho gaya, par agla step fail hua: ${err.message || 'unknown error'}. Content item khol kar dobara try karein.`
+          : err.message || 'Content save nahi ho paya'
       );
     } finally {
       setLoading(null);
@@ -219,16 +282,40 @@ export default function CreateContentPage() {
     <div className="min-h-screen bg-slate-50 py-8">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
         <Link href="/content/items" className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 mb-6">
-          <ArrowLeft className="w-4 h-4" /> Back to Content Items
+          <ArrowLeft className="w-4 h-4" /> Content Library
         </Link>
 
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 sm:p-8">
-          <h1 className="text-xl font-bold text-slate-900 mb-1">Compose Post</h1>
-          <p className="text-sm text-slate-500 mb-6">
-            Write the message, add a target URL and an image/video, then send it to the owner&apos;s WhatsApp for
-            approval. Nothing is posted to Facebook / Instagram / YouTube / LinkedIn until the owner approves the
-            exact message, URL and media.
+          <h1 className="text-xl font-bold text-slate-900 mb-1">Naya Content Likho</h1>
+          <p className="text-sm text-slate-500 mb-4">
+            Bas 3 kaam: <strong>title + post ka text</strong> likhein, chahiye to <strong>photo/video</strong> lagayein,
+            aur <strong>save &amp; approval</strong> ke liye bhejein. Owner approve karega tabhi Facebook / Instagram /
+            YouTube par publish hoga.
           </p>
+
+          {/* Quick start templates */}
+          <div className="mb-6 rounded-xl border border-blue-200 bg-blue-50/60 p-4">
+            <p className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-blue-600" /> Quick Start — kya banana hai?
+            </p>
+            <p className="text-xs text-slate-600 mt-0.5 mb-3">
+              Ek option chunein — format aur platforms set ho jayenge, aur khaali message me ready sample bhar jayega.
+              Fir apne hisaab se edit karein.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {QUICK_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.key}
+                  type="button"
+                  onClick={() => applyTemplate(tpl)}
+                  className="text-left px-3 py-2.5 rounded-lg border border-blue-200 bg-white hover:border-blue-400 hover:bg-blue-50 transition"
+                >
+                  <span className="block text-sm font-medium text-slate-900">{tpl.label}</span>
+                  <span className="block text-[11px] text-slate-500 mt-0.5">{tpl.hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
 
           {error && (
             <div className="mb-5 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2">
@@ -239,11 +326,11 @@ export default function CreateContentPage() {
             <div className="mb-5 p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-sm flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
               <span>
-                Draft saved.{' '}
+                Draft save ho gaya.{' '}
                 <Link href={`/content/items/${createdItemId}`} className="font-medium underline">
-                  Open the content item
+                  Content khol kar
                 </Link>{' '}
-                to upload media or send for approval.
+                media upload karein ya approval ke liye bhejein.
               </span>
             </div>
           )}
@@ -251,7 +338,7 @@ export default function CreateContentPage() {
           <div className="space-y-5">
             <div>
               <label htmlFor="content-title" className="block text-sm font-medium text-slate-700 mb-2">
-                Internal Title / Heading *
+                1. Title * <span className="font-normal text-slate-500">(library me pehchan ke liye)</span>
               </label>
               <input
                 id="content-title"
@@ -262,30 +349,30 @@ export default function CreateContentPage() {
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
               />
-              <p className="text-xs text-slate-500 mt-1">Shown in the content library and WhatsApp approval request.</p>
+              <p className="text-xs text-slate-500 mt-1">Ye sirf aapko content pehchanne ke liye hai — customer ko nahi dikhta.</p>
             </div>
 
             <div>
               <label htmlFor="content-message" className="block text-sm font-medium text-slate-700 mb-2">
-                Post Message / Caption
+                2. Post ka text / caption
               </label>
               <textarea
                 id="content-message"
                 rows={5}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                placeholder="Write the exact text that will be posted and shown to the owner on WhatsApp for approval..."
+                placeholder="Yahan exact post ka text likhein — jo customer ko dikhega wahi owner approval ke liye jayega..."
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
               />
               <p className="text-xs text-slate-500 mt-1">
-                Required before sending for approval. What you write here is exactly what the owner approves.
+                Approval bhejne se pehle ye zaroori hai. Jo yahan likha hai, owner wahi exact message approve karega.
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="content-target-url" className="block text-sm font-medium text-slate-700 mb-2">
-                  Target URL / Link (optional)
+                  Link (optional)
                 </label>
                 <input
                   id="content-target-url"
@@ -295,7 +382,7 @@ export default function CreateContentPage() {
                   value={targetUrl}
                   onChange={(e) => setTargetUrl(e.target.value)}
                 />
-                <p className="text-xs text-slate-500 mt-1">Appended to the post text when approved.</p>
+                <p className="text-xs text-slate-500 mt-1">Post ke neeche website link lagana ho to daalein.</p>
               </div>
               <div>
                 <label htmlFor="content-hashtags" className="block text-sm font-medium text-slate-700 mb-2">
@@ -309,16 +396,16 @@ export default function CreateContentPage() {
                   value={hashtags}
                   onChange={(e) => setHashtags(e.target.value)}
                 />
-                <p className="text-xs text-slate-500 mt-1">Space or comma separated; # is added automatically.</p>
+                <p className="text-xs text-slate-500 mt-1">Jaise #MargERP #FMCG — space ya comma se alag karein, # apne aap jud jata hai.</p>
               </div>
             </div>
 
             <div className="rounded-lg border border-slate-200 p-4 bg-slate-50/50 space-y-4">
               <div>
-                <p className="text-sm font-medium text-slate-700">Image / Video (optional)</p>
+                <p className="text-sm font-medium text-slate-700">3. Photo / Video (optional)</p>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Media Library se choose karein, computer se upload karein, ya AI se generate karein. Choose ki hui
-                  media draft save karte hi content item se attach ho jayegi (aur Media Library me bhi rahegi).
+                  Media Library se choose karein ya computer se upload karein (AI se generate karna Coming Soon hai).
+                  Choose ki hui media draft save karte hi content item se attach ho jayegi.
                 </p>
               </div>
               <MediaSourcePicker
@@ -369,7 +456,7 @@ export default function CreateContentPage() {
               )}
               <div>
                 <label htmlFor="content-media-url" className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-1">
-                  <ImageIcon className="w-3.5 h-3.5" /> Ya external image / video URL paste karein (YouTube / Vimeo links supported)
+                  <ImageIcon className="w-3.5 h-3.5" /> Ya image / video ka link paste karein (YouTube / Vimeo links bhi chalte hain)
                 </label>
                 <input
                   id="content-media-url"
@@ -391,7 +478,7 @@ export default function CreateContentPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="content-topic" className="block text-sm font-medium text-slate-700 mb-2">
-                  Topic (optional)
+                  Topic (optional — kisi topic se juda hai to chunein)
                 </label>
                 <select
                   id="content-topic"
@@ -403,7 +490,7 @@ export default function CreateContentPage() {
                     if (t?.businessSegment) setBusinessSegment(t.businessSegment);
                   }}
                 >
-                  <option value="">Standalone content (no topic)</option>
+                  <option value="">Koi topic nahi (alag content)</option>
                   {topics.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.title}
@@ -429,7 +516,7 @@ export default function CreateContentPage() {
             </div>
 
             <div>
-              <span className="block text-sm font-medium text-slate-700 mb-2">Format *</span>
+              <span className="block text-sm font-medium text-slate-700 mb-2">Content ka type *</span>
               <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
                 {CONTENT_FORMATS.map((fmt) => (
                   <button
@@ -449,9 +536,10 @@ export default function CreateContentPage() {
             </div>
 
             <div>
-              <span className="block text-sm font-medium text-slate-700 mb-2">Target Platforms *</span>
+              <span className="block text-sm font-medium text-slate-700 mb-2">Kahan publish karna hai? *</span>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                 {SOCIAL_PLATFORMS.map((p) => {
+                  const soon = !!p.comingSoon;
                   const active = selectedPlatforms.includes(p.value);
                   return (
                     <button
@@ -459,29 +547,39 @@ export default function CreateContentPage() {
                       type="button"
                       onClick={() => togglePlatform(p.value)}
                       aria-pressed={active}
+                      disabled={soon}
+                      title={soon ? 'LinkedIn connection Coming Soon hai' : undefined}
                       className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm font-medium transition ${
-                        active
-                          ? 'bg-blue-100 border-blue-300 text-blue-800'
-                          : 'bg-white border-slate-200 text-slate-600 hover:border-blue-300'
+                        soon
+                          ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed'
+                          : active
+                            ? 'bg-blue-100 border-blue-300 text-blue-800'
+                            : 'bg-white border-slate-200 text-slate-600 hover:border-blue-300'
                       }`}
                     >
                       <span className={`w-4 h-4 rounded border flex items-center justify-center text-[10px] ${active ? 'bg-blue-600 border-blue-600 text-white' : 'border-slate-300'}`}>
                         {active ? '✓' : ''}
                       </span>
                       {p.label}
+                      {soon && (
+                        <span className="ml-auto px-1.5 py-0 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-semibold uppercase">
+                          Soon
+                        </span>
+                      )}
                     </button>
                   );
                 })}
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Publish targets. The same approval snapshot covers these platforms — changing them later requires a fresh approval.
+                Facebook, Instagram aur YouTube abhi live hain. LinkedIn connection Coming Soon hai. Approval ke baad
+                platform badalna ho to dobara approval lena hoga.
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="content-schedule" className="block text-sm font-medium text-slate-700 mb-2">
-                  Schedule For (optional)
+                  Kab publish karna hai? (optional)
                 </label>
                 <input
                   id="content-schedule"
@@ -491,13 +589,13 @@ export default function CreateContentPage() {
                   onChange={(e) => setScheduledFor(e.target.value)}
                 />
                 <p className="text-xs text-slate-500 mt-1">
-                  If set, the WhatsApp approval request is sent automatically before the scheduled time, and the post
-                  is published at due time only after the owner approves.
+                  Time set karenge to approval request pehle hi taiyar ho jayegi, aur owner approve karega tabhi due time
+                  par post publish hoga. Khaali chhodenge to aaj hi publish kar sakte hain (approval ke baad).
                 </p>
               </div>
               <div>
                 <label htmlFor="content-priority" className="block text-sm font-medium text-slate-700 mb-2">
-                  Priority: <span className="font-semibold text-slate-900">{priority}</span>
+                  Priority (0 = normal, 10 = sabse pehle): <span className="font-semibold text-slate-900">{priority}</span>
                 </label>
                 <input
                   id="content-priority"
@@ -509,7 +607,7 @@ export default function CreateContentPage() {
                   onChange={(e) => setPriority(Number(e.target.value))}
                   className="w-full accent-blue-600 mt-2"
                 />
-                <p className="text-xs text-slate-500 mt-1">Higher priority content appears first.</p>
+                <p className="text-xs text-slate-500 mt-1">Zyada priority wala content list me upar dikhta hai.</p>
               </div>
             </div>
 
@@ -523,7 +621,7 @@ export default function CreateContentPage() {
                 disabled={loading !== null}
                 className="px-5 py-2 border border-slate-300 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition"
               >
-                {loading === 'draft' ? 'Saving...' : 'Save as Draft'}
+                {loading === 'draft' ? 'Saving...' : 'Draft me Save karein'}
               </button>
               <button
                 type="button"
@@ -532,10 +630,10 @@ export default function CreateContentPage() {
                 className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md disabled:opacity-50 transition inline-flex items-center gap-2"
               >
                 {loading === 'approval' ? (
-                  'Sending...'
+                  'Saving...'
                 ) : (
                   <>
-                    <Send className="w-4 h-4" /> Save &amp; Send for WhatsApp Approval
+                    <Send className="w-4 h-4" /> Save &amp; Approval ke liye bhejein
                   </>
                 )}
               </button>

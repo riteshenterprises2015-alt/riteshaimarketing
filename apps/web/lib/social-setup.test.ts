@@ -13,10 +13,16 @@ describe('computeSocialSetup auto assistant', () => {
       meta: { configured: true },
       google: { configured: true },
       linkedin: { configured: true },
-      whatsapp: { configured: true, mock: false },
+      whatsapp: { configured: true, mock: false, manual: true, approvalMode: 'manual' },
       googleAds: { configured: true, oauthClientConfigured: true },
     },
-    whatsappStatus: { configured: true, mock: false, provider: 'meta-whatsapp-business' },
+    whatsappStatus: {
+      configured: true,
+      mock: false,
+      provider: 'meta-whatsapp-business',
+      manual: true,
+      approvalMode: 'manual',
+    },
     googleAdsConnection: { configured: true, connected: true, oauthClientConfigured: true },
     content: { total: 3, approved: 1, pendingApproval: 1 },
   };
@@ -31,19 +37,24 @@ describe('computeSocialSetup auto assistant', () => {
     expect(result.summary).toContain('Sab kuch ready');
   });
 
-  it('keeps WhatsApp step incomplete when mock mode is still on', () => {
+  it('guides automatic/mock WhatsApp mode to the working Manual mode instead of blocking on Coming Soon', () => {
     const result = computeSocialSetup({
       ...liveLikeOwner,
-      whatsappStatus: { configured: true, mock: true },
-      integrations: { ...liveLikeOwner.integrations, whatsapp: { configured: true, mock: true } },
+      whatsappStatus: { configured: true, mock: true, manual: false, approvalMode: 'auto' },
+      integrations: {
+        ...liveLikeOwner.integrations,
+        whatsapp: { configured: true, mock: true, manual: false, approvalMode: 'auto' },
+      },
     });
     expect(result.allRequiredDone).toBe(false);
     expect(result.nextStep?.id).toBe('whatsapp_live');
-    expect(result.nextStep?.description).toContain('MOCK');
+    expect(result.nextStep?.description).toContain('Coming Soon');
+    expect(result.nextStep?.description).toContain('Manual mode');
     expect(result.nextStep?.action).toBe('#whatsapp');
+    expect(result.nextStep?.actionLabel).toBe('Switch to Manual mode');
   });
 
-  it('points the owner to Setup & Keys when app keys are missing', () => {
+  it('points the owner to Setup & Keys only for working platforms when app keys are missing', () => {
     const result = computeSocialSetup({
       ...liveLikeOwner,
       configured: { facebook: false, instagram: false, youtube: false, linkedin: false },
@@ -60,9 +71,8 @@ describe('computeSocialSetup auto assistant', () => {
     expect(result.nextStep?.missing).toEqual([
       'Meta App (Facebook + Instagram)',
       'Google OAuth (YouTube + Google Ads)',
-      'LinkedIn OAuth',
-      'WhatsApp Cloud API',
     ]);
+    expect(result.steps.find((s) => s.id === 'all_platforms')?.description).not.toContain('linkedin');
   });
 
   it('skips owner key step for non-owner roles and starts with connecting an account', () => {
@@ -119,6 +129,25 @@ describe('computeSocialSetup auto assistant', () => {
     expect(waStep?.title).toContain('Manual');
     expect(waStep?.description).toContain('Open WhatsApp');
     expect(result.steps.find((s) => s.id === 'owner_keys')?.done).toBe(true);
+    expect(result.allRequiredDone).toBe(true);
+  });
+
+  it('does not require LinkedIn keys when LinkedIn connection is Coming Soon', () => {
+    const result = computeSocialSetup({
+      ...liveLikeOwner,
+      integrations: {
+        ...liveLikeOwner.integrations,
+        linkedin: { configured: false },
+      },
+      configured: { facebook: true, instagram: true, youtube: true, linkedin: false },
+      accounts: [
+        ...liveLikeOwner.accounts,
+        { platform: 'youtube', isActive: true, accountName: 'Ritesh Enterprises Channel', isVerified: true },
+      ],
+    });
+    expect(result.steps.find((s) => s.id === 'owner_keys')?.done).toBe(true);
+    expect(result.steps.find((s) => s.id === 'all_platforms')?.done).toBe(true);
+    expect(result.steps.find((s) => s.id === 'all_platforms')?.description).toContain('LinkedIn Coming Soon');
     expect(result.allRequiredDone).toBe(true);
   });
 

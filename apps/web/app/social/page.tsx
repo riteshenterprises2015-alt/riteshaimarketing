@@ -39,6 +39,8 @@ import type {
   LinkedInIntegration,
 } from '@/components/setup/types';
 import { computeSocialSetup, type SetupStep } from '@/lib/social-setup';
+import { COMING_SOON } from '@/lib/feature-flags';
+import ComingSoonCard, { ComingSoonBadge } from '@/components/ComingSoonCard';
 
 export type SocialPlatform = 'youtube' | 'facebook' | 'instagram' | 'linkedin';
 type ConnectPlatform = SocialPlatform | 'google_ads';
@@ -562,6 +564,10 @@ export default function SocialPage() {
   const handleConnect = async (platform: SocialPlatform) => {
     setError('');
     setNotice('');
+    if (platform === 'linkedin' && COMING_SOON.linkedinConnection) {
+      setError('LinkedIn connection abhi Coming Soon hai. Facebook, Instagram aur YouTube abhi use kar sakte hain.');
+      return;
+    }
     setBusyPlatform(platform);
     try {
       const res = await api.get<{ authUrl: string }>(`/api/social/oauth/${platform}`);
@@ -694,6 +700,10 @@ export default function SocialPage() {
     e.preventDefault();
     setError('');
     setNotice('');
+    if (publishPlatform === 'linkedin' && COMING_SOON.linkedinConnection) {
+      setError('LinkedIn connection abhi Coming Soon hai. Facebook, Instagram ya YouTube chunein.');
+      return;
+    }
     if (!publishContentId || !publishAccountId) {
       setError('Select approved content and one of your connected accounts first.');
       return;
@@ -835,9 +845,10 @@ export default function SocialPage() {
               <Share2 className="w-6 h-6 text-blue-600" /> Social &amp; Connections
             </h1>
             <p className="text-slate-600 mt-1 max-w-3xl">
-              Facebook Page, Instagram, YouTube, LinkedIn, Google Ads aur WhatsApp approval delivery — sab ek hi jagah.
-              Login ke baad auto setup assistant real status check karke agla step batata hai. Sirf owner-approved
-              content publish hota hai; koi post ya WhatsApp message apne aap approve nahi hota.
+              Facebook Page, Instagram, YouTube, Google Ads aur WhatsApp approval — sab ek hi jagah. LinkedIn aur
+              WhatsApp auto connection abhi <strong>Coming Soon</strong> hain. Login ke baad auto setup assistant real
+              status check karke agla step batata hai. Sirf owner-approved content publish hota hai; koi post ya
+              WhatsApp message apne aap approve nahi hota.
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
@@ -1116,6 +1127,42 @@ export default function SocialPage() {
                   const isConfigured = !!configured[platform];
                   const platformAccounts = accounts.filter((a) => a.platform === platform && a.isActive);
                   const platformSetupCard = setupCardForPlatform(platform);
+
+                  if (platform === 'linkedin' && COMING_SOON.linkedinConnection) {
+                    return (
+                      <div key={platform} id="linkedin" className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col scroll-mt-24">
+                        <div className="flex items-center justify-between gap-2 mb-3">
+                          <div className={`w-10 h-10 rounded-lg border flex items-center justify-center ${info.color}`}>
+                            <Icon className="w-5 h-5" />
+                          </div>
+                          {platformAccounts.length > 0 ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 border border-green-200">
+                              <CheckCircle2 className="w-3 h-3" /> Connected
+                            </span>
+                          ) : (
+                            <ComingSoonBadge />
+                          )}
+                        </div>
+                        <div className="font-semibold text-slate-900">{info.label}</div>
+                        <p className="text-xs text-slate-500 mt-1 mb-4">
+                          LinkedIn connection abhi <strong>Coming Soon</strong> hai. Tab tak Facebook, Instagram aur
+                          YouTube par publish karein.
+                        </p>
+                        <div className="mt-auto space-y-2">
+                          {platformAccounts.length > 0 && (
+                            <p className="text-xs leading-snug text-green-800 bg-green-50 border border-green-200 rounded-md px-3 py-2">
+                              Aapka pehle se juda LinkedIn account safe hai — detail “Your Connected Accounts” me hai.
+                            </p>
+                          )}
+                          <p className="text-xs leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                            Aapke saved LinkedIn credentials safe hain. Feature launch hote hi yahan Connect button aa
+                            jayega.
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  }
+
                   return (
                     <div key={platform} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col">
                       <div className="flex items-center justify-between mb-3">
@@ -1209,13 +1256,16 @@ export default function SocialPage() {
               <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
                 <div className="flex items-start justify-between gap-4 flex-wrap">
                   <div className="max-w-3xl">
-                    <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2 flex-wrap">
                       <MessageCircle className="w-5 h-5 text-green-600" /> WhatsApp Approval Delivery
+                      <ComingSoonBadge label="Coming Soon — Auto connection" />
                     </h2>
                     <p className="text-sm text-slate-600 mt-1">
-                      Owner approval requests isi delivery se jate hain — Automatic (Twilio/Meta API) ya Manual (aap
-                      apne WhatsApp Business App se bhejte hain). Approval ke bina koi post publish ya customer message
-                      send nahi hota.
+                      Automatic WhatsApp connection (Twilio / Meta API) abhi <strong>Coming Soon</strong> hai. Manual
+                      WhatsApp approval abhi active hai: content item kholkar <strong>Open WhatsApp</strong> ya{' '}
+                      <strong>Copy message</strong> se apne WhatsApp Business App se approval message bhejein, phir
+                      website par Approve / Reject karein. Approval ke bina koi post publish ya customer message send
+                      nahi hota; approved scheduled posts due time par auto-publish hote hain.
                     </p>
                     {whatsappStatus ? (
                       <p className="text-sm text-slate-700 mt-2">
@@ -1238,7 +1288,11 @@ export default function SocialPage() {
                   <div className="flex flex-col items-end gap-2">
                     {waManual ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-800 border border-blue-200">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Manual mode
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Manual mode active
+                      </span>
+                    ) : COMING_SOON.whatsappAutoConnection ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
+                        <AlertTriangle className="w-3.5 h-3.5" /> Auto connection Coming Soon
                       </span>
                     ) : waLive ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-green-50 text-green-700 border border-green-200">
@@ -1259,11 +1313,11 @@ export default function SocialPage() {
                         onClick={() => openSetupCard('whatsapp-delivery-card')}
                         className="px-3 py-2 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium inline-flex items-center gap-1.5"
                       >
-                        <KeyRound className="w-4 h-4" /> Open WhatsApp Setup
+                        <KeyRound className="w-4 h-4" /> Open WhatsApp Setup (Manual Mode)
                       </button>
                     ) : (
                       <span className="text-xs text-slate-500">
-                        Owner Social → Setup &amp; Keys me WhatsApp credentials manage karta hai.
+                        Owner Social → Setup &amp; Keys me WhatsApp mode manage karta hai.
                       </span>
                     )}
                     <Link href="/help#whatsapp" className="text-xs text-blue-600 hover:underline">
@@ -1288,8 +1342,8 @@ export default function SocialPage() {
                   <h3 className="text-lg font-bold text-slate-900 mb-2">No accounts connected yet</h3>
                   <p className="text-slate-600 max-w-lg mx-auto">
                     {CONNECT_ORDER.some((p) => (p === 'google_ads' ? adsConnected : configured[p]))
-                      ? 'Use the Connect buttons above to link your own Facebook Page, Instagram, YouTube or LinkedIn account.'
-                      : 'Abhi koi platform configured nahi hai. Owner Social → Setup & Keys me Meta App, Google OAuth, LinkedIn aur WhatsApp credentials save karega — Connect buttons turant active ho jate hain. Step-by-step screenshots ke liye Help tab kholein.'}
+                      ? 'Use the Connect buttons above to link your own Facebook Page, Instagram or YouTube account. LinkedIn connection Coming Soon hai.'
+                      : 'Abhi koi platform configured nahi hai. Owner Social → Setup & Keys me Meta App aur Google OAuth credentials save karega — Connect buttons turant active ho jate hain. LinkedIn aur WhatsApp auto connection Coming Soon hain. Step-by-step screenshots ke liye Help tab kholein.'}
                   </p>
                 </div>
               ) : (
@@ -1386,16 +1440,17 @@ export default function SocialPage() {
                             <RefreshCw className={`w-3.5 h-3.5 ${busyId === acc.id ? 'animate-spin' : ''}`} />
                             Test connection
                           </button>
-                          {configured[acc.platform] && (
-                            <button
-                              type="button"
-                              onClick={() => handleConnect(acc.platform as SocialPlatform)}
-                              disabled={busyPlatform === acc.platform}
-                              className="px-3 py-1.5 text-xs font-medium bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-md transition disabled:opacity-50"
-                            >
-                              Reconnect
-                            </button>
-                          )}
+                          {configured[acc.platform] &&
+                            !(acc.platform === 'linkedin' && COMING_SOON.linkedinConnection) && (
+                              <button
+                                type="button"
+                                onClick={() => handleConnect(acc.platform as SocialPlatform)}
+                                disabled={busyPlatform === acc.platform}
+                                className="px-3 py-1.5 text-xs font-medium bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-md transition disabled:opacity-50"
+                              >
+                                Reconnect
+                              </button>
+                            )}
                           <button
                             type="button"
                             onClick={() => handleDisconnect(acc)}
@@ -1467,8 +1522,13 @@ export default function SocialPage() {
                         onChange={(e) => setPublishPlatform(e.target.value as SocialPlatform)}
                       >
                         {PLATFORM_ORDER.map((key) => (
-                          <option key={key} value={key}>
+                          <option
+                            key={key}
+                            value={key}
+                            disabled={key === 'linkedin' && COMING_SOON.linkedinConnection}
+                          >
                             {PLATFORM_LABELS[key].label}
+                            {key === 'linkedin' && COMING_SOON.linkedinConnection ? ' (Coming Soon)' : ''}
                           </option>
                         ))}
                       </select>
@@ -1660,7 +1720,27 @@ export default function SocialPage() {
               <>
                 <MetaSetupCard meta={integrations.meta} onUpdated={handleMetaUpdated} />
                 <GoogleSetupCard google={integrations.google} onUpdated={handleGoogleUpdated} />
-                <LinkedInSetupCard linkedin={integrations.linkedin} onUpdated={handleLinkedInUpdated} />
+                {COMING_SOON.linkedinConnection ? (
+                  <ComingSoonCard
+                    id="linkedin-oauth-card"
+                    title="LinkedIn Connection (Setup & Keys)"
+                    icon={LinkIcon}
+                    description={
+                      <>
+                        <p>
+                          LinkedIn connection abhi <strong>Coming Soon</strong> hai. Facebook, Instagram aur YouTube
+                          publishing pe koi asar nahi hai.
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          Aapke saved LinkedIn Client ID / Client Secret encrypted aur safe hain — feature launch hone
+                          par wahi use honge.
+                        </p>
+                      </>
+                    }
+                  />
+                ) : (
+                  <LinkedInSetupCard linkedin={integrations.linkedin} onUpdated={handleLinkedInUpdated} />
+                )}
                 <GoogleAdsSetupCard
                   googleAds={integrations.googleAds}
                   onUpdated={handleGoogleAdsUpdated}
@@ -1683,7 +1763,26 @@ export default function SocialPage() {
               </div>
             )}
 
-            <GeminiConnectionCard />
+            {COMING_SOON.aiGenerator ? (
+              <ComingSoonCard
+                id="gemini-connection-card"
+                title="Google Gemini API (AI Generator)"
+                icon={Sparkles}
+                description={
+                  <>
+                    <p>
+                      Gemini API aur AI Generator abhi <strong>Coming Soon</strong> hain. Tab tak Content Library se
+                      content likhein ya ready content use karein.
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Aapki saved Gemini API key encrypted aur safe hai — feature launch hone par wahi use hogi.
+                    </p>
+                  </>
+                }
+              />
+            ) : (
+              <GeminiConnectionCard />
+            )}
           </section>
         )}
       </div>

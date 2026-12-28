@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useQueryParams } from '@/lib/useQueryParams';
+import { COMING_SOON } from '@/lib/feature-flags';
+import { ComingSoonBadge } from '@/components/ComingSoonCard';
 import type { GeminiSummary } from './GeminiConnectionCard';
 
 function StudioSkeleton() {
@@ -141,6 +143,7 @@ export default function AIGeneratorPage() {
   const tabParam = (query?.get('tab') || '').toLowerCase();
 
   useEffect(() => {
+    if (COMING_SOON.aiGenerator) return;
     if (tabParam === 'media' || tabParam === 'image-video' || tabParam === 'video' || tabParam === 'image') {
       setModeState('media');
     } else {
@@ -182,6 +185,7 @@ export default function AIGeneratorPage() {
   }, []);
 
   useEffect(() => {
+    if (COMING_SOON.aiGenerator) return;
     refreshAiStatus();
     api
       .get<{ profile: BusinessProfileSummary; saved: boolean }>('/api/settings/business-profile')
@@ -194,6 +198,74 @@ export default function AIGeneratorPage() {
         setProfileSaved(false);
       });
   }, [refreshAiStatus]);
+
+  if (COMING_SOON.aiGenerator) {
+    return (
+      <div className="min-h-screen bg-slate-50 py-8">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+          <Link
+            href="/content"
+            className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900"
+          >
+            <ArrowLeft className="w-4 h-4" /> Content
+          </Link>
+          <div className="mt-4 bg-white rounded-xl border border-slate-200 shadow-sm p-6 sm:p-8">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 flex items-center gap-2">
+                <Sparkles className="w-6 h-6 text-blue-600" /> AI Generator
+              </h1>
+              <ComingSoonBadge />
+            </div>
+            <p className="text-slate-600 text-sm mt-3">
+              AI se text, image aur video generate karna abhi <strong>Coming Soon</strong> hai. Google Gemini API
+              connection bhi jaldi live hoga.
+            </p>
+
+            <div className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
+              <p className="text-sm font-semibold">Tab tak content banana aasan hai — 3 simple steps:</p>
+              <ol className="list-decimal pl-5 mt-2 space-y-1.5 text-sm">
+                <li>
+                  <strong>Content likhein:</strong> title aur post ka text bhar kar save karein.
+                </li>
+                <li>
+                  <strong>Photo / video lagayein (optional):</strong> Media Library se chunein ya computer se upload karein.
+                </li>
+                <li>
+                  <strong>Approval ke baad publish:</strong> owner approval ke liye bhejein, phir Social page se publish
+                  ya schedule karein.
+                </li>
+              </ol>
+            </div>
+
+            <div className="mt-5 flex flex-wrap gap-2">
+              <Link
+                href="/content/items/create"
+                className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-md inline-flex items-center gap-2"
+              >
+                <FileText className="w-4 h-4" /> Naya Content Likho
+              </Link>
+              <Link
+                href="/content/items"
+                className="px-4 py-2.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium rounded-md"
+              >
+                Content Library
+              </Link>
+              <Link
+                href="/content"
+                className="px-4 py-2.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium rounded-md"
+              >
+                Content Home
+              </Link>
+            </div>
+
+            <p className="text-xs text-slate-500 mt-4">
+              Aapki saved Gemini API key aur settings safe hain — feature launch hone par wahi use honge.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const handleFilesSelected = async (fileList: FileList | null) => {
     setDocError('');

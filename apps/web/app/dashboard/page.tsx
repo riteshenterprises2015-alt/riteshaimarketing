@@ -329,6 +329,29 @@ export default function DashboardPage() {
                 const isConfigured = configured ? configured[p.key] : false;
                 const connected = list.length > 0;
                 const Icon = p.icon;
+                const isSoon = p.key === 'linkedin' && !connected;
+                if (isSoon) {
+                  return (
+                    <div key={p.key} className="rounded-xl border border-slate-200 p-4 flex flex-col">
+                      <div className="flex items-center justify-between mb-3">
+                        <div className={`w-10 h-10 rounded-lg border flex items-center justify-center ${p.color}`}>
+                          <Icon className="w-5 h-5" />
+                        </div>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
+                          Coming Soon
+                        </span>
+                      </div>
+                      <div className="font-semibold text-slate-900 text-sm">{p.label}</div>
+                      <div className="text-xs text-slate-500 mt-0.5 mb-3">{p.hint}</div>
+                      <div className="mt-auto">
+                        <div className="text-[11px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5">
+                          LinkedIn connection abhi Coming Soon hai. Facebook, Instagram aur YouTube pe publishing pe koi
+                          asar nahi.
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
                 return (
                   <div key={p.key} className="rounded-xl border border-slate-200 p-4 flex flex-col">
                     <div className="flex items-center justify-between mb-3">
@@ -417,8 +440,14 @@ export default function DashboardPage() {
                 Quick Actions
               </h2>
               <div className="space-y-2">
-                <Link href="/content/generate" className="w-full py-2.5 px-4 border border-slate-200 rounded-lg text-left text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 transition flex items-center gap-2">
-                  <Film className="w-4 h-4" /> Generate content with AI
+                <Link href="/content/items/create" className="w-full py-2.5 px-4 border border-slate-200 rounded-lg text-left text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 transition flex items-center gap-2">
+                  <Film className="w-4 h-4" /> Naya content likho
+                </Link>
+                <Link href="/content/generate" className="w-full py-2.5 px-4 border border-slate-200 rounded-lg text-left text-sm font-medium text-slate-500 bg-white hover:bg-slate-50 transition flex items-center gap-2">
+                  <Film className="w-4 h-4" /> AI Generator
+                  <span className="ml-auto px-1.5 py-0 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-semibold uppercase">
+                    Coming Soon
+                  </span>
                 </Link>
                 <Link href="/content/items" className="w-full py-2.5 px-4 border border-slate-200 rounded-lg text-left text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 transition flex items-center gap-2">
                   <LayoutDashboard className="w-4 h-4" /> Content library (FMCG &amp; Medical)

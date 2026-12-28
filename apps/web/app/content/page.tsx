@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatLabel, segmentLabel, statusInfo } from '@/lib/content-options';
+import { ComingSoonBadge } from '@/components/ComingSoonCard';
 
 interface Stat {
   title: string;
@@ -98,9 +99,10 @@ export default function ContentHubPage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-start justify-between gap-4 mb-6 flex-wrap">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Content Library</h1>
+            <h1 className="text-2xl font-bold text-slate-900">Content</h1>
             <p className="text-slate-600 mt-1">
-              Topic-wise MargERP marketing content for FMCG &amp; Medical segments — image, text, WhatsApp message, reels, video, PDF and blog.
+              Yahan se MargERP ka marketing content banao, owner se approval lo aur Facebook / Instagram / YouTube par
+              publish karo — sab ek jagah.
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
@@ -112,22 +114,36 @@ export default function ContentHubPage() {
             </button>
             <Link
               href="/content/generate"
-              className="flex items-center gap-2 px-4 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium rounded-md transition"
+              className="flex items-center gap-2 px-3 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-500 text-sm font-medium rounded-md transition"
             >
-              <Sparkles className="w-4 h-4 text-blue-600" /> AI Generator
-            </Link>
-            <Link
-              href="/content/topics/create"
-              className="flex items-center gap-2 px-4 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium rounded-md transition"
-            >
-              <FolderOpen className="w-4 h-4" /> Add Topic
+              <Sparkles className="w-4 h-4 text-amber-600" /> AI Generator
+              <ComingSoonBadge />
             </Link>
             <Link
               href="/content/items/create"
               className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-md transition"
             >
-              <Plus className="w-4 h-4" /> Create Content
+              <Plus className="w-4 h-4" /> Naya Content Likho
             </Link>
+          </div>
+        </div>
+
+        {/* Simple 3-step guide */}
+        <div className="mb-6 rounded-xl border border-blue-200 bg-blue-50/60 p-4">
+          <p className="text-sm font-semibold text-slate-900">Bas 3 aasan steps:</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-2 text-sm text-slate-700">
+            <div className="flex gap-2">
+              <span className="w-5 h-5 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center shrink-0">1</span>
+              <span><strong>Content likho</strong> — title, post ka text aur photo/video.</span>
+            </div>
+            <div className="flex gap-2">
+              <span className="w-5 h-5 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center shrink-0">2</span>
+              <span><strong>Owner approval</strong> — WhatsApp approval request bhejo, owner Approve karega.</span>
+            </div>
+            <div className="flex gap-2">
+              <span className="w-5 h-5 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center shrink-0">3</span>
+              <span><strong>Publish</strong> — Social page se abhi publish karo ya time set karo.</span>
+            </div>
           </div>
         </div>
 
@@ -174,12 +190,15 @@ export default function ContentHubPage() {
                   </Link>
                 ))}
               </div>
-              <div className="flex items-center gap-3 text-sm">
+              <div className="flex items-center gap-3 text-sm flex-wrap">
                 <Link href={`/content/items?segment=${seg.value}`} className="font-medium text-blue-700 hover:underline inline-flex items-center gap-1">
-                  View all {seg.value === 'fmcg' ? 'FMCG' : 'Medical'} content <ArrowRight className="w-3.5 h-3.5" />
+                  {seg.value === 'fmcg' ? 'FMCG' : 'Medical'} ka saara content dekhein <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
-                <Link href={`/content/generate`} className="text-slate-600 hover:text-slate-900">
-                  Generate with AI
+                <Link href={`/content/items/create?segment=${seg.value}`} className="text-slate-700 hover:text-slate-900 inline-flex items-center gap-1">
+                  <Plus className="w-3.5 h-3.5" /> Naya likhein
+                </Link>
+                <Link href="/content/generate" className="text-slate-400 hover:text-slate-600 inline-flex items-center gap-1 text-xs">
+                  AI Generator <ComingSoonBadge />
                 </Link>
               </div>
             </div>
@@ -189,10 +208,10 @@ export default function ContentHubPage() {
         {/* Quick nav */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
           {[
-            { href: '/content/items', label: 'All Content Items', desc: 'Filter by topic, segment, format, status', icon: ListChecks },
-            { href: '/content/topics', label: 'Content Topics', desc: 'Manage customer problems & features', icon: FolderOpen },
+            { href: '/content/items', label: 'Content Library', desc: 'Saara content — topic, segment ya status se dhundein', icon: ListChecks },
+            { href: '/content/topics', label: 'Topics', desc: 'Customer problems aur features ke topics', icon: FolderOpen },
             { href: '/approvals', label: 'Approvals', desc: 'Owner approval queue (WhatsApp)', icon: CheckCircle2 },
-            { href: '/social', label: 'Publish', desc: 'Publish approved content to your accounts', icon: ArrowRight },
+            { href: '/social', label: 'Publish', desc: 'Approved content Facebook / Instagram / YouTube par bhejein', icon: ArrowRight },
           ].map((q) => (
             <Link
               key={q.href}
@@ -209,9 +228,9 @@ export default function ContentHubPage() {
         {/* Recent items */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900">Recently updated content</h2>
+            <h2 className="text-sm font-semibold text-slate-900">Haal hi me update hua content</h2>
             <Link href="/content/items" className="text-xs font-medium text-blue-600 hover:underline">
-              View all
+              Saara dekhein
             </Link>
           </div>
           <div className="overflow-x-auto">
@@ -219,7 +238,7 @@ export default function ContentHubPage() {
               <thead className="bg-slate-50">
                 <tr>
                   <th className="px-5 py-3 font-medium text-slate-500">Title</th>
-                  <th className="px-5 py-3 font-medium text-slate-500">Format</th>
+                  <th className="px-5 py-3 font-medium text-slate-500">Type</th>
                   <th className="px-5 py-3 font-medium text-slate-500">Segment</th>
                   <th className="px-5 py-3 font-medium text-slate-500">Status</th>
                   <th className="px-5 py-3 font-medium text-slate-500">Topic</th>
@@ -229,13 +248,17 @@ export default function ContentHubPage() {
               <tbody className="divide-y divide-slate-200">
                 {loading && (
                   <tr>
-                    <td colSpan={6} className="px-6 py-8 text-center text-slate-500">Loading content...</td>
+                    <td colSpan={6} className="px-6 py-8 text-center text-slate-500">Content load ho raha hai...</td>
                   </tr>
                 )}
                 {!loading && recent.length === 0 && (
                   <tr>
                     <td colSpan={6} className="px-6 py-8 text-center text-slate-500">
-                      No content yet. Create your first content item to get started.
+                      Abhi koi content nahi hai.{' '}
+                      <Link href="/content/items/create" className="text-blue-600 font-medium hover:underline">
+                        Pehla content likhein
+                      </Link>
+                      .
                     </td>
                   </tr>
                 )}

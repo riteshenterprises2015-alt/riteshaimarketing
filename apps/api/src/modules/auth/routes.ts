@@ -96,6 +96,40 @@ function clearRefreshCookie(res: any) {
 }
 
 /**
+ * Record successful sign-ins for the owner/admin login-records page.
+ * Never blocks sign-in: a logging failure is reported to server logs only.
+ */
+async function recordLogin(
+  user: { id: string; email: string; fullName?: string | null; role?: string | null },
+  req: any,
+  method: 'password' | 'register'
+) {
+  try {
+    const ipAddress = String(req.ip || req.socket?.remoteAddress || '').trim().slice(0, 100) || null;
+    const userAgent =
+      typeof req.headers?.['user-agent'] === 'string' ? req.headers['user-agent'].slice(0, 300) : null;
+    await db.auditLog.create({
+      data: {
+        userId: user.id,
+        action: 'user_login',
+        resourceType: 'user',
+        resourceId: user.id,
+        details: {
+          email: user.email,
+          fullName: user.fullName || null,
+          role: user.role || null,
+          method,
+        },
+        ipAddress,
+        userAgent,
+      },
+    });
+  } catch (err: any) {
+    logger.warn({ err: err?.message, userId: user.id }, 'Could not record login event');
+  }
+}
+
+/**
  * POST /api/auth/login
  */
 router.post('/login', loginLimiter, validateBody(LoginSchema), async (req, res) => {
@@ -111,6 +145,8 @@ router.post('/login', loginLimiter, validateBody(LoginSchema), async (req, res) 
   if (!valid) {
     return res.status(401).json({ error: 'Invalid email or password' });
   }
+
+  await recordLogin(user, req, 'password');
 
   const accessToken = generateAccessToken({
     userId: user.id,
@@ -196,6 +232,8 @@ router.post('/register', validateBody(RegisterSchema), async (req, res) => {
       createdAt: true,
     },
   });
+
+  await recordLogin(user, req, 'register');
 
   // Issue tokens immediately so the register page can log the user straight in.
   const accessToken = generateAccessToken({

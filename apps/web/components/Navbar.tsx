@@ -18,20 +18,28 @@ import {
   Mail,
   CalendarClock,
   HelpCircle,
+  UserCheck,
 } from 'lucide-react';
 import { removeToken, getUser, isAuthenticated, AuthUser } from '@/lib/auth';
 import { api } from '@/lib/api';
 
-const NAV_ITEMS = [
+const NAV_ITEMS: Array<{
+  name: string;
+  href: string;
+  icon: any;
+  soon?: boolean;
+  adminOnly?: boolean;
+}> = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { name: 'Leads', href: '/leads', icon: Users },
   { name: 'Content', href: '/content', icon: Mail },
   { name: 'Schedule', href: '/schedule', icon: CalendarClock },
-  { name: 'AI Generator', href: '/content/generate', icon: Film },
+  { name: 'AI Generator', href: '/content/generate', icon: Film, soon: true },
   { name: 'Social', href: '/social', icon: Share2 },
   { name: 'Approvals', href: '/approvals', icon: MessageCircle },
   { name: 'Analytics', href: '/analytics', icon: BarChart3 },
   { name: 'Ads', href: '/ads', icon: Target },
+  { name: 'Login Records', href: '/admin/login-records', icon: UserCheck, adminOnly: true },
   { name: 'Settings', href: '/settings', icon: Shield },
   { name: 'Help', href: '/help', icon: HelpCircle },
 ];
@@ -70,6 +78,10 @@ export default function Navbar() {
       ? pathname === '/content' || pathname.startsWith('/content/topics') || pathname.startsWith('/content/items')
       : pathname === href || pathname.startsWith(`${href}/`);
 
+  const role = String(user?.role || '').toUpperCase();
+  const isAdminOrOwner = role === 'OWNER' || role === 'ADMIN';
+  const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdminOrOwner);
+
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 border-b border-slate-700 bg-slate-900/95 backdrop-blur">
       <div className="max-w-[1600px] mx-auto px-3 sm:px-5">
@@ -83,7 +95,7 @@ export default function Navbar() {
 
           {/* Desktop nav */}
           <div className="hidden lg:flex items-center gap-1 xl:gap-2 overflow-x-auto">
-            {NAV_ITEMS.map((item) => (
+            {visibleItems.map((item) => (
               <Link
                 key={item.name}
                 href={item.href}
@@ -95,6 +107,11 @@ export default function Navbar() {
               >
                 <item.icon className="w-4 h-4" />
                 {item.name}
+                {item.soon && (
+                  <span className="px-1 py-0 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[9px] font-semibold uppercase">
+                    Soon
+                  </span>
+                )}
               </Link>
             ))}
           </div>
@@ -141,7 +158,7 @@ export default function Navbar() {
               {user.fullName} · <span className="font-semibold text-white">{String(user.role).toUpperCase()}</span>
             </div>
           )}
-          {NAV_ITEMS.map((item) => (
+          {visibleItems.map((item) => (
             <Link
               key={item.name}
               href={item.href}
@@ -152,6 +169,11 @@ export default function Navbar() {
             >
               <item.icon className="w-4 h-4" />
               {item.name}
+              {item.soon && (
+                <span className="px-1.5 py-0 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[10px] font-semibold uppercase">
+                  Soon
+                </span>
+              )}
             </Link>
           ))}
           <button

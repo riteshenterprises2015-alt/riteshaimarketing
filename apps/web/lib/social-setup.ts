@@ -4,7 +4,12 @@
  * Pure client-side checklist derived from real API status (never fakes
  * completion). The Social page calls this after login to automatically tell the
  * owner/user what is already done and which single step to do next.
+ *
+ * UI "Coming Soon" channels (LinkedIn connection and automatic WhatsApp API
+ * delivery) are not treated as blockers: the assistant only points to working
+ * options (Facebook/Instagram/YouTube, and Manual WhatsApp approval mode).
  */
+import { COMING_SOON } from './feature-flags';
 
 export interface SetupAccountLike {
   platform: string;
@@ -112,11 +117,16 @@ export function computeSocialSetup(input: SocialSetupInput): SocialSetupResult {
     ? integrations.whatsapp.configured === true
     : wa?.configured === true);
 
+  const linkedinSoon = COMING_SOON.linkedinConnection;
+  const waAutoSoon = COMING_SOON.whatsappAutoConnection;
+
   const missingKeys: string[] = [];
   if (!metaReady) missingKeys.push('Meta App (Facebook + Instagram)');
   if (!googleReady) missingKeys.push('Google OAuth (YouTube + Google Ads)');
-  if (!linkedinReady) missingKeys.push('LinkedIn OAuth');
-  if (!waReady) missingKeys.push(waManual ? 'WhatsApp approval delivery' : 'WhatsApp Cloud API');
+  if (!linkedinSoon && !linkedinReady) missingKeys.push('LinkedIn OAuth');
+  // Automatic WhatsApp delivery is Coming Soon. Until then Manual mode is the
+  // working approval workflow, so no provider key is required.
+  if (!waAutoSoon && !waReady) missingKeys.push(waManual ? 'WhatsApp approval delivery' : 'WhatsApp Cloud API');
 
   const steps: SetupStep[] = [];
 
@@ -126,7 +136,7 @@ export function computeSocialSetup(input: SocialSetupInput): SocialSetupResult {
       title: 'Owner app keys saved',
       description:
         missingKeys.length === 0
-          ? 'Meta, Google, LinkedIn aur WhatsApp keys configured hain — connect buttons active hain.'
+          ? 'Meta aur Google keys configured hain — Facebook, Instagram aur YouTube connect buttons active hain.'
           : `Ye keys abhi missing hain: ${missingKeys.join(', ')}. Social → Setup & Keys me save karein.`,
       done: missingKeys.length === 0,
       optional: false,
@@ -144,7 +154,9 @@ export function computeSocialSetup(input: SocialSetupInput): SocialSetupResult {
         ? `${activeAccounts.length} account connected: ${activeAccounts
             .map((a) => a.accountName || a.platform)
             .join(', ')}.`
-        : 'Facebook Page, Instagram, YouTube ya LinkedIn me se koi ek account connect karein.',
+        : linkedinSoon
+          ? 'Facebook Page, Instagram ya YouTube me se koi ek account connect karein (LinkedIn connection Coming Soon hai).'
+          : 'Facebook Page, Instagram, YouTube ya LinkedIn me se koi ek account connect karein.',
     done: activeAccounts.length > 0,
     optional: false,
     actionLabel: 'Choose a platform',
@@ -153,17 +165,29 @@ export function computeSocialSetup(input: SocialSetupInput): SocialSetupResult {
 
   steps.push({
     id: 'whatsapp_live',
-    title: waManual ? 'WhatsApp approval delivery ready (Manual mode)' : 'WhatsApp approval delivery live',
+    title: waManual
+      ? 'WhatsApp approval delivery ready (Manual mode)'
+      : waAutoSoon
+        ? 'WhatsApp approval delivery — Manual mode on karein'
+        : 'WhatsApp approval delivery live',
     description: waManual
       ? 'Manual WhatsApp approval mode active hai — app koi automatic API message nahi bhejta. Content item se Open WhatsApp / Copy message karke apne WhatsApp Business App se bhejein, phir website par Approve/Reject karein. Approved scheduled posts due time par auto-publish hote hain.'
-      : wa?.configured
-        ? wa.mock
-          ? 'WhatsApp abhi MOCK mode me hai — koi real approval message deliver nahi hota.'
-          : `Live connected${wa.provider ? ` (${wa.provider})` : ''}. Agar message na aaye to Help tab me Meta error fixes dekhein (payment method / display name).`
-        : 'WhatsApp approval delivery live configure nahi hai. Owner ko Meta Cloud API credentials save karni hongi, ya Manual WhatsApp mode choose karna hoga.',
-    done: waManual ? true : !!(wa?.configured && !wa?.mock),
+      : waAutoSoon
+        ? 'Automatic WhatsApp connection abhi Coming Soon hai. Manual mode on karein — content item se Open WhatsApp / Copy message karke apne WhatsApp Business App se approval message bhejein, phir website par Approve/Reject karein. Approved scheduled posts due time par auto-publish hote hain.'
+        : wa?.configured
+          ? wa.mock
+            ? 'WhatsApp abhi MOCK mode me hai — koi real approval message deliver nahi hota.'
+            : `Live connected${wa.provider ? ` (${wa.provider})` : ''}. Agar message na aaye to Help tab me Meta error fixes dekhein (payment method / display name).`
+          : 'WhatsApp approval delivery live configure nahi hai. Owner ko Meta Cloud API credentials save karni hongi, ya Manual WhatsApp mode choose karna hoga.',
+    done: waManual ? true : waAutoSoon ? false : !!(wa?.configured && !wa?.mock),
     optional: false,
-    actionLabel: waManual || (wa?.configured && !wa?.mock) ? 'Open WhatsApp setup' : 'Go to WhatsApp setup',
+    actionLabel: waManual
+      ? 'Open WhatsApp setup'
+      : waAutoSoon
+        ? 'Switch to Manual mode'
+        : wa?.configured && !wa?.mock
+          ? 'Open WhatsApp setup'
+          : 'Go to WhatsApp setup',
     action: '#whatsapp',
   });
 
@@ -209,14 +233,17 @@ export function computeSocialSetup(input: SocialSetupInput): SocialSetupResult {
     action: '#google-ads',
   });
 
-  const missingPlatforms = SOCIAL_PLATFORMS.filter((p) => !activePlatforms.has(p));
+  const optionalPlatforms = SOCIAL_PLATFORMS.filter((p) => !(p === 'linkedin' && linkedinSoon));
+  const missingPlatforms = optionalPlatforms.filter((p) => !activePlatforms.has(p));
   steps.push({
     id: 'all_platforms',
     title: 'Connect all channels (optional)',
     description:
       missingPlatforms.length === 0
-        ? 'Facebook, Instagram, YouTube aur LinkedIn sab connected hain.'
-        : `Abhi connect nahi: ${missingPlatforms.join(', ')}.`,
+        ? linkedinSoon
+          ? 'Facebook, Instagram aur YouTube sab connected hain (LinkedIn Coming Soon hai).'
+          : 'Facebook, Instagram, YouTube aur LinkedIn sab connected hain.'
+        : `Abhi connect nahi: ${missingPlatforms.join(', ')}.${linkedinSoon ? ' LinkedIn Coming Soon hai.' : ''}`,
     done: missingPlatforms.length === 0,
     optional: true,
     actionLabel: 'Show connect cards',
@@ -234,7 +261,7 @@ export function computeSocialSetup(input: SocialSetupInput): SocialSetupResult {
   const summary = allRequiredDone
     ? nextStep
       ? `Zaroori setup complete hai. Optional next step: ${nextStep.title}.`
-      : 'Sab kuch ready hai — accounts connected, WhatsApp live aur approved content available.'
+      : 'Sab kuch ready hai — accounts connected, WhatsApp approval ready aur approved content available.'
     : `${completedRequired.length}/${requiredSteps.length} required steps done. Next: ${nextStep?.title}.`;
 
   return {

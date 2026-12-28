@@ -1,3 +1,5 @@
+import { COMING_SOON } from './feature-flags';
+
 export const CONTENT_FORMATS: Array<{ value: string; label: string; short: string }> = [
   { value: 'image_post', label: 'Image Post', short: 'Image' },
   { value: 'text_post', label: 'Text Post', short: 'Text' },
@@ -21,11 +23,11 @@ export const SEGMENTS: Array<{ value: string; label: string }> = [
   { value: 'general', label: 'General' },
 ];
 
-export const PLATFORMS: Array<{ value: string; label: string }> = [
+export const PLATFORMS: Array<{ value: string; label: string; comingSoon?: boolean }> = [
   { value: 'instagram', label: 'Instagram' },
   { value: 'facebook', label: 'Facebook' },
   { value: 'youtube', label: 'YouTube' },
-  { value: 'linkedin', label: 'LinkedIn' },
+  { value: 'linkedin', label: 'LinkedIn', comingSoon: COMING_SOON.linkedinConnection },
   { value: 'google_ads', label: 'Google Ads' },
   { value: 'meta_ads', label: 'Meta Ads' },
 ];

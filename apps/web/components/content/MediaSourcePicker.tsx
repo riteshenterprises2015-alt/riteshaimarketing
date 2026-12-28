@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, apiUpload, resolveMediaUrl } from '@/lib/api';
+import { COMING_SOON } from '@/lib/feature-flags';
 import { isVideoMedia } from './ContentMedia';
 
 export interface PendingMediaPick {
@@ -432,10 +433,16 @@ export default function MediaSourcePicker({
     }
   };
 
-  const tabs: { key: SourceTab; label: string; icon: any; hint: string }[] = [
+  const tabs: { key: SourceTab; label: string; icon: any; hint: string; disabled?: boolean }[] = [
     { key: 'library', label: 'Media Library se', icon: ImageIcon, hint: 'Pehle se uploaded / AI generated media' },
     { key: 'computer', label: 'Computer se upload', icon: Upload, hint: `Nayi file (max ${MAX_UPLOAD_MB} MB)` },
-    { key: 'ai', label: 'AI se generate', icon: Sparkles, hint: 'Prompt likhkar image banayein' },
+    {
+      key: 'ai',
+      label: 'AI se generate',
+      icon: Sparkles,
+      hint: COMING_SOON.aiGenerator ? 'Coming Soon' : 'Prompt likhkar image banayein',
+      disabled: COMING_SOON.aiGenerator,
+    },
   ];
 
   return (
@@ -452,21 +459,34 @@ export default function MediaSourcePicker({
                 role="tab"
                 id={`media-source-tab-${t.key}`}
                 aria-selected={active}
+                aria-disabled={t.disabled ? true : undefined}
+                disabled={t.disabled}
                 data-media-source-tab={t.key}
+                title={t.disabled ? 'AI image/video generation abhi Coming Soon hai' : undefined}
                 onClick={() => {
+                  if (t.disabled) return;
                   setTab(t.key);
                   setLocalError('');
                   setOkMsg('');
                 }}
                 className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-left transition ${
-                  active
-                    ? 'bg-blue-50 border-blue-300 text-blue-900 ring-1 ring-blue-200'
-                    : 'bg-white border-slate-200 text-slate-600 hover:border-blue-300'
+                  t.disabled
+                    ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed opacity-75'
+                    : active
+                      ? 'bg-blue-50 border-blue-300 text-blue-900 ring-1 ring-blue-200'
+                      : 'bg-white border-slate-200 text-slate-600 hover:border-blue-300'
                 }`}
               >
                 <t.icon className={`w-4 h-4 mt-0.5 shrink-0 ${active ? 'text-blue-600' : 'text-slate-400'}`} />
                 <span className="min-w-0">
-                  <span className="block text-xs font-semibold">{t.label}</span>
+                  <span className="block text-xs font-semibold flex items-center gap-1.5 flex-wrap">
+                    {t.label}
+                    {t.disabled && (
+                      <span className="px-1.5 py-0 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-semibold uppercase">
+                        Soon
+                      </span>
+                    )}
+                  </span>
                   <span className="block text-[11px] text-slate-500">{t.hint}</span>
                 </span>
               </button>
@@ -525,12 +545,19 @@ export default function MediaSourcePicker({
                   className="text-blue-600 font-medium hover:underline"
                 >
                   Computer se upload karein
-                </button>{' '}
-                ya{' '}
-                <button type="button" onClick={() => setTab('ai')} className="text-blue-600 font-medium hover:underline">
-                  AI se generate karein
                 </button>
-                .
+                {COMING_SOON.aiGenerator ? (
+                  <>{' '}AI se generate karna Coming Soon hai.</>
+                ) : (
+                  <>
+                    {' '}
+                    ya{' '}
+                    <button type="button" onClick={() => setTab('ai')} className="text-blue-600 font-medium hover:underline">
+                      AI se generate karein
+                    </button>
+                    .
+                  </>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3" data-media-library-grid>

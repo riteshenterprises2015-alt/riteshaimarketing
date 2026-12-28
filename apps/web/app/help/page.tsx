@@ -707,9 +707,17 @@ export default function HelpPage() {
 
             {/* 8. Business Profile + AI Generator + Google Gemini */}
             <section id="ai-gemini" className="scroll-mt-24 bg-white rounded-xl border border-slate-200 shadow-sm p-6">
-              <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+              <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2 flex-wrap">
                 <Sparkles className="w-5 h-5 text-blue-600" /> 8. Business Profile + AI Generator + Gemini (Social → Setup &amp; Keys)
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                  Coming Soon
+                </span>
               </h2>
+              <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                <strong>AI Generator aur Gemini API abhi Coming Soon hain.</strong> Aapki saved Gemini API key encrypted
+                aur safe hai. Tab tak Content Library se ready content use karein ya “Naya Content Likho” se simple form
+                me content banayein. Neeche ke steps feature launch hone par use honge.
+              </div>
               <p className="text-sm text-slate-600 mt-1">
                 Pehle business ki poori details <strong>Settings → Business Profile</strong> me bhar dein — AI Generator
                 unhi ko use karega. Google Gemini API key ab <strong>Social → Setup &amp; Keys → Google Gemini API

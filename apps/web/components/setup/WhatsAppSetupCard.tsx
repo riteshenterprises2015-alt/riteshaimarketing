@@ -14,6 +14,8 @@ import {
   Check,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { COMING_SOON } from '@/lib/feature-flags';
+import { ComingSoonBadge } from '@/components/ComingSoonCard';
 import { WhatsAppIntegration, OWNER_WHATSAPP } from './types';
 
 export default function WhatsAppSetupCard({
@@ -121,6 +123,7 @@ export default function WhatsAppSetupCard({
   };
 
   const isManual = whatsapp.manual === true || whatsapp.approvalMode === 'manual';
+  const autoSoon = COMING_SOON.whatsappAutoConnection;
 
   const handleModeChange = async (mode: 'auto' | 'manual') => {
     if (mode === (isManual ? 'manual' : 'auto')) return;
@@ -215,8 +218,9 @@ export default function WhatsAppSetupCard({
   return (
     <div id="whatsapp-delivery-card" className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
       <div className="flex items-start justify-between gap-3 flex-wrap mb-2">
-        <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-          <Send className="w-4 h-4 text-green-600" /> WhatsApp Approval Delivery — Auto (Twilio / Meta) or Manual
+        <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2 flex-wrap">
+          <Send className="w-4 h-4 text-green-600" /> WhatsApp Approval Delivery — Manual Mode
+          {autoSoon && <ComingSoonBadge label="Auto connection Coming Soon" />}
         </h2>
         <div className="flex items-center gap-2">
           <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
@@ -244,8 +248,9 @@ export default function WhatsAppSetupCard({
         </div>
       </div>
       <p className="text-sm text-slate-600 mb-4">
-        Yahan save kiye credentials encrypted rehte hain, server env aur MOCK mode ko override karte hain, aur har
-        approval message + inbound webhook verification me use hote hain — bina redeploy ke live.
+        {autoSoon
+          ? 'Manual WhatsApp approval abhi active hai aur poori tarah kaam karta hai. Automatic WhatsApp connection (Twilio / Meta API) abhi Coming Soon hai — aapke saved credentials encrypted aur safe hain.'
+          : 'Yahan save kiye credentials encrypted rehte hain, server env aur MOCK mode ko override karte hain, aur har approval message + inbound webhook verification me use hote hain — bina redeploy ke live.'}
       </p>
 
       <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
@@ -253,8 +258,9 @@ export default function WhatsAppSetupCard({
           <div className="max-w-xl">
             <p className="text-sm font-semibold text-slate-900">Approval delivery mode</p>
             <p className="text-xs text-slate-600 mt-0.5">
-              Automatic = Twilio/Meta API approval message bhejta hai. Manual = app koi automatic message nahi bhejta;
-              aap apne WhatsApp Business App se message bhejte hain aur website par Approve/Reject karte hain.
+              {autoSoon
+                ? 'Manual mode active rakhein: app koi automatic message nahi bhejta; aap apne WhatsApp Business App se approval message bhejte hain aur website par Approve/Reject karte hain. Automatic (Twilio / Meta) connection Coming Soon hai.'
+                : 'Automatic = Twilio/Meta API approval message bhejta hai. Manual = app koi automatic message nahi bhejta; aap apne WhatsApp Business App se message bhejte hain aur website par Approve/Reject karte hain.'}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -262,13 +268,15 @@ export default function WhatsAppSetupCard({
               id="wa-mode-auto"
               type="button"
               aria-pressed={!isManual}
-              disabled={modeBusy || busy || removing}
+              disabled={autoSoon || modeBusy || busy || removing}
+              title={autoSoon ? 'Automatic WhatsApp connection abhi Coming Soon hai' : undefined}
               onClick={() => handleModeChange('auto')}
-              className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition disabled:opacity-50 ${
-                !isManual ? activeCls : inactiveCls
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition disabled:opacity-50 inline-flex items-center gap-1.5 ${
+                !isManual && !autoSoon ? activeCls : inactiveCls
               }`}
             >
               Automatic (Twilio / Meta)
+              {autoSoon && <ComingSoonBadge />}
             </button>
             <button
               id="wa-mode-manual"
@@ -294,7 +302,20 @@ export default function WhatsAppSetupCard({
             nahi bhejta aur cron/schedule automatic approval request nahi banata. Content item ya Approvals page par{' '}
             <span className="font-medium">Open WhatsApp</span> / <span className="font-medium">Copy message</span> use
             karein, apne WhatsApp se message bhejein, phir website par Approve / Reject karein. Approved scheduled content
-            apne due time par auto-publish hoga. Neeche Twilio/Meta credentials sirf Automatic mode ke liye hain.
+            apne due time par auto-publish hoga.
+            {autoSoon
+              ? ' Automatic (Twilio/Meta) connection Coming Soon hai — saved credentials safe hain.'
+              : ' Neeche Twilio/Meta credentials sirf Automatic mode ke liye hain.'}
+          </span>
+        </div>
+      ) : autoSoon ? (
+        <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-sm flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+          <span>
+            Automatic WhatsApp connection abhi <span className="font-medium">Coming Soon</span> hai. Approval kaam karne
+            ke liye upar <span className="font-medium">Manual (WhatsApp Business App)</span> mode on karein — phir
+            content item se Open WhatsApp / Copy message karke apne WhatsApp se bhejein aur website par Approve / Reject
+            karein. Aapke saved Twilio/Meta credentials encrypted aur safe hain.
           </span>
         </div>
       ) : whatsapp.mock ? (
@@ -329,6 +350,18 @@ export default function WhatsAppSetupCard({
         </div>
       )}
 
+      {autoSoon ? (
+        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50/60 p-4 text-sm text-amber-950">
+          <p className="font-semibold">Automatic WhatsApp connection — Coming Soon</p>
+          <p className="mt-1">
+            Twilio / Meta Cloud API se automatic approval message bhejna abhi Coming Soon hai. Tab tak Manual mode use
+            karein — koi feature band nahi hua hai. Aapke saved Twilio / Meta credentials, owner number (
+            <span className="font-medium">{whatsapp.ownerWhatsAppNumber || OWNER_WHATSAPP}</span>) aur webhook URL safe
+            hain; launch par wahi use honge.
+          </p>
+        </div>
+      ) : (
+      <>
       <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <p className="text-xs font-semibold uppercase text-slate-500">
@@ -620,6 +653,8 @@ export default function WhatsAppSetupCard({
           hon aur owner number opt-in / allowed ho — warna upar exact provider error dikhega.
         </p>
       </form>
+      </>
+      )}
     </div>
   );
 }
