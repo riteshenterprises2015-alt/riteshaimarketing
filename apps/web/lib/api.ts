@@ -243,6 +243,10 @@ export const api = {
       method: 'PATCH',
       body: body !== undefined ? JSON.stringify(body) : undefined,
     }),
-  delete: <T = any>(path: string, options?: RequestInit) =>
-    apiJson<T>(path, { ...options, method: 'DELETE' }),
+  delete: <T = any>(path: string, body?: any, options?: RequestInit) =>
+    apiJson<T>(path, {
+      ...options,
+      method: 'DELETE',
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    }),
 };

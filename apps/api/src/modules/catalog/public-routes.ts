@@ -15,8 +15,24 @@ import {
   placeCatalogOrder,
   resolvePublicCatalogProfile,
 } from '../../services/catalog';
+import { runDueIfNeeded } from '../../services/scheduled-publishing';
 
 const router = Router();
+
+// Storefront traffic is another cheap trigger for due scheduled posts: at most
+// one lightweight due-check per warm instance every 30 seconds, and the runner
+// itself only starts when a scheduled post is actually due.
+let lastDueCheckAt = 0;
+async function triggerDuePublishingFromStorefront(): Promise<void> {
+  const now = Date.now();
+  if (now - lastDueCheckAt < 30_000) return;
+  lastDueCheckAt = now;
+  try {
+    await runDueIfNeeded('storefront');
+  } catch {
+    /* opportunistic helper; the cron and in-app triggers remain primary */
+  }
+}
 
 const catalogOrderLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
@@ -76,6 +92,10 @@ router.get('/public/catalog/:slug', async (req: Request, res: Response) => {
   }
   const { row, profile, slug } = resolved;
   const payload = buildPublicCatalog(profile, slug, row.updatedAt || null);
+
+  // Fire only when something is actually due (cheap throttled check). It runs
+  // in the background so catalog response time is never held up by publishing.
+  void triggerDuePublishingFromStorefront();
 
   const query = req.query as Record<string, unknown>;
   const hasFilters =

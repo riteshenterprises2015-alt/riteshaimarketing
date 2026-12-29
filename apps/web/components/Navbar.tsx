@@ -40,6 +40,7 @@ const NAV_ITEMS: Array<{
   { name: 'Social', href: '/social', icon: Share2 },
   { name: 'Analytics', href: '/analytics', icon: BarChart3 },
   { name: 'Activity', href: '/activity', icon: History },
+  { name: 'Admin', href: '/admin', icon: Shield, adminOnly: true },
   { name: 'Login Records', href: '/admin/login-records', icon: UserCheck, adminOnly: true },
   { name: 'Coming Soon', href: '/coming-soon', icon: Rocket, highlight: true },
   { name: 'Settings', href: '/settings', icon: Shield },
@@ -77,6 +78,8 @@ export default function Navbar() {
   };
 
   const isActive = (href: string) => {
+    // "Admin" is the admin dashboard only; /admin/login-records belongs to Login Records.
+    if (href === '/admin') return pathname === '/admin';
     if (href === '/content') {
       return (
         pathname === '/content' ||

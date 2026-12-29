@@ -643,7 +643,7 @@ router.get('/settings/business-profile/assets/:id', async (req: Request, res: Re
   const mime = asset.mimeType || 'application/octet-stream';
   res.setHeader('Content-Type', mime);
   res.setHeader('Content-Length', data.length);
-  res.setHeader('Cache-Control', 'public, max-age=3600, immutable');
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.end(data);

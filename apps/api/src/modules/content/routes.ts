@@ -416,27 +416,22 @@ router.post(
       },
     });
 
-    const hasText = Boolean(
-      (body.caption && body.caption.trim()) ||
-        (body.hook && body.hook.trim()) ||
-        (body.script && body.script.trim())
-    );
-    let versionId: string | undefined;
-    if (hasText) {
-      const version = await db.contentVersion.create({
-        data: {
-          contentItemId: item.id,
-          versionNumber: 1,
-          caption: body.caption?.trim() || undefined,
-          hook: body.hook?.trim() || undefined,
-          script: body.script || undefined,
-          cta: body.cta?.trim() || undefined,
-          hashtags: body.hashtags ?? [],
-          createdBy: req.user!.id,
-        },
-      });
-      versionId = version.id;
-    }
+    // Every content item gets a v1 record, even when it is created with only an
+    // image/video or link (no text). Scheduled publishing requires a version,
+    // so skipping it for media-only posts silently blocked auto-publish.
+    const version = await db.contentVersion.create({
+      data: {
+        contentItemId: item.id,
+        versionNumber: 1,
+        caption: body.caption?.trim() || undefined,
+        hook: body.hook?.trim() || undefined,
+        script: body.script || undefined,
+        cta: body.cta?.trim() || undefined,
+        hashtags: body.hashtags ?? [],
+        createdBy: req.user!.id,
+      },
+    });
+    const versionId: string | undefined = version.id;
 
     if (body.media_url) {
       const mediaType = inferMediaType(body.media_url, body.media_type);
@@ -670,12 +665,35 @@ router.patch(
     let mediaAttached = false;
     if (body.media_url !== undefined && body.media_url) {
       const mediaType = inferMediaType(body.media_url, body.media_type);
-      if (!revision) {
-        revision = await ensureDraftRevisionForEdit(
+      if (!revision?.versionId) {
+        const made = await ensureDraftRevisionForEdit(
           existing.id,
           req.user!.id,
           'external media attached by URL'
         );
+        revision = made;
+        if (!revision.versionId) {
+          // Non-live item with no version yet: create v1 so the attached media
+          // has a version to publish with.
+          const latest = await db.contentVersion.findFirst({
+            where: { contentItemId: existing.id },
+            orderBy: { versionNumber: 'desc' },
+            select: { id: true, versionNumber: true },
+          });
+          if (latest) {
+            revision = { ...revision, versionId: latest.id, versionNumber: latest.versionNumber };
+          } else {
+            const created = await db.contentVersion.create({
+              data: {
+                contentItemId: existing.id,
+                versionNumber: 1,
+                createdBy: req.user!.id,
+              },
+              select: { id: true, versionNumber: true },
+            });
+            revision = { ...revision, versionId: created.id, versionNumber: created.versionNumber };
+          }
+        }
       }
       await attachExternalMedia(
         existing.id,
@@ -1181,6 +1199,18 @@ async function scheduleContent(
   const scheduleChanged =
     hasScheduleField && (nextScheduled?.getTime() ?? null) !== (existing.scheduledFor?.getTime() ?? null);
 
+  // Older media-only items may have been saved without any version. Repair
+  // that before scheduling so the auto-publish runner can pick them up.
+  if (nextScheduled && existing.versions.length === 0) {
+    await db.contentVersion.create({
+      data: {
+        contentItemId,
+        versionNumber: 1,
+        createdBy: userId,
+      },
+    });
+  }
+
   let createdRevision = false;
   let revisionVersionNumber: number | null = null;
   if (scheduleChanged) {
@@ -1665,7 +1695,7 @@ router.post(
   authenticate,
   async (req: AuthenticatedRequest, res) => {
     try {
-      const summary = await runScheduledPublishing();
+      const summary = await runScheduledPublishing({ trigger: 'app' });
       const role = String(req.user?.role || '').toUpperCase();
       if (role === 'OWNER' || role === 'ADMIN') {
         res.json({ ok: true, ...summary });

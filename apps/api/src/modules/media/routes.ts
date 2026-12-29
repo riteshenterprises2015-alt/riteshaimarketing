@@ -76,7 +76,7 @@ router.get('/public/:id', async (req: Request, res: Response) => {
 
   res.setHeader('Content-Type', mime);
   res.setHeader('Accept-Ranges', 'bytes');
-  res.setHeader('Cache-Control', 'public, max-age=3600, immutable');
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   // Helmet sets Cross-Origin-Resource-Policy: same-origin globally, which makes
   // browsers block uploaded images/videos shown on the separate web origin.

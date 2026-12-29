@@ -48,7 +48,7 @@ async function handleScheduledPosts(req: Request, res: Response) {
   }
 
   try {
-    const summary = await runScheduledPublishing();
+    const summary = await runScheduledPublishing({ trigger: 'cron' });
     return res.json({ ok: true, ...summary });
   } catch (err: any) {
     if (err instanceof ApprovalFlowError) {

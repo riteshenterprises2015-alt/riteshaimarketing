@@ -166,14 +166,19 @@ export default function AdminLoginRecordsPage() {
               Owner/Admin; passwords and tokens are never stored or shown.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => load(page)}
-            disabled={loading}
-            className="btn-secondary btn-sm"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
-          </button>
+          <div className="flex items-center gap-2">
+            <Link href="/admin" className="btn-secondary btn-sm">
+              Admin Dashboard
+            </Link>
+            <button
+              type="button"
+              onClick={() => load(page)}
+              disabled={loading}
+              className="btn-secondary btn-sm"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+          </div>
         </div>
 
         <div className="alert-info mb-6 text-xs">

@@ -2,8 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { dbMock, whatsAppMock, integrationsMock, approvalMock, publishingMock } = vi.hoisted(() => ({
   dbMock: {
-    auditLog: { deleteMany: vi.fn(), create: vi.fn() },
-    contentItem: { findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    auditLog: { deleteMany: vi.fn(), create: vi.fn(), upsert: vi.fn(), findUnique: vi.fn() },
+    contentItem: { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    contentVersion: { create: vi.fn(), findFirst: vi.fn() },
+    generatedMedia: { count: vi.fn() },
     publishedContent: { findFirst: vi.fn(), count: vi.fn() },
     socialAccount: { findFirst: vi.fn() },
   },
@@ -66,9 +68,13 @@ describe('runScheduledPublishing — direct auto-publish (no approval)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     dbMock.auditLog.create.mockResolvedValue({});
+    dbMock.auditLog.upsert.mockResolvedValue({});
     dbMock.auditLog.deleteMany.mockResolvedValue({ count: 0 });
     whatsAppMock.expireStaleApprovals.mockResolvedValue(0);
     dbMock.contentItem.findMany.mockResolvedValue([]);
+    dbMock.contentVersion.create.mockResolvedValue({ id: 'ver-new', versionNumber: 1 });
+    dbMock.contentVersion.findFirst.mockResolvedValue(null);
+    dbMock.generatedMedia.count.mockResolvedValue(0);
     dbMock.publishedContent.findFirst.mockResolvedValue(null);
     dbMock.publishedContent.count.mockResolvedValue(0);
     dbMock.socialAccount.findFirst.mockResolvedValue(ownAccount);
@@ -189,5 +195,72 @@ describe('runScheduledPublishing — direct auto-publish (no approval)', () => {
     expect(publishingMock.publish).not.toHaveBeenCalled();
     expect(summary.skipped[0].reason).toContain('reached 3 failed attempts');
     expect(summary.skipped[0].reason).toContain('publish manually');
+  });
+
+  it('auto-creates an empty-caption v1 version for a due media-only post with no version, then publishes it', async () => {
+    dbMock.contentItem.findMany.mockResolvedValue([dueItem({ versions: [] })]);
+    dbMock.generatedMedia.count.mockResolvedValue(1);
+
+    const summary = await runScheduledPublishing({ now: NOW, leadHours: 24 });
+
+    expect(dbMock.contentVersion.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ contentItemId: 'item-draft-1', versionNumber: 1 }),
+      })
+    );
+    expect(summary.repairedVersions).toBe(1);
+    expect(summary.skipped).toEqual([]);
+    expect(publishingMock.publish).toHaveBeenCalledTimes(1);
+    expect(publishingMock.publish).toHaveBeenCalledWith(
+      expect.objectContaining({ contentItemId: 'item-draft-1', contentVersionId: 'ver-new', skipApproval: true })
+    );
+  });
+
+  it('skips honestly when a post has no version and no media or link to publish', async () => {
+    dbMock.contentItem.findMany.mockResolvedValue([dueItem({ versions: [], targetUrl: null })]);
+    dbMock.generatedMedia.count.mockResolvedValue(0);
+
+    const summary = await runScheduledPublishing({ now: NOW, leadHours: 24 });
+
+    expect(publishingMock.publish).not.toHaveBeenCalled();
+    expect(summary.skipped).toEqual([
+      expect.objectContaining({
+        contentItemId: 'item-draft-1',
+        reason: 'No version found and no media or link to publish',
+      }),
+    ]);
+  });
+
+  it('persists a heartbeat with trigger and counts, and only adds history rows when something was due or failed', async () => {
+    const quiet = await runScheduledPublishing({ now: NOW, leadHours: 24, trigger: 'cron' });
+    expect(quiet.trigger).toBe('cron');
+
+    const upsertCall = dbMock.auditLog.upsert.mock.calls[0][0];
+    expect(upsertCall.where).toEqual({ id: '0b6f1f2c-8a4e-4b6a-9d0f-2f7c3e9a1b02' });
+    expect(upsertCall.create.details).toMatchObject({
+      trigger: 'cron',
+      due: 0,
+      counts: { published: 0, failed: 0, alreadyPublished: 0, skipped: 0 },
+      error: null,
+    });
+    const historyCreates = dbMock.auditLog.create.mock.calls.filter(
+      (c: any[]) => c[0]?.data?.action === 'scheduled_publish_run'
+    );
+    expect(historyCreates).toHaveLength(0);
+
+    // A run with due content appends one history row.
+    dbMock.contentItem.findMany.mockResolvedValue([dueItem()]);
+    await runScheduledPublishing({ now: NOW, leadHours: 24, trigger: 'app' });
+    const historyAfterDue = dbMock.auditLog.create.mock.calls.filter(
+      (c: any[]) => c[0]?.data?.action === 'scheduled_publish_run'
+    );
+    expect(historyAfterDue).toHaveLength(1);
+    expect(historyAfterDue[0][0].data.details).toMatchObject({
+      trigger: 'app',
+      due: 1,
+      counts: { published: 1, failed: 0, skipped: 0 },
+    });
+    const lastUpsert = dbMock.auditLog.upsert.mock.calls[dbMock.auditLog.upsert.mock.calls.length - 1][0];
+    expect(lastUpsert.update.details.trigger).toBe('app');
   });
 });

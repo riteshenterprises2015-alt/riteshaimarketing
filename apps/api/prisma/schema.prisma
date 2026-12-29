@@ -216,6 +216,10 @@ model ContentItem {
   creator              User?           @relation("ContentItemCreator", fields: [createdBy], references: [id])
   approver             User?           @relation("ContentItemApprover", fields: [approvedBy], references: [id])
   approvedVersion      ContentVersion? @relation("ContentItemApprovedVersion", fields: [approvedVersionId], references: [id])
+
+  @@index([status, scheduledFor])
+  @@index([createdBy, updatedAt])
+  @@index([createdBy, status])
 }
 
 model ContentVersion {
@@ -303,6 +307,8 @@ model GeneratedMedia {
   contentVersion ContentVersion? @relation(fields: [contentVersionId], references: [id])
   blob           MediaBlob?
   creator        User?          @relation("GeneratedMediaCreator", fields: [createdBy], references: [id])
+
+  @@index([contentItemId, status])
 }
 
 // Uploaded image/video bytes kept in Postgres so uploads work on Vercel without
@@ -341,6 +347,8 @@ model SocialAccount {
   user               User @relation(fields: [userId], references: [id])
   instagramAccount   InstagramAccount?
   publishedContent   PublishedContent[]
+
+  @@index([userId, platform, isActive])
 }
 
 model InstagramAccount {
@@ -394,6 +402,8 @@ model PublishedContent {
   metrics           PlatformMetric[]
 
   @@index([status, scheduledFor])
+  @@index([contentItemId, contentVersionId, platform])
+  @@index([status, publishedAt])
 }
 
 model PlatformMetric {
@@ -531,6 +541,7 @@ model AuditLog {
   user       User?    @relation(fields: [userId], references: [id])
 
   @@index([userId, createdAt])
+  @@index([action, createdAt])
 }
 
 // Catalog orders placed from a public business catalog. Orders belong to the
@@ -562,6 +573,7 @@ model Order {
 
   @@index([ownerId, createdAt])
   @@index([ownerId, status])
+  @@index([createdAt])
   @@map("orders")
 }
 

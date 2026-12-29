@@ -2,6 +2,10 @@
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  experimental: {
+    // Import only the icons actually used instead of walking the whole icon barrel.
+    optimizePackageImports: ['lucide-react'],
+  },
   async rewrites() {
     const apiOrigin = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
     return [

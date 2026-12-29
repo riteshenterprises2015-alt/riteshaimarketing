@@ -1,5 +1,6 @@
 /**
- * Scheduled publishing runner (called by GET/POST /api/cron/scheduled-posts).
+ * Scheduled publishing runner (called by GET/POST /api/cron/scheduled-posts,
+ * POST /api/content/run-due and opportunistically by the public storefront).
  *
  * Scheduled content publishes AUTOMATICALLY when it is due — there is no
  * approval step. On every run, due DRAFT (and legacy APPROVED) items are
@@ -9,22 +10,42 @@
  * Each platform is published at most once per version; failed platforms are
  * retried on the next run (up to MAX_ATTEMPTS_PER_PLATFORM). Legacy PENDING
  * approval rows are still expired for hygiene.
+ *
+ * Every run updates one persistent heartbeat row (action
+ * `scheduled_publish_heartbeat`, fixed id) so the admin dashboard can show
+ * when auto-publishing last ran, what it did and any honest error. Runs that
+ * actually had due items also append a bounded history row
+ * (`scheduled_publish_run`).
  */
+import { randomUUID } from 'crypto';
 import { db } from '../../lib/db';
 import { env } from '../../config';
 import { logger } from '../../lib/logger';
 import { whatsAppService } from '../whatsapp';
 import { ApprovalFlowError, socialPlatformsOf, type SocialPlatformName } from '../content-approval';
 import { socialPublishingService } from '../social-publishing';
+import {
+  SCHEDULED_PUBLISH_HEARTBEAT_ACTION,
+  SCHEDULED_PUBLISH_HEARTBEAT_ID,
+  SCHEDULED_PUBLISH_MAX_ATTEMPTS,
+  SCHEDULED_PUBLISH_RUN_ACTION,
+} from '../../lib/scheduled-publish-constants';
 
 const HOUR_MS = 60 * 60 * 1000;
 /** A scheduled DRAFT older than this is not auto-sent for approval (stale). */
 const MAX_LATE_FOR_APPROVAL_MS = 48 * HOUR_MS;
-const MAX_ATTEMPTS_PER_PLATFORM = 3;
+const MAX_ATTEMPTS_PER_PLATFORM = SCHEDULED_PUBLISH_MAX_ATTEMPTS;
+
+/** How long a heartbeat suppresses another opportunistic run. */
+const OPPORTUNISTIC_THROTTLE_MS = 20 * 1000;
+const HISTORY_RETENTION_MS = 14 * 24 * HOUR_MS;
+
+export type PublishTrigger = 'cron' | 'app' | 'storefront' | 'manual';
 
 export interface CronRunOptions {
   now?: Date;
   leadHours?: number;
+  trigger?: PublishTrigger;
 }
 
 export interface CronApprovalRequestResult {
@@ -54,7 +75,13 @@ export interface CronPublishResult {
 
 export interface CronRunSummary {
   ranAt: string;
+  trigger: PublishTrigger;
+  durationMs: number;
   leadHours: number;
+  /** Number of due scheduled items considered in this run. */
+  due: number;
+  /** Versions auto-created for legacy media-only scheduled posts. */
+  repairedVersions: number;
   expiredPendingApprovals: number;
   approvalRequests: CronApprovalRequestResult[];
   published: CronPublishResult[];
@@ -117,18 +144,127 @@ async function releasePublishRunLease(): Promise<void> {
   }
 }
 
+/** Compact, serializable snapshot stored in the heartbeat / history audit rows. */
+function buildRunDetails(summary: CronRunSummary, error: string | null) {
+  const finishedAt = new Date().toISOString();
+  const published = summary.published.slice(0, 12).map((p) => ({
+    contentItemId: p.contentItemId,
+    title: p.title,
+    platform: p.platform,
+    success: p.success,
+    skipped: p.skipped ?? null,
+    error: p.error ?? null,
+    externalPostId: p.externalPostId ?? null,
+  }));
+  const skipped = summary.skipped.slice(0, 12).map((s) => ({
+    contentItemId: s.contentItemId,
+    title: s.title,
+    reason: s.reason,
+  }));
+  return {
+    ranAt: summary.ranAt,
+    finishedAt,
+    trigger: summary.trigger,
+    durationMs: summary.durationMs,
+    due: summary.due,
+    repairedVersions: summary.repairedVersions,
+    expiredPendingApprovals: summary.expiredPendingApprovals,
+    counts: {
+      published: summary.published.filter((p) => p.success && !p.skipped).length,
+      failed: summary.published.filter((p) => !p.success).length,
+      alreadyPublished: summary.published.filter((p) => p.success && !!p.skipped).length,
+      skipped: summary.skipped.length,
+    },
+    published,
+    skipped,
+    error,
+  };
+}
+
+/** Persist the latest run heartbeat (single row) + a short history row when something was due. */
+async function persistRunHeartbeat(summary: CronRunSummary, error: string | null): Promise<void> {
+  const details = buildRunDetails(summary, error);
+  const finishedAt = new Date(details.finishedAt);
+  try {
+    await db.auditLog.upsert({
+      where: { id: SCHEDULED_PUBLISH_HEARTBEAT_ID },
+      create: {
+        id: SCHEDULED_PUBLISH_HEARTBEAT_ID,
+        action: SCHEDULED_PUBLISH_HEARTBEAT_ACTION,
+        resourceType: 'scheduled_publish_run',
+        resourceId: SCHEDULED_PUBLISH_HEARTBEAT_ID,
+        details,
+        createdAt: finishedAt,
+      },
+      update: {
+        action: SCHEDULED_PUBLISH_HEARTBEAT_ACTION,
+        details,
+        createdAt: finishedAt,
+      },
+    });
+    if (summary.due > 0 || error) {
+      await db.auditLog.create({
+        data: {
+          action: SCHEDULED_PUBLISH_RUN_ACTION,
+          resourceType: 'scheduled_publish_run',
+          resourceId: randomUUID(),
+          details,
+          createdAt: finishedAt,
+        },
+      });
+      // Keep history bounded (best-effort; never fails the run).
+      await db.auditLog
+        .deleteMany({
+          where: {
+            action: SCHEDULED_PUBLISH_RUN_ACTION,
+            createdAt: { lt: new Date(Date.now() - HISTORY_RETENTION_MS) },
+          },
+        })
+        .catch(() => undefined);
+    }
+  } catch (err: any) {
+    logger.warn({ error: err?.message }, 'Could not persist scheduled publishing heartbeat');
+  }
+}
+
 export async function runScheduledPublishing(options: CronRunOptions = {}): Promise<CronRunSummary> {
   if (isRunning) {
     throw new ApprovalFlowError(409, 'Scheduled publishing run is already in progress');
   }
   isRunning = true;
   let leaseHeld = false;
+  const startedAt = Date.now();
+  const trigger: PublishTrigger = options.trigger ?? 'manual';
   try {
-    leaseHeld = await acquirePublishRunLease(new Date());
+    leaseHeld = await acquirePublishRunLease(options.now ?? new Date());
     if (!leaseHeld) {
       throw new ApprovalFlowError(409, 'Scheduled publishing run is already in progress');
     }
-    return await runInternal(options);
+    try {
+      const summary = await runInternal(options);
+      summary.trigger = trigger;
+      summary.durationMs = Date.now() - startedAt;
+      await persistRunHeartbeat(summary, null);
+      return summary;
+    } catch (err: any) {
+      const now = options.now ?? new Date();
+      const failed: CronRunSummary = {
+        ranAt: now.toISOString(),
+        trigger,
+        durationMs: Date.now() - startedAt,
+        leadHours: Number.isFinite(options.leadHours)
+          ? Number(options.leadHours)
+          : env.SCHEDULED_APPROVAL_LEAD_HOURS,
+        due: 0,
+        repairedVersions: 0,
+        expiredPendingApprovals: 0,
+        approvalRequests: [],
+        published: [],
+        skipped: [],
+      };
+      await persistRunHeartbeat(failed, err?.message || 'Scheduled publishing run failed');
+      throw err;
+    }
   } finally {
     if (leaseHeld) await releasePublishRunLease();
     isRunning = false;
@@ -143,7 +279,11 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
 
   const summary: CronRunSummary = {
     ranAt: now.toISOString(),
+    trigger: options.trigger ?? 'manual',
+    durationMs: 0,
     leadHours,
+    due: 0,
+    repairedVersions: 0,
     expiredPendingApprovals: 0,
     approvalRequests: [],
     published: [],
@@ -169,6 +309,7 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
     orderBy: { scheduledFor: 'asc' },
     take: 25,
   });
+  summary.due = dueItems.length;
 
   for (const item of dueItems) {
     const targetSocial = socialPlatformsOf(item.targetPlatforms);
@@ -182,12 +323,57 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
     }
 
     // Always publish the latest version (legacy approvedVersionId is ignored).
-    const version = item.versions[0];
+    let version: any = item.versions[0];
+    if (!version) {
+      // Legacy media-only posts could be created without any ContentVersion.
+      // If there is real media or a target link, create a single empty-caption
+      // version so the scheduled post can still publish automatically.
+      const readyMedia = await db.generatedMedia.count({
+        where: {
+          contentItemId: item.id,
+          status: 'READY',
+          mediaType: { in: ['IMAGE', 'VIDEO'] },
+        },
+      });
+      if (readyMedia > 0 || item.targetUrl) {
+        try {
+          version = await db.contentVersion.create({
+            data: {
+              contentItemId: item.id,
+              versionNumber: 1,
+              createdBy: item.createdBy ?? undefined,
+            },
+          });
+          summary.repairedVersions += 1;
+          await db.auditLog
+            .create({
+              data: {
+                userId: item.createdBy ?? undefined,
+                action: 'content_version_autocreated',
+                resourceType: 'content_item',
+                resourceId: item.id,
+                details: {
+                  reason:
+                    'Scheduled post had no content version; created an empty-caption version from its attached media/link.',
+                  versionId: version.id,
+                },
+              },
+            })
+            .catch(() => undefined);
+        } catch (err: any) {
+          // Another run may have created v1 concurrently (unique constraint).
+          version = await db.contentVersion.findFirst({
+            where: { contentItemId: item.id },
+            orderBy: { versionNumber: 'desc' },
+          });
+        }
+      }
+    }
     if (!version) {
       summary.skipped.push({
         contentItemId: item.id,
         title: item.title,
-        reason: 'No version found',
+        reason: 'No version found and no media or link to publish',
       });
       continue;
     }
@@ -284,6 +470,9 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
   logger.info(
     {
       ranAt: summary.ranAt,
+      trigger: summary.trigger,
+      due: summary.due,
+      repairedVersions: summary.repairedVersions,
       expiredPendingApprovals: summary.expiredPendingApprovals,
       approvalRequests: summary.approvalRequests.length,
       published: summary.published.filter((p) => p.success && !p.skipped).length,
@@ -294,6 +483,47 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
   );
 
   return summary;
+}
+
+/**
+ * Opportunistic trigger for public/unauthenticated traffic: only runs the
+ * runner when the heartbeat is stale (20s) AND at least one scheduled post is
+ * actually due. Idempotent and safe to call from storefront requests.
+ */
+export async function runDueIfNeeded(
+  trigger: PublishTrigger = 'storefront'
+): Promise<{ ran: boolean; due?: number; published?: number; error?: string }> {
+  try {
+    const heartbeat = await db.auditLog.findUnique({
+      where: { id: SCHEDULED_PUBLISH_HEARTBEAT_ID },
+      select: { details: true },
+    });
+    const details = (heartbeat?.details || null) as Record<string, any> | null;
+    const lastAt = details?.finishedAt || details?.ranAt;
+    if (lastAt && Date.now() - new Date(lastAt).getTime() < OPPORTUNISTIC_THROTTLE_MS) {
+      return { ran: false };
+    }
+    const now = new Date();
+    const due = await db.contentItem.findFirst({
+      where: {
+        status: { in: ['DRAFT', 'APPROVED'] },
+        scheduledFor: { not: null, lte: now },
+      },
+      orderBy: { scheduledFor: 'asc' },
+      select: { id: true },
+    });
+    if (!due) return { ran: false, due: 0 };
+    const summary = await runScheduledPublishing({ now, trigger });
+    return {
+      ran: true,
+      due: summary.due,
+      published: summary.published.filter((p) => p.success && !p.skipped).length,
+    };
+  } catch (err: any) {
+    if (err instanceof ApprovalFlowError && err.statusCode === 409) return { ran: false };
+    logger.warn({ error: err?.message }, 'Opportunistic scheduled publishing run failed');
+    return { ran: false, error: err?.message || 'Run failed' };
+  }
 }
 
 /**
