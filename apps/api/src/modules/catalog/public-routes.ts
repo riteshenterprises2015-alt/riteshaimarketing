@@ -95,7 +95,9 @@ router.get('/public/catalog/:slug', async (req: Request, res: Response) => {
       })
     : payload.products;
 
-  res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+  // Product ids in the catalog are positional (index in Product Master), so the
+  // storefront payload must never be served stale after a catalog edit.
+  res.setHeader('Cache-Control', 'no-store');
   res.json({
     ...payload,
     products,
@@ -134,7 +136,7 @@ router.get('/public/catalog/:slug/products/:productId', async (req: Request, res
     .slice(0, 4)
     .map((x) => x.p);
 
-  res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+  res.setHeader('Cache-Control', 'no-store');
   res.json({
     slug,
     business: payload.business,

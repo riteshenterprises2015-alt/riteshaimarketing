@@ -103,7 +103,7 @@ describe('GET /api/public/catalog/:slug', () => {
     );
     expect(res.body.meta.rateRange).toEqual({ min: 8999, max: 45000 });
     expect(res.body.payment).toMatchObject({ upiId: 'ritesh@upi' });
-    expect(res.headers['cache-control']).toContain('public');
+    expect(res.headers['cache-control']).toBe('no-store');
   });
 
   it('filters by search text, category, company and rate range and sorts results', async () => {
