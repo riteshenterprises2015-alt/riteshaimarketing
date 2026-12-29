@@ -626,7 +626,7 @@ async function publishToYouTube(
     return {
       success: false,
       error:
-        'YouTube upload requires an approved video. Generate or attach a video to the content item and get a fresh owner approval first.',
+        'YouTube upload requires a video. Generate or attach a video to the content item, then publish again.',
     };
   }
 
@@ -637,18 +637,18 @@ async function publishToYouTube(
     if (!mediaResp.ok) {
       return {
         success: false,
-        error: `Could not download the approved video for YouTube (HTTP ${mediaResp.status}).`,
+        error: `Could not download the video for YouTube (HTTP ${mediaResp.status}).`,
       };
     }
     videoBytes = Buffer.from(await mediaResp.arrayBuffer());
   } catch (err: any) {
     return {
       success: false,
-      error: `Could not download the approved video for YouTube: ${err?.message || 'network error'}`,
+      error: `Could not download the video for YouTube: ${err?.message || 'network error'}`,
     };
   }
   if (videoBytes.byteLength === 0) {
-    return { success: false, error: 'Approved video file is empty; nothing was uploaded to YouTube.' };
+    return { success: false, error: 'Video file is empty; nothing was uploaded to YouTube.' };
   }
 
   const title = String(version.youtubeTitle || version.caption || 'Untitled').trim().slice(0, 100) || 'Untitled';
@@ -747,7 +747,7 @@ export function facebookPublishMediaKind(
  */
 export function instagramUnsupportedMediaReason(media: ResolvedMedia | null): string | null {
   if (!media) {
-    return 'Instagram requires an approved image or video. Upload media and get a fresh owner approval.';
+    return 'Instagram requires an image or video. Upload media to this content item, then publish again.';
   }
   if (isKnownVideoPageUrl(media.url)) {
     return (
@@ -810,7 +810,7 @@ export async function waitForInstagramContainer(
       return {
         ok: false,
         error:
-          `Instagram could not process the approved media (${lastStatus}` +
+          `Instagram could not process the media (${lastStatus}` +
           `${data.status ? `: ${data.status}` : ''}). Make sure the media URL is a publicly ` +
           'reachable direct image/video file (JPG/PNG/MP4/MOV).',
       };
@@ -892,7 +892,7 @@ async function publishToInstagram(
   if (unsupportedReason || !media) {
     return {
       success: false,
-      error: unsupportedReason || 'Instagram requires an approved image or video.',
+      error: unsupportedReason || 'Instagram requires an image or video.',
     };
   }
 

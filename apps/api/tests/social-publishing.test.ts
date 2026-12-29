@@ -184,7 +184,7 @@ describe('Meta publishing media handling', () => {
   });
 
   it('rejects page URLs for Instagram with an actionable message before calling Meta', () => {
-    expect(instagramUnsupportedMediaReason(null)).toContain('requires an approved image or video');
+    expect(instagramUnsupportedMediaReason(null)).toContain('requires an image or video');
     expect(
       instagramUnsupportedMediaReason(media({ type: 'video', url: youtubeShort }))
     ).toContain('cannot publish a YouTube/Vimeo page link');
