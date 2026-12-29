@@ -23,6 +23,9 @@ import publishControlRoutes from './modules/social-publishing/publish-control';
 import leadsRoutes from './modules/leads/routes';
 import cronRoutes from './modules/cron/routes';
 import adminRoutes from './modules/admin';
+import catalogPublicRoutes from './modules/catalog/public-routes';
+import ordersRoutes from './modules/orders/routes';
+import activityRoutes from './modules/activity/routes';
 
 const app = express();
 
@@ -145,6 +148,9 @@ app.use('/api', whatsappRoutes);
 app.use('/api', socialPublishingRoutes);
 app.use('/api', settingsRoutes);
 app.use('/api', businessProfileRoutes);
+app.use('/api', catalogPublicRoutes);
+app.use('/api', ordersRoutes);
+app.use('/api', activityRoutes);
 app.use('/api', publishControlRoutes);
 app.use('/api', leadsRoutes);
 app.use('/api/admin', adminRoutes);

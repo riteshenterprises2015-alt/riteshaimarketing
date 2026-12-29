@@ -358,3 +358,68 @@
 .biz-layout-compact .biz-tab[data-active='true'] {
   box-shadow: none;
 }
+
+/* ---------------------------------------------------------------------------
+   Public catalog (ecommerce storefront) — variables set per catalog theme
+   --------------------------------------------------------------------------- */
+.cat-root {
+  background: var(--cat-bg);
+  color: var(--cat-text);
+  min-height: 100vh;
+}
+.cat-card {
+  background: var(--cat-surface);
+  border: 1px solid var(--cat-line);
+  border-radius: var(--cat-radius);
+}
+.cat-soft {
+  background: var(--cat-soft);
+}
+.cat-muted {
+  color: var(--cat-muted);
+}
+.cat-line {
+  border-color: var(--cat-line);
+}
+.cat-chip {
+  background: var(--cat-chip-bg);
+  color: var(--cat-chip-text);
+}
+.cat-header {
+  background: var(--cat-header-bg);
+  color: var(--cat-header-text);
+}
+.cat-btn-primary {
+  background: var(--cat-accent);
+  color: var(--cat-accent-text);
+}
+.cat-btn-primary:hover {
+  filter: brightness(1.06);
+}
+.cat-btn-outline {
+  border: 1px solid var(--cat-line);
+  background: var(--cat-surface);
+  color: var(--cat-text);
+}
+.cat-btn-outline:hover {
+  background: var(--cat-soft);
+}
+.cat-input {
+  background: var(--cat-surface);
+  border: 1px solid var(--cat-line);
+  color: var(--cat-text);
+}
+.cat-input::placeholder {
+  color: var(--cat-muted);
+  opacity: 0.85;
+}
+.cat-price {
+  color: var(--cat-price);
+}
+.cat-badge {
+  background: var(--cat-badge-bg);
+  color: var(--cat-badge-text);
+}
+.cat-root option {
+  color: #0f172a;
+}

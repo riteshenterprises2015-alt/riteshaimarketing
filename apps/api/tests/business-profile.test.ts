@@ -422,7 +422,12 @@ describe('Product Master endpoints', () => {
       items: [{ name: 'MargERP 9+', category: 'Software', details: 'GST billing', price: '₹8,999', photoUrl: 'https://cdn.example/m.jpg' }],
     });
     const audit = dbMock.auditLog.create.mock.calls.find((c: any) => c[0].data.action === 'product_master_updated');
-    expect(audit[0].data.details).toEqual({ items: 1 });
+    expect(audit[0].data.details).toEqual({
+      items: 1,
+      added: ['MargERP 9+'],
+      updated: [],
+      removed: ['Shree Masala 500g'],
+    });
   });
 
   it('creates a separate Product Master row (owned by that user) when a new user saves products', async () => {

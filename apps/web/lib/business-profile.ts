@@ -48,10 +48,31 @@ export interface BusinessTestimonial {
   photoUrl: string;
 }
 
+/** Storefront (catalog) design + link visibility settings, stored additively in publicProfile.catalog. */
+export interface BusinessCatalogSettings {
+  theme: string;
+  heading: string;
+  showTypeLinks: boolean;
+  showPaymentLink: boolean;
+  showProfileLink: boolean;
+  acceptOrders: boolean;
+}
+
+export const DEFAULT_CATALOG_SETTINGS: BusinessCatalogSettings = {
+  theme: 'classic-bazaar',
+  heading: '',
+  showTypeLinks: true,
+  showPaymentLink: true,
+  showProfileLink: true,
+  acceptOrders: true,
+};
+
 export interface BusinessPublicProfile {
   slug: string;
   theme: string;
   layout: BusinessLayoutId;
+  /** Public catalog (ecommerce storefront) design + settings. */
+  catalog: BusinessCatalogSettings;
   tagline: string;
   whatsapp: string;
   whatsappLink: string;
@@ -65,6 +86,8 @@ export interface BusinessPublicProfile {
 
 export interface BusinessProduct {
   name: string;
+  /** Brand / company / manufacturer name of the product (optional). */
+  company?: string;
   category?: string;
   details?: string;
   price?: string;
@@ -125,6 +148,7 @@ export const EMPTY_PUBLIC_PROFILE: BusinessPublicProfile = {
   slug: '',
   theme: 'royal-indigo',
   layout: 'classic',
+  catalog: { ...DEFAULT_CATALOG_SETTINGS },
   tagline: '',
   whatsapp: '',
   whatsappLink: '',
@@ -192,10 +216,21 @@ export function normalizePublicProfile(raw: any): BusinessPublicProfile {
     })
     .filter((entry: BusinessTestimonial) => entry.name || entry.text)
     .slice(0, 30);
+  const catalogRaw = src.catalog && typeof src.catalog === 'object' ? src.catalog : {};
+  const catalogBool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
+  const catalog: BusinessCatalogSettings = {
+    theme: str(catalogRaw.theme).toLowerCase().replace(/[^a-z0-9-]/g, '') || DEFAULT_CATALOG_SETTINGS.theme,
+    heading: str(catalogRaw.heading).slice(0, 120),
+    showTypeLinks: catalogBool(catalogRaw.showTypeLinks, DEFAULT_CATALOG_SETTINGS.showTypeLinks),
+    showPaymentLink: catalogBool(catalogRaw.showPaymentLink, DEFAULT_CATALOG_SETTINGS.showPaymentLink),
+    showProfileLink: catalogBool(catalogRaw.showProfileLink, DEFAULT_CATALOG_SETTINGS.showProfileLink),
+    acceptOrders: catalogBool(catalogRaw.acceptOrders, DEFAULT_CATALOG_SETTINGS.acceptOrders),
+  };
   return {
     slug: str(src.slug),
     theme: str(src.theme) || 'royal-indigo',
     layout: normalizeBusinessLayout(src.layout),
+    catalog,
     tagline: str(src.tagline),
     whatsapp: str(src.whatsapp),
     whatsappLink: str(src.whatsappLink),
@@ -263,6 +298,25 @@ export function effectivePublicSlug(publicSlug: string | null | undefined, publi
 /** Public path served by the web app. */
 export function publicBusinessPath(slug: string): string {
   return `/business/${encodeURIComponent(slug || 'business')}`;
+}
+
+/** Public ecommerce catalog (storefront) path for a business. */
+export function publicCatalogPath(slug: string): string {
+  return `${publicBusinessPath(slug)}/catalog`;
+}
+
+/** Public product detail page path inside a catalog. */
+export function publicCatalogProductPath(slug: string, productId: string | number): string {
+  return `${publicCatalogPath(slug)}/products/${encodeURIComponent(String(productId))}`;
+}
+
+/** Catalog section anchors (payment link, profile link, type filters). */
+export function publicCatalogPaymentPath(slug: string): string {
+  return `${publicCatalogPath(slug)}#payment`;
+}
+
+export function publicCatalogTypePath(slug: string, category: string): string {
+  return `${publicCatalogPath(slug)}?category=${encodeURIComponent(category)}`;
 }
 
 /** Digits-only phone number accepted by wa.me (defaults to India country code for 10-digit numbers). */

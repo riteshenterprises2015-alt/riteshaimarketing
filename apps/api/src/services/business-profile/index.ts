@@ -19,6 +19,8 @@ export interface BusinessFaq {
 
 export interface BusinessItem {
   name: string;
+  /** Brand / company / manufacturer name of the product (optional). */
+  company?: string;
   category?: string;
   details?: string;
   /** Selling price (e.g. "16000" or "₹16,000"). */
@@ -67,12 +69,43 @@ export interface BusinessTestimonial {
   photoUrl?: string;
 }
 
+/**
+ * Public catalog (storefront) design settings — additive inside publicProfile.
+ * The catalog is the shareable, orderable product listing linked from the
+ * public business page (`/business/<slug>/catalog`).
+ */
+export interface BusinessCatalogSettings {
+  /** Catalog theme id (see apps/web/lib/catalog-themes.ts). */
+  theme: string;
+  /** Optional custom heading shown at the top of the catalog. */
+  heading: string;
+  /** Show quick links for each ecommerce type (category) in the catalog. */
+  showTypeLinks: boolean;
+  /** Show the payment link (UPI / bank details section) in the catalog. */
+  showPaymentLink: boolean;
+  /** Show the link back to the main business profile page. */
+  showProfileLink: boolean;
+  /** Accept customer orders from the catalog (name + mobile + items). */
+  acceptOrders: boolean;
+}
+
+export const DEFAULT_CATALOG_SETTINGS: BusinessCatalogSettings = {
+  theme: 'classic-bazaar',
+  heading: '',
+  showTypeLinks: true,
+  showPaymentLink: true,
+  showProfileLink: true,
+  acceptOrders: true,
+};
+
 export interface BusinessPublicProfile {
   /** URL slug for the public business page (empty = auto-generated from business name). */
   slug: string;
   theme: string;
   /** Page design/layout variant (classic, showcase, spotlight, editorial, sidebar, compact). */
   layout: BusinessLayoutId;
+  /** Public catalog design + link visibility settings. */
+  catalog: BusinessCatalogSettings;
   tagline: string;
   whatsapp: string;
   whatsappLink: string;
@@ -117,6 +150,7 @@ export const DEFAULT_PUBLIC_PROFILE: BusinessPublicProfile = {
   slug: '',
   theme: 'royal-indigo',
   layout: DEFAULT_BUSINESS_LAYOUT,
+  catalog: DEFAULT_CATALOG_SETTINGS,
   tagline: '',
   whatsapp: '',
   whatsappLink: '',
@@ -265,6 +299,7 @@ function parseItems(value: unknown): BusinessItem[] {
     if (!entry || typeof entry !== 'object') continue;
     const name = asString((entry as any).name);
     if (!name) continue;
+    const company = asString((entry as any).company);
     const category = asString((entry as any).category);
     const details = asString((entry as any).details);
     const price = asString((entry as any).price);
@@ -279,6 +314,7 @@ function parseItems(value: unknown): BusinessItem[] {
     const photoUrl = legacyPhoto || photos[0] || '';
     out.push({
       name,
+      ...(company ? { company } : {}),
       ...(category ? { category } : {}),
       ...(details ? { details } : {}),
       ...(price ? { price } : {}),
@@ -289,6 +325,21 @@ function parseItems(value: unknown): BusinessItem[] {
     });
   }
   return out;
+}
+
+/** Normalize catalog design settings (additive, tolerant of missing/legacy values). */
+export function parseCatalogSettings(value: unknown): BusinessCatalogSettings {
+  const src = value && typeof value === 'object' ? (value as any) : {};
+  const rawTheme = asString(src.theme).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 80);
+  const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
+  return {
+    theme: rawTheme || DEFAULT_CATALOG_SETTINGS.theme,
+    heading: asString(src.heading).slice(0, 120),
+    showTypeLinks: bool(src.showTypeLinks, DEFAULT_CATALOG_SETTINGS.showTypeLinks),
+    showPaymentLink: bool(src.showPaymentLink, DEFAULT_CATALOG_SETTINGS.showPaymentLink),
+    showProfileLink: bool(src.showProfileLink, DEFAULT_CATALOG_SETTINGS.showProfileLink),
+    acceptOrders: bool(src.acceptOrders, DEFAULT_CATALOG_SETTINGS.acceptOrders),
+  };
 }
 
 /** Normalize arbitrary stored JSON into the full public-profile shape. */
@@ -307,6 +358,7 @@ export function parsePublicProfile(value: unknown): BusinessPublicProfile {
     slug: asString(src.slug),
     theme: asString(src.theme) || DEFAULT_PUBLIC_PROFILE.theme,
     layout: normalizeBusinessLayout(src.layout),
+    catalog: parseCatalogSettings(src.catalog),
     tagline: asString(src.tagline),
     whatsapp: asString(src.whatsapp),
     whatsappLink: asString(src.whatsappLink),
@@ -346,6 +398,60 @@ export function parsePublicProfile(value: unknown): BusinessPublicProfile {
     },
     testimonials: parseTestimonials(src.testimonials),
   };
+}
+
+/**
+ * Find the profile row behind a public slug (searching every user's profile).
+ * An empty slug keeps pointing at the legacy owner page as before.
+ * Returns null when no profile matches.
+ */
+export async function findPublicBusinessProfileRow(requestedRaw: unknown): Promise<any | null> {
+  const requested = asString(requestedRaw).toLowerCase();
+  const delegate: any = (db as any)?.businessProfile;
+  let row: any = null;
+  if (requested && delegate && typeof delegate.findMany === 'function') {
+    const rows = await delegate.findMany({ orderBy: { updatedAt: 'desc' } });
+    row =
+      (rows || []).find((r: any) => resolvePublicSlug(serializeBusinessProfile(r)) === requested) || null;
+  }
+  if (!row) {
+    if (requested) {
+      const candidate = await delegate?.findFirst?.({ orderBy: { updatedAt: 'desc' } });
+      if (candidate && resolvePublicSlug(serializeBusinessProfile(candidate)) === requested) {
+        row = candidate;
+      }
+    } else {
+      row =
+        (await delegate?.findFirst?.({
+          where: { userId: null },
+          orderBy: { updatedAt: 'desc' },
+        })) || (await delegate?.findFirst?.({ orderBy: { updatedAt: 'desc' } })) || null;
+    }
+  }
+  if (!row) return null;
+  const profile = serializeBusinessProfile(row);
+  const slug = resolvePublicSlug(profile);
+  if (requested && requested !== slug) return null;
+  return row;
+}
+
+/**
+ * Resolve which user owns a public profile row. Rows created after per-user
+ * isolation carry `userId`; the single legacy row (userId NULL) belongs to the
+ * business OWNER so its catalog orders still land in the owner's panel.
+ */
+export async function resolveProfileOwnerId(row: any): Promise<string | null> {
+  if (row?.userId) return String(row.userId);
+  try {
+    const owner: any = await (db as any)?.user?.findFirst?.({
+      where: { role: 'OWNER', deletedAt: null },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+    return owner?.id ? String(owner.id) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** URL-safe slug from any text (used for public business page links). */
@@ -432,7 +538,14 @@ export function emptyBusinessProfile(): BusinessProfileData {
     faqs: [],
     items: [],
     photos: [],
-    publicProfile: { ...DEFAULT_PUBLIC_PROFILE, social: { ...DEFAULT_PUBLIC_PROFILE.social }, payment: { ...DEFAULT_PUBLIC_PROFILE.payment }, licenses: { ...DEFAULT_PUBLIC_PROFILE.licenses, otherLicenses: [] }, testimonials: [] },
+    publicProfile: {
+      ...DEFAULT_PUBLIC_PROFILE,
+      catalog: { ...DEFAULT_CATALOG_SETTINGS },
+      social: { ...DEFAULT_PUBLIC_PROFILE.social },
+      payment: { ...DEFAULT_PUBLIC_PROFILE.payment },
+      licenses: { ...DEFAULT_PUBLIC_PROFILE.licenses, otherLicenses: [] },
+      testimonials: [],
+    },
   };
 }
 
@@ -466,7 +579,20 @@ export async function getBusinessProfile(userId?: string, role?: string): Promis
   const row = await findProfileRow(userId, isOwner);
   if (!row) {
     return {
-      profile: userId && !isOwner ? emptyBusinessProfile() : { ...DEFAULT_BUSINESS_PROFILE, publicProfile: { ...DEFAULT_PUBLIC_PROFILE, social: { ...DEFAULT_PUBLIC_PROFILE.social }, payment: { ...DEFAULT_PUBLIC_PROFILE.payment }, licenses: { ...DEFAULT_PUBLIC_PROFILE.licenses, otherLicenses: [] }, testimonials: [] } },
+      profile:
+        userId && !isOwner
+          ? emptyBusinessProfile()
+          : {
+              ...DEFAULT_BUSINESS_PROFILE,
+              publicProfile: {
+                ...DEFAULT_PUBLIC_PROFILE,
+                catalog: { ...DEFAULT_CATALOG_SETTINGS },
+                social: { ...DEFAULT_PUBLIC_PROFILE.social },
+                payment: { ...DEFAULT_PUBLIC_PROFILE.payment },
+                licenses: { ...DEFAULT_PUBLIC_PROFILE.licenses, otherLicenses: [] },
+                testimonials: [],
+              },
+            },
       saved: false,
       updatedAt: null,
     };
@@ -517,6 +643,7 @@ export function buildBusinessKnowledgeText(profile: BusinessProfileData): string
     lines.push('Products / items:');
     profile.items.slice(0, 60).forEach((item, idx) => {
       const bits: string[] = [];
+      if (item.company) bits.push(`Company: ${truncate(item.company, 160)}`);
       if (item.category) bits.push(`Category: ${truncate(item.category, 120)}`);
       if (item.details) bits.push(truncate(item.details, 500));
       if (item.mrp) bits.push(`MRP: ${truncate(item.mrp, 120)}`);

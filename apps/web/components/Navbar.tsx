@@ -18,6 +18,8 @@ import {
   UserCheck,
   Rocket,
   Package,
+  ShoppingBag,
+  History,
 } from 'lucide-react';
 import { removeToken, getUser, isAuthenticated, AuthUser } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -33,9 +35,11 @@ const NAV_ITEMS: Array<{
   { name: 'Leads', href: '/leads', icon: Users },
   { name: 'Content', href: '/content', icon: Mail },
   { name: 'Product Master', href: '/products', icon: Package },
+  { name: 'Orders', href: '/orders', icon: ShoppingBag },
   { name: 'Schedule', href: '/schedule', icon: CalendarClock },
   { name: 'Social', href: '/social', icon: Share2 },
   { name: 'Analytics', href: '/analytics', icon: BarChart3 },
+  { name: 'Activity', href: '/activity', icon: History },
   { name: 'Login Records', href: '/admin/login-records', icon: UserCheck, adminOnly: true },
   { name: 'Coming Soon', href: '/coming-soon', icon: Rocket, highlight: true },
   { name: 'Settings', href: '/settings', icon: Shield },

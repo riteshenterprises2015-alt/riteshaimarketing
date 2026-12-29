@@ -120,6 +120,7 @@ model User {
   leadActivities    LeadActivity[] @relation("LeadActivityApprover")
   businessProfile   BusinessProfile? @relation("BusinessProfileOwner")
   generatedMedia    GeneratedMedia[] @relation("GeneratedMediaCreator")
+  orders            Order[] @relation("OrderOwner")
 }
 
 model BusinessProfile {
@@ -530,6 +531,60 @@ model AuditLog {
   user       User?    @relation(fields: [userId], references: [id])
 
   @@index([userId, createdAt])
+}
+
+// Catalog orders placed from a public business catalog. Orders belong to the
+// owner of that catalog profile (strict per-user isolation). Additive tables.
+model Order {
+  id              String    @id() @default(uuid()) @db.Uuid
+  orderNo         String    @unique
+  ownerId         String    @db.Uuid
+  profileId       String?   @db.Uuid
+  profileSlug     String?
+  customerName    String
+  customerPhone   String
+  customerEmail   String?
+  customerAddress String?
+  note            String?
+  status          String    @default("PENDING")
+  orderDate       DateTime  @default(now())
+  statusDate      DateTime?
+  remark          String?
+  subtotal        Float?
+  totalItems      Int       @default(0)
+  totalQuantity   Int       @default(0)
+  statusHistory   Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  owner           User      @relation("OrderOwner", fields: [ownerId], references: [id])
+  items           OrderItem[]
+
+  @@index([ownerId, createdAt])
+  @@index([ownerId, status])
+  @@map("orders")
+}
+
+model OrderItem {
+  id           String   @id() @default(uuid()) @db.Uuid
+  orderId      String   @db.Uuid
+  productIndex Int
+  name         String
+  company      String?
+  category     String?
+  details      String?
+  priceLabel   String?
+  mrpLabel     String?
+  unitPrice    Float?
+  quantity     Int
+  lineTotal    Float?
+  photoUrl     String?
+  createdAt    DateTime @default(now())
+
+  order        Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("order_items")
 }
 
 model WebhookEvent {

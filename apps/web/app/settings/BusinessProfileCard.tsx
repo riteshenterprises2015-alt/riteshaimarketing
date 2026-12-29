@@ -12,11 +12,13 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  Eye,
   FileBadge,
   Globe,
   HelpCircle,
   Image as ImageIcon,
   LayoutGrid,
+  Link2,
   Mail,
   MapPin,
   MessageSquareQuote,
@@ -26,7 +28,9 @@ import {
   RefreshCw,
   Save,
   Share2,
+  ShoppingCart,
   Sparkles,
+  Store,
   Tags,
   Trash2,
   Upload,
@@ -40,10 +44,22 @@ import {
   effectivePublicSlug,
   normalizePublicProfile,
   publicBusinessPath,
+  publicCatalogPath,
+  publicCatalogPaymentPath,
+  publicCatalogProductPath,
   slugifyBusinessSlug,
   type BusinessPublicProfile,
   type BusinessTestimonial,
 } from '@/lib/business-profile';
+import {
+  CATALOG_SEGMENT_PRESETS,
+  CATALOG_THEMES,
+  CATALOG_THEME_GROUPS,
+  catalogThemeCssVars,
+  getCatalogTheme,
+  recommendCatalogTheme,
+  type CatalogTheme,
+} from '@/lib/catalog-themes';
 import {
   BUSINESS_LAYOUTS,
   BUSINESS_THEMES,
@@ -314,6 +330,49 @@ function LayoutPreview({ layout, theme }: { layout: BusinessLayoutId; theme: Bus
   );
 }
 
+/**
+ * Small storefront wireframe for the catalog theme picker: header, search bar
+ * and a product grid rendered with the theme's CSS variables.
+ */
+function CatalogThemePreview({ theme }: { theme: CatalogTheme }) {
+  const style = { ...catalogThemeCssVars(theme), minHeight: 0 } as React.CSSProperties;
+  return (
+    <div className="cat-root overflow-hidden rounded-lg border border-slate-200" style={style}>
+      <div className="cat-header flex items-center justify-between gap-1 px-2 py-1.5">
+        <span className="flex items-center gap-1">
+          <span className="h-3 w-3 rounded-md bg-white/25" />
+          <span className="h-1.5 w-10 rounded bg-white/75" />
+        </span>
+        <span className="h-3 w-8 rounded bg-white/25" />
+      </div>
+      <div className="px-2 py-1.5" style={{ backgroundColor: 'var(--cat-soft)' }}>
+        <span className="block h-1.5 w-20 rounded" style={{ backgroundColor: 'var(--cat-text)', opacity: 0.7 }} />
+        <span
+          className="mt-1 block h-3 w-full rounded border"
+          style={{ backgroundColor: 'var(--cat-surface)', borderColor: 'var(--cat-line)' }}
+        />
+      </div>
+      <div className={`grid gap-1 p-2 ${theme.style === 'list' ? 'grid-cols-1' : 'grid-cols-3'}`}>
+        {[0, 1, 2].map((i) => (
+          <div
+            key={i}
+            className="cat-card overflow-hidden p-1"
+            style={{ backgroundColor: 'var(--cat-surface)', borderColor: 'var(--cat-line)' }}
+          >
+            <div className="h-5 rounded" style={{ backgroundColor: 'var(--cat-soft)' }} />
+            <span
+              className="mt-1 block h-1.5 w-3/4 rounded"
+              style={{ backgroundColor: 'var(--cat-text)', opacity: 0.55 }}
+            />
+            <span className="mt-1 block h-1.5 w-1/2 rounded" style={{ backgroundColor: 'var(--cat-price)' }} />
+            <span className="mt-1 block h-2.5 w-full rounded" style={{ backgroundColor: 'var(--cat-accent)' }} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function BusinessProfileCard() {
   const [form, setForm] = useState<ProfileForm>(EMPTY_FORM);
   const [saved, setSaved] = useState(false);
@@ -330,7 +389,9 @@ export default function BusinessProfileCard() {
   const [dirty, setDirty] = useState(false);
   const [themeCategory, setThemeCategory] = useState<ThemeCategory>('All');
   const [themeSearch, setThemeSearch] = useState('');
+  const [catalogGroup, setCatalogGroup] = useState('All');
   const [copied, setCopied] = useState(false);
+  const [copiedCatalog, setCopiedCatalog] = useState('');
   const [origin, setOrigin] = useState('');
   const [tab, setTab] = useState<ProfileTab>('business');
 
@@ -376,6 +437,18 @@ export default function BusinessProfileCard() {
 
   const patchPublic = (changes: Partial<BusinessPublicProfile>) => {
     setForm((prev) => ({ ...prev, publicProfile: { ...prev.publicProfile, ...changes } }));
+    setDirty(true);
+    setOk('');
+  };
+
+  const patchCatalog = (changes: Partial<BusinessPublicProfile['catalog']>) => {
+    setForm((prev) => ({
+      ...prev,
+      publicProfile: {
+        ...prev.publicProfile,
+        catalog: { ...prev.publicProfile.catalog, ...changes },
+      },
+    }));
     setDirty(true);
     setOk('');
   };
@@ -585,6 +658,74 @@ export default function BusinessProfileCard() {
       setErr('Could not copy the link. Copy it manually from the field above.');
     }
   };
+
+  const catalogSettings = form.publicProfile.catalog;
+  const selectedCatalogTheme = getCatalogTheme(catalogSettings.theme);
+  const catalogPath = publicCatalogPath(effectiveSlug);
+  const catalogUrl = `${origin}${catalogPath}`;
+  const catalogPreviewUrl = `${catalogUrl}?theme=${encodeURIComponent(selectedCatalogTheme.id)}`;
+  const catalogProductPreviewUrl = `${origin}${publicCatalogProductPath(effectiveSlug, 0)}?theme=${encodeURIComponent(
+    selectedCatalogTheme.id
+  )}`;
+  const catalogPaymentUrl = `${origin}${publicCatalogPaymentPath(effectiveSlug)}`;
+
+  const recommendedCatalogTheme = useMemo(
+    () =>
+      recommendCatalogTheme(
+        [form.businessType, form.businessCategory, ...form.businessSegments].filter(Boolean).join(' ')
+      ),
+    [form.businessType, form.businessCategory, form.businessSegments]
+  );
+
+  const catalogThemesShown = useMemo(() => {
+    const groups =
+      catalogGroup === 'All'
+        ? CATALOG_THEME_GROUPS
+        : CATALOG_THEME_GROUPS.filter((group) => group.name === catalogGroup);
+    return groups.flatMap((group) => group.themes);
+  }, [catalogGroup]);
+
+  const copyCatalogLink = async (label: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedCatalog(label);
+      window.setTimeout(() => setCopiedCatalog(''), 2000);
+    } catch {
+      setErr('Could not copy the link. Copy it manually from the field.');
+    }
+  };
+
+  const catalogToggles: Array<{
+    key: 'showTypeLinks' | 'showPaymentLink' | 'showProfileLink' | 'acceptOrders';
+    label: string;
+    help: string;
+    icon: React.ReactNode;
+  }> = [
+    {
+      key: 'showTypeLinks',
+      label: 'Ecommerce type links',
+      help: 'Show "Shop by type" chips (category links) at the top of the storefront.',
+      icon: <Tags className="w-4 h-4 text-slate-500" />,
+    },
+    {
+      key: 'showPaymentLink',
+      label: 'Payment link & details',
+      help: 'Show UPI and bank payment details on the catalog and the payment link in navigation.',
+      icon: <Banknote className="w-4 h-4 text-slate-500" />,
+    },
+    {
+      key: 'showProfileLink',
+      label: 'Business profile link',
+      help: 'Link the catalog header and footer back to your main business profile page.',
+      icon: <Globe className="w-4 h-4 text-slate-500" />,
+    },
+    {
+      key: 'acceptOrders',
+      label: 'Accept online orders',
+      help: 'Let visitors add products to the cart and place orders with their name and mobile number.',
+      icon: <ShoppingCart className="w-4 h-4 text-slate-500" />,
+    },
+  ];
 
   const filteredThemes = useMemo(() => {
     const query = themeSearch.trim().toLowerCase();
@@ -1334,6 +1475,313 @@ export default function BusinessProfileCard() {
                       {dirty ? 'Save the profile first so the public link shows your latest details.' : 'Anyone with this link can view your business page.'}
                     </p>
                   </div>
+                </div>
+              </div>
+
+              {/* Online catalog storefront design */}
+              <div
+                className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4"
+                data-bp-section="catalog-design"
+                data-catalog-design
+              >
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                      <Store className="w-4 h-4 text-slate-500" /> Online Catalog Storefront
+                      <span className="text-[11px] font-medium text-slate-500">({CATALOG_THEMES.length} designs)</span>
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-1 max-w-2xl">
+                      Your ecommerce-style catalog with a page for every product, search by name, company, category or
+                      rate, cart and online ordering. Pick a design for your business segment — each design changes
+                      colours, header, card style and layout.
+                    </p>
+                  </div>
+                  <span
+                    data-catalog-selected-theme
+                    data-catalog-selected-theme-id={selectedCatalogTheme.id}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border"
+                    style={{
+                      backgroundColor: selectedCatalogTheme.vars.soft,
+                      borderColor: selectedCatalogTheme.vars.line,
+                      color: selectedCatalogTheme.vars.text,
+                    }}
+                  >
+                    <Palette className="w-3 h-3" /> {selectedCatalogTheme.name}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <div>
+                    <FieldLabel htmlFor="bp-catalog-heading">Catalog heading (optional)</FieldLabel>
+                    <input
+                      id="bp-catalog-heading"
+                      type="text"
+                      value={catalogSettings.heading}
+                      onChange={(e) => patchCatalog({ heading: e.target.value })}
+                      placeholder={`${form.businessName.trim() || 'Your business'} Online Catalog`}
+                      maxLength={120}
+                      data-catalog-heading
+                      className={smallInput()}
+                    />
+                    <p className="text-[11px] text-slate-500 mt-1.5">
+                      Shown as the big title on your catalog storefront. Leave empty to use the default.
+                    </p>
+                  </div>
+                  <div>
+                    <FieldLabel>Catalog links</FieldLabel>
+                    <div className="flex gap-2">
+                      <input
+                        readOnly
+                        value={catalogUrl}
+                        aria-label="Catalog storefront URL"
+                        data-catalog-url
+                        className={smallInput('flex-1 min-w-0 bg-white text-xs')}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void copyCatalogLink('catalog', catalogUrl)}
+                        className="h-10 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                      >
+                        {copiedCatalog === 'catalog' ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        {copiedCatalog === 'catalog' ? 'Copied' : 'Copy'}
+                      </button>
+                      <Link
+                        href={`${catalogPath}?theme=${encodeURIComponent(selectedCatalogTheme.id)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-catalog-open-storefront
+                        className="h-10 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" /> Preview
+                      </Link>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1.5">
+                      Share this ecommerce-style link with customers. It includes a page for every product.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" data-catalog-toggles>
+                  {catalogToggles.map((toggle) => {
+                    const enabled = Boolean(catalogSettings[toggle.key]);
+                    return (
+                      <label
+                        key={toggle.key}
+                        className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-colors ${
+                          enabled ? 'border-indigo-200 bg-indigo-50/40' : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={enabled}
+                          onChange={(e) => patchCatalog({ [toggle.key]: e.target.checked })}
+                          data-catalog-toggle={toggle.key}
+                          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <span className="min-w-0">
+                          <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                            {toggle.icon} {toggle.label}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] leading-relaxed text-slate-500">{toggle.help}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                {/* Recommended + segment presets */}
+                <div className="rounded-xl border border-indigo-100 bg-gradient-to-br from-indigo-50/70 via-white to-amber-50/60 p-3.5 space-y-3" data-catalog-recommended>
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-indigo-600" /> Recommended for your business type
+                      </p>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        Based on{' '}
+                        <span className="font-medium text-slate-800">
+                          {[form.businessType, form.businessCategory, ...form.businessSegments]
+                            .filter(Boolean)
+                            .slice(0, 3)
+                            .join(', ') || 'your business profile'}
+                        </span>
+                        : <span className="font-semibold text-slate-900">{recommendedCatalogTheme.name}</span> —{' '}
+                        {recommendedCatalogTheme.description}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => patchCatalog({ theme: recommendedCatalogTheme.id })}
+                      data-catalog-apply-recommended
+                      className={`h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                        catalogSettings.theme === recommendedCatalogTheme.id
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                      }`}
+                    >
+                      {catalogSettings.theme === recommendedCatalogTheme.id ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" /> Applied
+                        </>
+                      ) : (
+                        <>Apply {recommendedCatalogTheme.name}</>
+                      )}
+                    </button>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
+                      Segment-wise designs
+                    </p>
+                    <div className="flex flex-wrap gap-1.5" data-catalog-segment-presets>
+                      {CATALOG_SEGMENT_PRESETS.map((preset) => {
+                        const theme = getCatalogTheme(preset.themeId);
+                        const active = catalogSettings.theme === preset.themeId;
+                        return (
+                          <button
+                            key={preset.segment}
+                            type="button"
+                            title={`${theme.name} — ${preset.note}`}
+                            data-catalog-segment-preset={preset.segment}
+                            data-catalog-theme-target={preset.themeId}
+                            onClick={() => patchCatalog({ theme: preset.themeId })}
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                              active
+                                ? 'border-indigo-500 bg-indigo-600 text-white'
+                                : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/60'
+                            }`}
+                          >
+                            <span
+                              className="h-2.5 w-2.5 rounded-full border"
+                              style={{ backgroundColor: theme.vars.accent, borderColor: theme.vars.line }}
+                            />
+                            {preset.segment}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Catalog theme picker with live previews */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-1.5" data-catalog-groups>
+                    {['All', ...CATALOG_THEME_GROUPS.map((group) => group.name)].map((group) => {
+                      const active = catalogGroup === group;
+                      return (
+                        <button
+                          key={group}
+                          type="button"
+                          onClick={() => setCatalogGroup(group)}
+                          data-catalog-group={group}
+                          aria-pressed={active}
+                          className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-colors ${
+                            active
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          {group}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[520px] overflow-y-auto pr-1" data-catalog-theme-grid>
+                    {catalogThemesShown.map((theme) => {
+                      const active = catalogSettings.theme === theme.id;
+                      return (
+                        <button
+                          key={theme.id}
+                          type="button"
+                          data-catalog-theme={theme.id}
+                          onClick={() => patchCatalog({ theme: theme.id })}
+                          aria-pressed={active}
+                          className={`text-left rounded-xl border p-2.5 transition-all ${
+                            active
+                              ? 'border-indigo-500 ring-2 ring-indigo-500/30 bg-indigo-50/40'
+                              : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm'
+                          }`}
+                        >
+                          <CatalogThemePreview theme={theme} />
+                          <div className="mt-2 flex items-center justify-between gap-1">
+                            <span className="text-xs font-semibold text-slate-800 truncate">{theme.name}</span>
+                            {active ? (
+                              <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                            ) : (
+                              <span className="text-[10px] font-medium text-slate-400 shrink-0 capitalize">
+                                {theme.style}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-[10px] font-medium text-slate-500">
+                            {theme.segment} · {theme.group}
+                          </p>
+                          <p className="mt-0.5 text-[10px] leading-relaxed text-slate-400">{theme.description}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Other catalog links */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5" data-catalog-links>
+                  <p className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                    <Link2 className="w-3.5 h-3.5 text-slate-500" /> Catalog page links
+                  </p>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+                    {[
+                      {
+                        key: 'product',
+                        label: 'Product page preview (first product)',
+                        value: catalogProductPreviewUrl,
+                        help: 'Every product gets its own page with photos, details, quantity and Add to Cart.',
+                      },
+                      {
+                        key: 'payment',
+                        label: 'Payment link',
+                        value: catalogPaymentUrl,
+                        help: 'Opens the payment details section of the catalog (when payment link is enabled).',
+                      },
+                      {
+                        key: 'profile',
+                        label: 'Business profile link',
+                        value: `${origin}${publicPath}`,
+                        help: 'Your single-page business profile website.',
+                      },
+                    ].map((row) => (
+                      <div key={row.key} className={row.key === 'profile' ? 'lg:col-span-2' : ''}>
+                        <p className="text-[11px] font-semibold text-slate-700 mb-1">{row.label}</p>
+                        <div className="flex gap-2">
+                          <input
+                            readOnly
+                            value={row.value}
+                            aria-label={row.label}
+                            data-catalog-link={row.key}
+                            className={smallInput('flex-1 min-w-0 bg-white text-xs')}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void copyCatalogLink(row.key, row.value)}
+                            className="h-10 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                          >
+                            {copiedCatalog === row.key ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            {copiedCatalog === row.key ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-1">{row.help}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-slate-500 flex items-start gap-1.5">
+                    <Eye className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                    Preview links open the selected design before you save. Save the profile to publish it for everyone.
+                  </p>
                 </div>
               </div>
 

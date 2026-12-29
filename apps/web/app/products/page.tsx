@@ -24,6 +24,7 @@ import { api, apiUpload, resolveMediaUrl } from '@/lib/api';
 interface ProductDraft {
   key: string;
   name: string;
+  company: string;
   category: string;
   details: string;
   price: string;
@@ -61,6 +62,7 @@ function toDraft(item: any): ProductDraft {
   return {
     key: makeKey(),
     name: String(item?.name || ''),
+    company: String(item?.company || ''),
     category: String(item?.category || ''),
     details: String(item?.details || ''),
     price: String(item?.price || ''),
@@ -341,6 +343,24 @@ function ProductModal({
               {nameError && <p className="mt-1 text-[11px] text-red-600">{nameError}</p>}
             </div>
 
+            <div>
+              <label htmlFor="pm-company" className="mb-1.5 block text-xs font-semibold text-slate-700">
+                Company name
+              </label>
+              <input
+                id="pm-company"
+                type="text"
+                value={draft.company}
+                onChange={(e) => onPatch({ company: e.target.value })}
+                placeholder="e.g. Marg ERP Ltd."
+                maxLength={120}
+                className={smallInput()}
+              />
+              <p className="mt-1 text-[11px] text-slate-400">
+                Brand or manufacturer shown on the product card and used as a catalog filter.
+              </p>
+            </div>
+
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="pm-category" className="mb-1.5 block text-xs font-semibold text-slate-700">
@@ -510,6 +530,7 @@ export default function ProductMasterPage() {
         const photos = cleanPhotos(item.photos);
         return {
           name: item.name.trim(),
+          company: item.company.trim(),
           category: item.category.trim(),
           details: item.details.trim(),
           price: item.price.trim(),
@@ -585,6 +606,7 @@ export default function ProductMasterPage() {
       if (!query) return true;
       return (
         item.name.toLowerCase().includes(query) ||
+        item.company.toLowerCase().includes(query) ||
         item.category.toLowerCase().includes(query) ||
         item.details.toLowerCase().includes(query) ||
         item.mrp.toLowerCase().includes(query) ||
@@ -605,6 +627,7 @@ export default function ProductMasterPage() {
     setModalDraft({
       key: makeKey(),
       name: '',
+      company: '',
       category: categoryFilter !== 'All' && categoryFilter !== 'Uncategorized' ? categoryFilter : '',
       details: '',
       price: '',
@@ -784,7 +807,7 @@ export default function ProductMasterPage() {
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search products, type, price, URL..."
+                  placeholder="Search products, company, type, price, URL..."
                   aria-label="Search products"
                   className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-8 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/40"
                 />
@@ -935,6 +958,14 @@ export default function ProductMasterPage() {
 
                   {/* Body */}
                   <div className="flex flex-1 flex-col gap-2 p-4">
+                    {item.company.trim() && (
+                      <p
+                        className="text-[11px] font-semibold uppercase tracking-wide text-indigo-600"
+                        data-product-company
+                      >
+                        {item.company}
+                      </p>
+                    )}
                     <h3 className="line-clamp-2 font-display text-base font-bold text-slate-900">
                       {item.name || 'Untitled product'}
                     </h3>

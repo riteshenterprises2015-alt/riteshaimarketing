@@ -22,12 +22,14 @@ import { authenticate, authorize, AuthenticatedRequest } from '../../middleware/
 import { db } from '../../lib/db';
 import { env } from '../../config';
 import {
+  findPublicBusinessProfileRow,
   getBusinessProfile,
   normalizeBusinessLayout,
   parsePublicProfile,
   resolvePublicSlug,
   serializeBusinessProfile,
   slugifyBusinessName,
+  type BusinessItem,
   type BusinessProfileData,
 } from '../../services/business-profile';
 
@@ -142,11 +144,23 @@ const PublicTestimonialSchema = z.object({
   photoUrl: trimmed(1000),
 });
 
+const PublicCatalogSchema = z
+  .object({
+    theme: trimmed(80),
+    heading: trimmed(120),
+    showTypeLinks: z.boolean().optional().default(true),
+    showPaymentLink: z.boolean().optional().default(true),
+    showProfileLink: z.boolean().optional().default(true),
+    acceptOrders: z.boolean().optional().default(true),
+  })
+  .optional();
+
 const PublicProfileSchema = z
   .object({
     slug: trimmed(80),
     theme: trimmed(80),
     layout: trimmed(40),
+    catalog: PublicCatalogSchema,
     tagline: trimmed(300),
     whatsapp: trimmed(60),
     whatsappLink: trimmed(500),
@@ -161,6 +175,7 @@ const PublicProfileSchema = z
 
 const ProductItemSchema = z.object({
   name: z.string().trim().min(1, 'Product name is required.').max(200),
+  company: trimmed(160),
   category: trimmed(120),
   details: trimmed(2000),
   price: trimmed(200),
@@ -182,6 +197,7 @@ function normalizeProductItem(item: z.infer<typeof ProductItemSchema>) {
     providedPhotos.length > 1 || (providedPhotos.length === 1 && providedPhotos[0] !== photoUrl);
   return {
     name: item.name,
+    ...(item.company ? { company: item.company } : {}),
     ...(item.category ? { category: item.category } : {}),
     ...(item.details ? { details: item.details } : {}),
     ...(item.price ? { price: item.price } : {}),
@@ -242,7 +258,30 @@ function normalizePublicProfileInput(input: z.infer<typeof PublicProfileSchema>)
   parsed.slug = slugifyBusinessName(parsed.slug);
   if (parsed.theme) parsed.theme = parsed.theme.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 80) || 'royal-indigo';
   parsed.layout = normalizeBusinessLayout(parsed.layout);
+  parsed.catalog = {
+    ...parsed.catalog,
+    theme: (parsed.catalog.theme || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 80) || 'classic-bazaar',
+  };
   return parsed;
+}
+
+/** Summarize what changed in the Product Master so the activity log is meaningful. */
+function diffProductItems(previous: BusinessItem[], next: BusinessItem[]) {
+  const key = (item: BusinessItem) => item.name.trim().toLowerCase();
+  const prevMap = new Map(previous.map((item) => [key(item), item]));
+  const nextMap = new Map(next.map((item) => [key(item), item]));
+  const added: string[] = [];
+  const updated: string[] = [];
+  const removed: string[] = [];
+  for (const [k, item] of nextMap) {
+    const before = prevMap.get(k);
+    if (!before) added.push(item.name);
+    else if (JSON.stringify(before) !== JSON.stringify(item)) updated.push(item.name);
+  }
+  for (const [k, item] of prevMap) {
+    if (!nextMap.has(k)) removed.push(item.name);
+  }
+  return { added, updated, removed };
 }
 
 /** Public-safe projection of the business profile (never exposes internal notes or secrets). */
@@ -454,6 +493,8 @@ router.put(
     const items = parsed.data.items.map((item) => normalizeProductItem(item));
 
     const existing = await findOwnedProfile(user);
+    const previousItems: BusinessItem[] =
+      existing && Array.isArray(existing.items) ? (existing.items as unknown as BusinessItem[]) : [];
     const saved = existing
       ? await db.businessProfile.update({ where: { id: existing.id }, data: { items } })
       : await db.businessProfile.create({
@@ -466,13 +507,14 @@ router.put(
           },
         });
 
+    const changes = diffProductItems(previousItems, items);
     await db.auditLog.create({
       data: {
         userId: req.user!.id,
         action: 'product_master_updated',
         resourceType: 'business_profile',
         resourceId: saved.id,
-        details: { items: items.length },
+        details: { items: items.length, ...changes },
       },
     });
 
@@ -492,37 +534,16 @@ router.get(
   ['/public/business-profile', '/public/business-profile/:slug'],
   async (req: Request, res: Response) => {
     const requested = String(req.params.slug || '').trim().toLowerCase();
-    const delegate: any = db.businessProfile;
-    let row: any = null;
-    if (requested && typeof delegate.findMany === 'function') {
-      // Match the slug across every user's profile (slugs are globally unique
-      // by convention: first match in most-recently-updated order wins).
-      const rows = await delegate.findMany({ orderBy: { updatedAt: 'desc' } });
-      row = (rows || []).find((r: any) => resolvePublicSlug(serializeBusinessProfile(r)) === requested) || null;
-    }
+    const row = await findPublicBusinessProfileRow(requested);
     if (!row) {
-      if (requested) {
-        const candidate = await db.businessProfile.findFirst({ orderBy: { updatedAt: 'desc' } });
-        if (candidate && resolvePublicSlug(serializeBusinessProfile(candidate)) === requested) {
-          row = candidate;
-        }
-      } else {
-        // No slug given: keep pointing at the original (legacy owner) business page.
-        row =
-          (await db.businessProfile.findFirst({
-            where: { userId: null },
-            orderBy: { updatedAt: 'desc' },
-          })) || (await db.businessProfile.findFirst({ orderBy: { updatedAt: 'desc' } }));
-      }
-    }
-    if (!row) {
-      return res.status(404).json({ error: 'Business profile is not published yet.' });
+      return res.status(404).json({
+        error: requested ? 'Business profile not found.' : 'Business profile is not published yet.',
+      });
     }
     const profile = serializeBusinessProfile(row);
     const slug = resolvePublicSlug(profile);
-    if (requested && requested !== slug) {
-      return res.status(404).json({ error: 'Business profile not found.' });
-    }
+    // Orders are accepted through the catalog; tell the page whether the profile
+    // has an owner that can receive them (legacy rows belong to the business OWNER).
     res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     res.json({
       business: toPublicBusinessPayload(profile, slug),

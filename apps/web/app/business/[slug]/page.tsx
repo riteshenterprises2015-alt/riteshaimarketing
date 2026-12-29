@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
   AlertCircle,
@@ -22,9 +23,12 @@ import {
   Package,
   Phone,
   RefreshCw,
+  Search,
   ShieldCheck,
+  ShoppingCart,
   Sparkles,
   Star,
+  Store,
   Users,
   X,
 } from 'lucide-react';
@@ -35,12 +39,23 @@ import {
   normalizeExternalLink,
   normalizePublicProfile,
   productPhotos,
+  publicCatalogPath,
+  publicCatalogProductPath,
   safeProductLink,
   telLink,
   type BusinessProduct,
   type BusinessPublicProfile,
   type PublicBusinessPageData,
 } from '@/lib/business-profile';
+import {
+  EMPTY_CATALOG_FILTER,
+  addToCart,
+  filterCatalogProducts,
+  parseRate,
+  useCatalogCart,
+  type CatalogFilter,
+  type CatalogProduct,
+} from '@/lib/catalog';
 import { getBusinessTheme, normalizeBusinessLayout, type BusinessLayoutId } from '@/lib/business-themes';
 
 type TabId = 'overview' | 'products' | 'gallery' | 'payments' | 'licences' | 'contact';
@@ -129,6 +144,8 @@ export default function PublicBusinessPage() {
   const [copied, setCopied] = useState('');
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [catalogFilter, setCatalogFilter] = useState<CatalogFilter>({ ...EMPTY_CATALOG_FILTER });
+  const { quantity: cartCount } = useCatalogCart(slug);
 
   const load = async () => {
     setLoading(true);
@@ -337,6 +354,37 @@ export default function PublicBusinessPage() {
 
   const biz = business;
   const pub = profile;
+  const catalogPath = publicCatalogPath(biz.slug);
+  const catalogAcceptsOrders = pub.catalog?.acceptOrders !== false;
+  const storeProducts: CatalogProduct[] = biz.items.map((item, idx) => {
+    const photos = productPhotos(item);
+    return {
+      id: String(idx),
+      index: idx,
+      name: item.name,
+      company: String(item.company || ''),
+      category: String(item.category || ''),
+      details: String(item.details || ''),
+      price: String(item.price || ''),
+      mrp: String(item.mrp || ''),
+      rate: parseRate(item.price),
+      mrpValue: parseRate(item.mrp),
+      photos,
+      photoUrl: photos[0] || '',
+      productUrl: String(item.productUrl || ''),
+    };
+  });
+  const storeCategories = Array.from(new Set(storeProducts.map((p) => p.category).filter(Boolean))).sort();
+  const storeCompanies = Array.from(new Set(storeProducts.map((p) => p.company).filter(Boolean))).sort();
+  const filteredStoreProducts = filterCatalogProducts(storeProducts, catalogFilter);
+  const catalogFilterActive = Boolean(
+    catalogFilter.q.trim() ||
+      catalogFilter.category ||
+      catalogFilter.company ||
+      catalogFilter.minRate.trim() ||
+      catalogFilter.maxRate.trim() ||
+      catalogFilter.sort !== 'relevance'
+  );
   const layout = normalizeBusinessLayout(pub.layout);
   const heroDescription = pub.tagline || biz.businessCategory || biz.businessType || '';
   const logo = biz.logoUrl ? resolvePublicMedia(biz.logoUrl) : '';
@@ -471,6 +519,42 @@ export default function PublicBusinessPage() {
 
   const sections = (
     <main className={`${mainWidthClass} ${mainSpacingClass}`}>
+      {/* ONLINE STORE BANNER */}
+      {biz.items.length > 0 && (
+        <section className="biz-card biz-shadow overflow-hidden" data-biz-store-banner>
+          <div className="flex flex-col gap-4 bg-gradient-to-r from-indigo-600 via-indigo-600 to-amber-500 p-5 text-white sm:flex-row sm:items-center sm:justify-between sm:p-6">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-white/80">
+                <Store className="h-3.5 w-3.5" /> Online Catalog
+              </p>
+              <h2 className="mt-1 text-xl font-extrabold sm:text-2xl">Shop {biz.businessName} online</h2>
+              <p className="mt-1 max-w-xl text-sm leading-relaxed text-white/85">
+                Browse {biz.items.length} product{biz.items.length === 1 ? '' : 's'} with search by name, category, company or rate.
+                Add items to your cart and place an order with your name and mobile number.
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Link
+                href={catalogPath}
+                data-store-link
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-indigo-700 shadow-sm transition hover:bg-indigo-50"
+              >
+                <ShoppingCart className="h-4 w-4" /> Open Catalog
+              </Link>
+              {catalogAcceptsOrders && cartCount > 0 && (
+                <Link
+                  href={`${catalogPath}?cart=1`}
+                  data-store-cart-link
+                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-indigo-900/40 px-4 text-sm font-bold text-white ring-1 ring-white/30 transition hover:bg-indigo-900/60"
+                >
+                  <ShoppingCart className="h-4 w-4" /> Cart ({cartCount})
+                </Link>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* OVERVIEW */}
       <section id="biz-overview" className="scroll-mt-20 space-y-5">
         <SectionHeader layout={layout} eyebrow="Welcome" title="About the Business" />
@@ -649,19 +733,163 @@ export default function PublicBusinessPage() {
             layout={layout}
             eyebrow="Catalog"
             title="Products & Services"
-            subtitle={`Browse ${biz.items.length} item${biz.items.length === 1 ? '' : 's'} offered by ${biz.businessName}.`}
+            subtitle={`Search and filter ${biz.items.length} item${biz.items.length === 1 ? '' : 's'} offered by ${biz.businessName} by name, category, company or rate.`}
           />
-          <div className={productGridClass(layout)}>
-            {biz.items.map((item, idx) => (
-              <ProductCard
-                key={`${item.name}-${idx}`}
-                item={item}
-                waNumber={waNumber}
-                businessName={biz.businessName}
-                variant={productVariant}
-              />
-            ))}
+          <div className="biz-card p-4 sm:p-5" data-public-catalog-filters>
+            <div className="flex flex-col gap-3">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 opacity-50" />
+                <input
+                  type="search"
+                  value={catalogFilter.q}
+                  onChange={(event) => setCatalogFilter((prev) => ({ ...prev, q: event.target.value }))}
+                  placeholder="Search by product name, company, category or rate"
+                  aria-label="Search products"
+                  data-catalog-search
+                  className="biz-input h-11 w-full rounded-xl border pl-9 pr-3 text-sm"
+                  style={{ borderColor: 'var(--bp-line)', backgroundColor: 'var(--bp-surface)', color: 'var(--bp-text)' }}
+                />
+              </div>
+              {storeCategories.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5" data-catalog-categories>
+                  <button
+                    type="button"
+                    onClick={() => setCatalogFilter((prev) => ({ ...prev, category: '' }))}
+                    data-active={!catalogFilter.category}
+                    data-catalog-category=""
+                    className="biz-tab inline-flex h-8 items-center rounded-full border px-3 text-xs font-semibold transition"
+                    style={{
+                      borderColor: 'var(--bp-line)',
+                      backgroundColor: !catalogFilter.category ? 'var(--bp-primary)' : 'transparent',
+                      color: !catalogFilter.category ? '#fff' : 'var(--bp-text)',
+                    }}
+                  >
+                    All categories
+                  </button>
+                  {storeCategories.map((category) => {
+                    const active = catalogFilter.category === category;
+                    return (
+                      <button
+                        key={category}
+                        type="button"
+                        onClick={() => setCatalogFilter((prev) => ({ ...prev, category: active ? '' : category }))}
+                        data-active={active}
+                        data-catalog-category={category}
+                        className="biz-tab inline-flex h-8 items-center rounded-full border px-3 text-xs font-semibold transition"
+                        style={{
+                          borderColor: 'var(--bp-line)',
+                          backgroundColor: active ? 'var(--bp-primary)' : 'transparent',
+                          color: active ? '#fff' : 'var(--bp-text)',
+                        }}
+                      >
+                        {category}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <select
+                  value={catalogFilter.company}
+                  onChange={(event) => setCatalogFilter((prev) => ({ ...prev, company: event.target.value }))}
+                  aria-label="Filter by company"
+                  data-catalog-company
+                  className="biz-input h-10 rounded-xl border px-3 text-sm"
+                  style={{ borderColor: 'var(--bp-line)', backgroundColor: 'var(--bp-surface)', color: 'var(--bp-text)' }}
+                >
+                  <option value="">All companies</option>
+                  {storeCompanies.map((company) => (
+                    <option key={company} value={company}>
+                      {company}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  inputMode="decimal"
+                  value={catalogFilter.minRate}
+                  onChange={(event) => setCatalogFilter((prev) => ({ ...prev, minRate: event.target.value }))}
+                  placeholder="Min rate (₹)"
+                  aria-label="Minimum rate"
+                  data-catalog-min-rate
+                  className="biz-input h-10 rounded-xl border px-3 text-sm"
+                  style={{ borderColor: 'var(--bp-line)', backgroundColor: 'var(--bp-surface)', color: 'var(--bp-text)' }}
+                />
+                <input
+                  type="number"
+                  min={0}
+                  inputMode="decimal"
+                  value={catalogFilter.maxRate}
+                  onChange={(event) => setCatalogFilter((prev) => ({ ...prev, maxRate: event.target.value }))}
+                  placeholder="Max rate (₹)"
+                  aria-label="Maximum rate"
+                  data-catalog-max-rate
+                  className="biz-input h-10 rounded-xl border px-3 text-sm"
+                  style={{ borderColor: 'var(--bp-line)', backgroundColor: 'var(--bp-surface)', color: 'var(--bp-text)' }}
+                />
+                <select
+                  value={catalogFilter.sort}
+                  onChange={(event) =>
+                    setCatalogFilter((prev) => ({ ...prev, sort: event.target.value as CatalogFilter['sort'] }))
+                  }
+                  aria-label="Sort products"
+                  className="biz-input h-10 rounded-xl border px-3 text-sm"
+                  style={{ borderColor: 'var(--bp-line)', backgroundColor: 'var(--bp-surface)', color: 'var(--bp-text)' }}
+                >
+                  <option value="relevance">Sort: Default</option>
+                  <option value="name">Name (A–Z)</option>
+                  <option value="rate-asc">Rate (low to high)</option>
+                  <option value="rate-desc">Rate (high to low)</option>
+                  <option value="company">Company (A–Z)</option>
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="biz-muted text-xs font-medium" data-catalog-count>
+                  Showing {filteredStoreProducts.length} of {storeProducts.length} product{storeProducts.length === 1 ? '' : 's'}
+                </p>
+                {catalogFilterActive && (
+                  <button
+                    type="button"
+                    onClick={() => setCatalogFilter({ ...EMPTY_CATALOG_FILTER })}
+                    data-catalog-clear
+                    className="biz-btn-outline inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold"
+                  >
+                    <X className="h-3.5 w-3.5" /> Clear filters
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
+          {filteredStoreProducts.length === 0 ? (
+            <div className="biz-card p-8 text-center" data-catalog-empty>
+              <Package className="mx-auto h-8 w-8 opacity-40" />
+              <p className="mt-2 text-sm font-semibold">No products match your search.</p>
+              <p className="biz-muted mt-1 text-xs">Try a different name, company, category or rate range.</p>
+              <button
+                type="button"
+                onClick={() => setCatalogFilter({ ...EMPTY_CATALOG_FILTER })}
+                className="biz-btn-primary mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-bold"
+              >
+                Show all products
+              </button>
+            </div>
+          ) : (
+            <div className={productGridClass(layout)} data-public-product-grid>
+              {filteredStoreProducts.map((product) => (
+                <ProductCard
+                  key={`${product.id}-${product.name}`}
+                  item={biz.items[product.index]}
+                  waNumber={waNumber}
+                  businessName={biz.businessName}
+                  variant={productVariant}
+                  slug={catalogAcceptsOrders ? biz.slug : undefined}
+                  productId={product.id}
+                  detailHref={publicCatalogProductPath(biz.slug, product.id)}
+                />
+              ))}
+            </div>
+          )}
         </section>
       )}
 
@@ -1781,14 +2009,21 @@ function ProductCard({
   waNumber,
   businessName,
   variant = 'grid',
+  slug,
+  productId,
+  detailHref,
 }: {
   item: BusinessProduct;
   waNumber: string;
   businessName: string;
   variant?: 'grid' | 'row';
+  slug?: string;
+  productId?: string;
+  detailHref?: string;
 }) {
   const photos = productPhotos(item).map(resolvePublicMedia).filter(Boolean);
   const [activePhoto, setActivePhoto] = useState(0);
+  const [added, setAdded] = useState(false);
   const safeIndex = photos.length ? Math.min(activePhoto, photos.length - 1) : 0;
   const photo = photos[safeIndex] || '';
   const productLink = safeProductLink(item.productUrl);
@@ -1852,7 +2087,20 @@ function ProductCard({
         )}
       </div>
       <div className={`flex flex-1 flex-col ${isRow ? 'p-4 sm:p-5' : 'p-4'}`}>
-        <h3 className="text-base font-bold leading-snug">{item.name}</h3>
+        <h3 className="text-base font-bold leading-snug">
+          {detailHref ? (
+            <Link href={detailHref} className="hover:underline" data-public-product-detail-link>
+              {item.name}
+            </Link>
+          ) : (
+            item.name
+          )}
+        </h3>
+        {item.company && (
+          <p className="biz-muted mt-0.5 text-xs font-semibold uppercase tracking-wide" data-public-product-company>
+            {item.company}
+          </p>
+        )}
         {hasPrice && (
           <div className="mt-1.5 flex flex-wrap items-baseline gap-2" data-public-product-price>
             {price && (
@@ -1872,6 +2120,31 @@ function ProductCard({
         )}
         <div className="mt-4 flex-1" />
         <div className={`flex flex-col gap-2 ${isRow ? 'sm:flex-row sm:flex-wrap sm:items-center' : ''}`}>
+          {slug && productId !== undefined && (
+            <button
+              type="button"
+              data-public-add-to-cart
+              onClick={() => {
+                addToCart(slug, productId, 1);
+                setAdded(true);
+                window.setTimeout(() => setAdded(false), 1800);
+              }}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-sm transition hover:brightness-110"
+              style={{ backgroundColor: 'var(--bp-primary)' }}
+            >
+              {added ? <Check className="h-4 w-4" /> : <ShoppingCart className="h-4 w-4" />}
+              {added ? 'Added to cart' : 'Add to cart'}
+            </button>
+          )}
+          {detailHref && (
+            <Link
+              href={detailHref}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border px-4 text-sm font-bold transition hover:opacity-90"
+              style={{ borderColor: 'var(--bp-line)', color: 'var(--bp-text)' }}
+            >
+              View details
+            </Link>
+          )}
           {productLink && (
             <a
               href={productLink}
