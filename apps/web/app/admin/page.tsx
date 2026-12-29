@@ -432,11 +432,6 @@ export default function AdminDashboardPage() {
   const [productSearch, setProductSearch] = useState('');
   const [orderSearch, setOrderSearch] = useState('');
 
-  useEffect(() => {
-    const u = getUser();
-    setLocalRole(String(u?.role || '').toUpperCase() || null);
-  }, []);
-
   const load = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
@@ -464,6 +459,16 @@ export default function AdminDashboardPage() {
   }, []);
 
   useEffect(() => {
+    const u = getUser();
+    const role = String(u?.role || '').toUpperCase() || null;
+    setLocalRole(role);
+    // Known non-admin roles get the access-denied view immediately without
+    // firing a request that is guaranteed to return 403.
+    if (role && role !== 'OWNER' && role !== 'ADMIN') {
+      setForbidden(true);
+      setLoading(false);
+      return;
+    }
     load(false);
   }, [load]);
 
@@ -1249,6 +1254,7 @@ export default function AdminDashboardPage() {
                 placeholder="Search products, company, business..."
                 className="input w-full sm:w-72"
                 aria-label="Search products"
+                data-admin-product-search
               />
             </div>
 
@@ -1357,6 +1363,7 @@ export default function AdminDashboardPage() {
                 placeholder="Search order no, customer, phone, product..."
                 className="input w-full sm:w-80"
                 aria-label="Search orders"
+                data-admin-order-search
               />
             </div>
 
