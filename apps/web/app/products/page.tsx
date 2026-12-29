@@ -556,11 +556,15 @@ export default function ProductMasterPage() {
   }, [items]);
 
   // Keep the active category filter valid if its category no longer exists.
+  // "Uncategorized" is a valid filter for items without an ecommerce type.
   useEffect(() => {
-    if (categoryFilter !== 'All' && !categories.includes(categoryFilter)) {
-      setCategoryFilter('All');
+    if (categoryFilter === 'All') return;
+    if (categoryFilter === 'Uncategorized') {
+      if (!items.some((item) => !item.category.trim())) setCategoryFilter('All');
+      return;
     }
-  }, [categories, categoryFilter]);
+    if (!categories.includes(categoryFilter)) setCategoryFilter('All');
+  }, [categories, categoryFilter, items]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = {};

@@ -1249,7 +1249,7 @@ export default function BusinessProfileCard() {
             </div>
 
             {/* 8. Public business page */}
-            <section className={tab === 'design' ? 'space-y-5' : 'hidden'} data-bp-section="public-page">
+            <section className={tab === 'design' ? 'space-y-5' : 'hidden'} data-bp-tab-panel="design" data-bp-section="public-page">
               <div className="rounded-xl border border-brand-100 bg-gradient-to-br from-brand-50 via-white to-amber-50 p-4 sm:p-5">
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div className="min-w-0">
@@ -1476,7 +1476,7 @@ export default function BusinessProfileCard() {
               </div>
 
             </section>
-            <div className={tab === 'licences' ? 'space-y-5' : 'hidden'} data-bp-section="licences">
+            <div className={tab === 'licences' ? 'space-y-5' : 'hidden'} data-bp-tab-panel="licences" data-bp-section="licences">
               {/* Licences */}
               <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
                 <div className="flex items-start justify-between gap-2 flex-wrap">
@@ -1602,7 +1602,7 @@ export default function BusinessProfileCard() {
               </div>
             </div>
 
-            <div className={tab === 'payment' ? 'space-y-5' : 'hidden'} data-bp-section="payment">
+            <div className={tab === 'payment' ? 'space-y-5' : 'hidden'} data-bp-tab-panel="payment" data-bp-section="payment">
               {/* Payment details */}
               <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
                 <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
@@ -1735,7 +1735,7 @@ export default function BusinessProfileCard() {
 
             </div>
 
-            <div className={tab === 'social' ? 'space-y-5' : 'hidden'} data-bp-section="social">
+            <div className={tab === 'social' ? 'space-y-5' : 'hidden'} data-bp-tab-panel="social" data-bp-section="social">
               {/* Social links */}
               <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
                 <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
@@ -1850,7 +1850,7 @@ export default function BusinessProfileCard() {
 
             </div>
 
-            <div className={tab === 'testimonials' ? 'space-y-5' : 'hidden'} data-bp-section="testimonials">
+            <div className={tab === 'testimonials' ? 'space-y-5' : 'hidden'} data-bp-tab-panel="testimonials" data-bp-section="testimonials">
               <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
                 <div className="flex items-start justify-between gap-2 flex-wrap">
                   <div>
