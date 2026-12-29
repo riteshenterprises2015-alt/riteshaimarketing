@@ -55,34 +55,26 @@ const ITEM_INCLUDE = {
 };
 
 /**
- * Which connected account will publish each social platform, following the
- * scheduled-cron rule: creator's own active account first, then an active
- * owner account, then (manual-only) the current user's account.
+ * Which connected account will publish each social platform: ONLY the
+ * content creator's own active account (never another user's account).
  */
 async function getPreviewAccounts(currentUserId: string, creatorId: string | null | undefined) {
+  const accountOwnerId = creatorId || currentUserId;
   const accounts = await db.socialAccount.findMany({
-    where: { isActive: true },
+    where: { isActive: true, userId: accountOwnerId },
     orderBy: { updatedAt: 'desc' },
-    select: { ...SAFE_ACCOUNT_SELECT, user: { select: { id: true, role: true } } },
+    select: SAFE_ACCOUNT_SELECT,
   });
 
   const result: any[] = [];
   for (const platform of ['facebook', 'instagram', 'youtube', 'linkedin']) {
-    const candidates = accounts.filter((a) => String(a.platform).toLowerCase() === platform);
-    if (candidates.length === 0) continue;
-    const creatorAccount = creatorId
-      ? candidates.find((a) => a.userId === creatorId)
-      : undefined;
-    const ownerAccount = candidates.find((a) => String(a.user?.role || '').toUpperCase() === 'OWNER');
-    const currentAccount = candidates.find((a) => a.userId === currentUserId);
-    const pick = creatorAccount || ownerAccount || currentAccount;
+    const pick = accounts.find((a) => String(a.platform).toLowerCase() === platform);
     if (!pick) continue;
-    const { user: _user, ...safe } = pick;
     result.push({
-      ...safe,
+      ...pick,
       platform,
-      source: pick === creatorAccount ? 'creator' : pick === ownerAccount ? 'owner' : 'current_user',
-      canAutoPublish: pick === creatorAccount || pick === ownerAccount,
+      source: creatorId ? 'creator' : 'current_user',
+      canAutoPublish: pick.userId === accountOwnerId,
       canManualPublish: pick.userId === currentUserId,
     });
   }
@@ -135,9 +127,9 @@ async function attachExternalMedia(
 router.get(
   '/topics',
   authenticate,
-  async (_req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     const topics = await db.contentTopic.findMany({
-      where: { isActive: true },
+      where: { isActive: true, createdBy: req.user!.id },
       orderBy: { createdAt: 'desc' },
       include: { createdByUser: { select: { id: true, fullName: true, email: true } } },
     });
@@ -177,7 +169,9 @@ router.patch(
     const { id } = req.params;
     const body = req.body as z.infer<typeof ContentTopicUpdateSchema>;
     const existing = await db.contentTopic.findUnique({ where: { id } });
-    if (!existing) return res.status(404).json({ error: 'Topic not found' });
+    if (!existing || existing.createdBy !== req.user!.id) {
+      return res.status(404).json({ error: 'Topic not found' });
+    }
 
     const data: Record<string, any> = {};
     if (body.title !== undefined) data.title = body.title;
@@ -212,13 +206,15 @@ router.delete(
   async (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const existing = await db.contentTopic.findUnique({ where: { id } });
-    if (!existing) return res.status(404).json({ error: 'Topic not found' });
+    if (!existing || existing.createdBy !== req.user!.id) {
+      return res.status(404).json({ error: 'Topic not found' });
+    }
 
     // Content items linked to this topic are kept and moved to Standalone
     // content (topicId = null) so nothing is lost when a topic is deleted.
     const result = await db.$transaction(async (tx: any) => {
       const unlinked = await tx.contentItem.updateMany({
-        where: { topicId: id },
+        where: { topicId: id, createdBy: req.user!.id },
         data: { topicId: null },
       });
       await tx.contentTopic.delete({ where: { id } });
@@ -248,7 +244,8 @@ router.delete(
 router.get(
   '/topics/overview',
   authenticate,
-  async (_req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
+    const userId = req.user!.id;
     const itemSelect = {
       id: true,
       title: true,
@@ -261,20 +258,21 @@ router.get(
     } as const;
     const [topics, standaloneCount, standaloneRecent] = await Promise.all([
       db.contentTopic.findMany({
-        where: { isActive: true },
+        where: { isActive: true, createdBy: userId },
         orderBy: { createdAt: 'desc' },
         include: {
-          _count: { select: { contentItems: true } },
+          _count: { select: { contentItems: { where: { createdBy: userId } } } },
           contentItems: {
+            where: { createdBy: userId },
             orderBy: { updatedAt: 'desc' },
             take: 4,
             select: itemSelect,
           },
         },
       }),
-      db.contentItem.count({ where: { topicId: null, status: { not: 'ARCHIVED' } } }),
+      db.contentItem.count({ where: { topicId: null, createdBy: userId, status: { not: 'ARCHIVED' } } }),
       db.contentItem.findMany({
-        where: { topicId: null, status: { not: 'ARCHIVED' } },
+        where: { topicId: null, createdBy: userId, status: { not: 'ARCHIVED' } },
         orderBy: { updatedAt: 'desc' },
         take: 4,
         select: itemSelect,
@@ -315,7 +313,7 @@ router.get(
   ),
   async (req: AuthenticatedRequest, res) => {
     const { status, topicId, segment, format, search, q, limit, page } = req.query as any;
-    const where: any = {};
+    const where: any = { createdBy: req.user!.id };
     if (status) {
       const upper = String(status).toUpperCase();
       if (['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'MODIFICATION_REQUESTED', 'PUBLISHED', 'FAILED', 'ARCHIVED'].includes(upper)) {
@@ -396,6 +394,13 @@ router.post(
   validateBody(ContentItemCreateSchema),
   async (req: AuthenticatedRequest, res) => {
     const body = req.body as z.infer<typeof ContentItemCreateSchema>;
+    if (body.topic_id) {
+      const topic = await db.contentTopic.findFirst({
+        where: { id: body.topic_id, createdBy: req.user!.id },
+        select: { id: true },
+      });
+      if (!topic) return res.status(400).json({ error: 'Selected topic was not found for your account' });
+    }
     const item = await db.contentItem.create({
       data: {
         topicId: body.topic_id || null,
@@ -474,7 +479,9 @@ router.get(
       where: { id: req.params.id },
       include: ITEM_INCLUDE,
     });
-    if (!item) return res.status(404).json({ error: 'Content item not found' });
+    if (!item || item.createdBy !== req.user!.id) {
+      return res.status(404).json({ error: 'Content item not found' });
+    }
     const previewAccounts = await getPreviewAccounts(req.user!.id, item.createdBy);
     res.json({ item: { ...item, previewAccounts } });
   }
@@ -501,7 +508,9 @@ router.delete(
         },
       },
     });
-    if (!existing) return res.status(404).json({ error: 'Content item not found' });
+    if (!existing || existing.createdBy !== req.user!.id) {
+      return res.status(404).json({ error: 'Content item not found' });
+    }
 
     const hasPublishHistory =
       existing.status === 'PUBLISHED' ||
@@ -586,12 +595,14 @@ router.patch(
       where: { id: req.params.id },
       include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
     });
-    if (!existing) return res.status(404).json({ error: 'Content item not found' });
+    if (!existing || existing.createdBy !== req.user!.id) {
+      return res.status(404).json({ error: 'Content item not found' });
+    }
 
     if (body.status !== undefined && !PATCHABLE_STATUSES.has(String(body.status).toLowerCase())) {
       return res.status(400).json({
         error:
-          'Status can only be changed through the approval flow (WhatsApp/dashboard approval), schedule/publish or archive. Send the content for approval instead.',
+          'Status can only be changed by scheduling, publishing or archiving the content.',
       });
     }
 
@@ -755,7 +766,9 @@ router.patch(
       where: { id: req.params.id },
       include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
     });
-    if (!existing) return res.status(404).json({ error: 'Content item not found' });
+    if (!existing || existing.createdBy !== req.user!.id) {
+      return res.status(404).json({ error: 'Content item not found' });
+    }
 
     const latest = existing.versions[0] || null;
     const isLiveLike = existing.status === 'PUBLISHED' || existing.status === 'ARCHIVED';
@@ -953,10 +966,10 @@ router.patch(
     const changedFields = [...itemChanges, ...versionChanges];
     let message: string;
     if (mode === 'new_version') {
-      message = `Changes saved as new version v${revisionVersionNumber ?? '?'} (DRAFT). The earlier live post stays unchanged. Old approval was cleared — send the new version for WhatsApp approval, then schedule or publish it.`;
+      message = `Changes saved as new version v${revisionVersionNumber ?? '?'} (DRAFT). The earlier live post stays unchanged. Schedule or publish the new version when ready.`;
     } else if (mode === 'updated_version' || mode === 'updated_item') {
       message = approvalCleared
-        ? `Changes saved (${changedFields.join(', ')}). Earlier approval was cleared — send the updated content for a fresh WhatsApp approval before publishing.`
+        ? `Changes saved (${changedFields.join(', ')}). Earlier approval was cleared — publish or schedule the updated content when ready.`
         : `Changes saved (${changedFields.join(', ')}).`;
     } else {
       message = `Details saved (${changedFields.join(', ')}).`;
@@ -1006,6 +1019,10 @@ router.delete(
   authorize('owner', 'admin', 'marketer'),
   validateParams(z.object({ id: z.string().uuid(), mediaId: z.string().uuid() })),
   async (req: AuthenticatedRequest, res) => {
+    const ownerItem = await db.contentItem.findUnique({ where: { id: req.params.id } });
+    if (!ownerItem || ownerItem.createdBy !== req.user!.id) {
+      return res.status(404).json({ error: 'Content item not found' });
+    }
     const media = await db.generatedMedia.findFirst({
       where: { id: req.params.mediaId, contentItemId: req.params.id },
     });
@@ -1051,8 +1068,8 @@ router.delete(
       approvalCleared: invalidation.invalidated || revision.createdRevision,
       createdRevision: revision.createdRevision,
       message: revision.createdRevision
-        ? `Media removed. New DRAFT version v${revision.versionNumber ?? ''} created — the earlier live post stays unchanged. Send the new version for fresh WhatsApp approval before publishing.`
-        : 'Media removed. Earlier approval was cleared — send for a fresh WhatsApp approval before publishing.',
+        ? `Media removed. New DRAFT version v${revision.versionNumber ?? ''} created — the earlier live post stays unchanged. Publish or schedule the new version when ready.`
+        : 'Media removed. Publish or schedule the updated content when ready.',
     });
   }
 );
@@ -1069,7 +1086,9 @@ router.post(
     const body = req.body as z.infer<typeof ContentVersionCreateSchema>;
 
     const item = await db.contentItem.findUnique({ where: { id: contentItemId } });
-    if (!item) return res.status(404).json({ error: 'Content item not found' });
+    if (!item || item.createdBy !== req.user!.id) {
+      return res.status(404).json({ error: 'Content item not found' });
+    }
 
     // Get next version number
     const last = await db.contentVersion.findFirst({
@@ -1105,22 +1124,28 @@ router.post(
       });
     }
 
-    // Any edit/new version invalidates earlier approval; a fresh WhatsApp
-    // approval must be requested before this can be published.
+    // Any edit/new version clears any legacy approval and becomes the working draft.
     await invalidateContentApproval(contentItemId, 'new content version added', req.user!.id);
     await db.contentItem.update({
       where: { id: contentItemId },
-      data: { status: 'DRAFT' },
+      data: {
+        status: 'DRAFT',
+        approvedVersionId: null,
+        approvedAt: null,
+        approvedBy: null,
+        approvalExpiresAt: null,
+        rejectionReason: null,
+      },
     });
 
     res.status(201).json({
       version,
-      message: 'New version saved. Send it for WhatsApp approval before publishing.',
+      message: 'New version saved. Scheduled posts publish automatically at their scheduled time.',
     });
   }
 );
 
-// ---------- Schedule + request approval ----------
+// ---------- Schedule (auto-publish, no approval) ----------
 async function scheduleContent(
   req: AuthenticatedRequest,
   res: any,
@@ -1131,181 +1156,102 @@ async function scheduleContent(
     whatsapp_to?: string;
   }
 ) {
+  const userId = req.user!.id;
   const existing = await db.contentItem.findUnique({
     where: { id: contentItemId },
     include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
   });
-  if (!existing) return res.status(404).json({ error: 'Content item not found' });
+  if (!existing || existing.createdBy !== userId) {
+    return res.status(404).json({ error: 'Content item not found' });
+  }
 
   const hasScheduleField = Object.prototype.hasOwnProperty.call(body, 'scheduled_for');
-  const nextScheduled = hasScheduleField
-    ? body.scheduled_for
-      ? new Date(body.scheduled_for)
-      : null
-    : existing.scheduledFor;
+  let nextScheduled: Date | null = existing.scheduledFor ?? null;
+  if (hasScheduleField) {
+    if (body.scheduled_for) {
+      const parsed = new Date(body.scheduled_for);
+      if (Number.isNaN(parsed.getTime())) {
+        return res.status(400).json({ error: 'Scheduled date/time is invalid.' });
+      }
+      nextScheduled = parsed;
+    } else {
+      nextScheduled = null;
+    }
+  }
   const scheduleChanged =
-    hasScheduleField &&
-    (nextScheduled?.getTime() ?? null) !== (existing.scheduledFor?.getTime() ?? null);
+    hasScheduleField && (nextScheduled?.getTime() ?? null) !== (existing.scheduledFor?.getTime() ?? null);
 
   let createdRevision = false;
   let revisionVersionNumber: number | null = null;
   if (scheduleChanged) {
     // Changing the schedule of already-live content starts a fresh DRAFT
-    // revision so the live post stays untouched and needs new approval.
+    // revision so the live post stays untouched.
     if (existing.status === 'PUBLISHED' || existing.status === 'ARCHIVED') {
       const revision = await ensureDraftRevisionForEdit(
         contentItemId,
-        req.user!.id,
+        userId,
         nextScheduled ? 'schedule changed' : 'schedule cleared'
       );
       createdRevision = revision.createdRevision;
       revisionVersionNumber = revision.versionNumber;
     }
-    await db.contentItem.update({
-      where: { id: contentItemId },
-      data: { scheduledFor: nextScheduled },
-    });
     await invalidateContentApproval(
       contentItemId,
       nextScheduled ? 'schedule changed' : 'schedule cleared',
-      req.user!.id
+      userId
     );
+    await db.contentItem.update({
+      where: { id: contentItemId },
+      data: {
+        scheduledFor: nextScheduled,
+        // Scheduled posts go live automatically at the scheduled time; no approval is requested or needed.
+        status: 'DRAFT',
+        approvedVersionId: null,
+        approvedAt: null,
+        approvedBy: null,
+        approvalExpiresAt: null,
+        rejectionReason: null,
+      },
+    });
+  } else if (
+    ['PENDING_APPROVAL', 'REJECTED', 'MODIFICATION_REQUESTED', 'FAILED'].includes(String(existing.status))
+  ) {
+    await db.contentItem.update({
+      where: { id: contentItemId },
+      data: {
+        status: 'DRAFT',
+        approvedVersionId: null,
+        approvedAt: null,
+        approvedBy: null,
+        approvalExpiresAt: null,
+        rejectionReason: null,
+      },
+    });
   }
 
-  let item = await db.contentItem.findUnique({
-    where: { id: contentItemId },
-    include: {
-      versions: { orderBy: { versionNumber: 'desc' }, take: 1 },
-      approvals: { where: { decision: 'PENDING' }, orderBy: { createdAt: 'desc' } },
-    },
-  });
-  if (!item) return res.status(404).json({ error: 'Content item not found' });
-  const latestVersion = item.versions[0];
+  const item = await db.contentItem.findUnique({ where: { id: contentItemId }, include: ITEM_INCLUDE });
+  const previewAccounts = item ? await getPreviewAccounts(userId, item.createdBy) : [];
 
-  // Is there already a valid approval for the exact current content?
-  let alreadyApproved = false;
-  if (item.status === 'APPROVED' && latestVersion) {
-    const check = await validateApprovalForPublish({ item, version: latestVersion });
-    alreadyApproved = check.valid;
-  }
-  const now = new Date();
-  const pending = item.approvals.find(
-    (a) => latestVersion && a.contentVersionId === latestVersion.id && a.expiresAt > now
-  );
-
-  const shouldRequest =
-    body.send_for_approval === true ||
-    (body.send_for_approval === undefined && !!item.scheduledFor);
-
-  let approvalResult: Awaited<ReturnType<typeof requestContentApproval>> | null = null;
-  let approvalError: string | null = null;
-
-  // Manual WhatsApp approval mode: scheduling never auto-creates/sends a
-  // request. Only an explicit "send for approval" click creates the pending
-  // manual request (via requestContentApproval's manual path, no API call).
-  let manualApprovalSkipped = false;
-  if (shouldRequest && !alreadyApproved && !pending && body.send_for_approval !== true) {
-    let mode: 'auto' | 'manual' = 'manual';
-    try {
-      mode = await readWhatsAppApprovalMode();
-    } catch {
-      mode = 'manual';
-    }
-    manualApprovalSkipped = mode === 'manual';
-  }
-
-  if (shouldRequest && !manualApprovalSkipped && !alreadyApproved && !pending) {
-    if (!latestVersion) {
-      if (body.send_for_approval === true) {
-        return res.status(400).json({
-          error: 'Add the post message first, then send it for WhatsApp approval.',
-        });
-      }
-    } else {
-      try {
-        approvalResult = await requestContentApproval({
-          contentItemId,
-          whatsappTo: body.whatsapp_to,
-          actorUserId: req.user!.id,
-        });
-      } catch (err: any) {
-        if (err instanceof ApprovalFlowError) {
-          if (err.statusCode === 409) {
-            // Existing pending request — return it instead of failing the save.
-            approvalError = err.message;
-          } else {
-            return res.status(err.statusCode).json({ error: err.message, ...(err.extra || {}) });
-          }
-        } else {
-          return res.status(500).json({ error: err?.message || 'Failed to request approval' });
-        }
-      }
-    }
-  }
-
-  item = await db.contentItem.findUnique({ where: { id: contentItemId }, include: ITEM_INCLUDE });
-  const latestPending = (item?.approvals || []).find(
-    (a) =>
-      a.decision === 'PENDING' &&
-      new Date(a.expiresAt) > new Date() &&
-      (!latestVersion || a.contentVersionId === latestVersion.id)
-  );
-
-  const approvalRequested = !!approvalResult;
-  const sent = approvalResult?.sendResult.success === true;
   let message: string;
   if (createdRevision) {
-    message = `Schedule saved as a new DRAFT version${revisionVersionNumber ? ` (v${revisionVersionNumber})` : ''} — the earlier live post stays unchanged. Send the new version for a fresh WhatsApp approval before publishing.`;
-  } else if (approvalRequested) {
-    message = sent
-      ? approvalResult!.manual
-        ? 'Manual WhatsApp approval request created. No automatic WhatsApp message was sent — open the item to copy the code/message and send it from your own WhatsApp, then Approve it on the website.'
-        : approvalResult!.mock
-          ? 'Approval request created in MOCK WhatsApp mode (simulated, not delivered to a real phone). Approve it on the Approvals page.'
-          : 'WhatsApp approval request sent to the owner. The post publishes only after approval.'
-      : `Failed to send WhatsApp approval request: ${approvalResult!.sendResult.error || 'unknown error'}`;
-  } else if (manualApprovalSkipped) {
-    message =
-      'Schedule saved. Manual WhatsApp approval mode is active, so no automatic request was sent — open the content item and use Create manual approval request, send it from your own WhatsApp, then approve it on the website before it can publish.';
-  } else if (alreadyApproved) {
-    message = 'Schedule saved. Existing owner approval is still valid for this exact content.';
-  } else if (latestPending) {
-    message = 'Schedule saved. A WhatsApp approval request is already pending for this content.';
-  } else if (scheduleChanged) {
-    message = 'Schedule saved. Previous approval was cleared. Send it for WhatsApp approval before publishing.';
+    message = `Schedule saved as a new DRAFT version${revisionVersionNumber ? ` (v${revisionVersionNumber})` : ''} — the earlier live post stays unchanged. It will publish automatically at the scheduled time.`;
   } else if (!item?.scheduledFor) {
     message = 'Schedule cleared.';
   } else {
-    message = 'Schedule saved.';
+    message = 'Schedule saved. This post will be published automatically at the scheduled time — no approval needed.';
   }
-
-  const previewAccounts = item
-    ? await getPreviewAccounts(req.user!.id, item.createdBy)
-    : [];
 
   res.json({
     item: item ? { ...item, previewAccounts } : item,
-    approvalRequested,
-    approval: approvalResult
-      ? {
-          approvalId: approvalResult.approvalId,
-          expiresAt: approvalResult.expiresAt,
-          sent,
-          mock: approvalResult.mock,
-          manual: approvalResult.manual,
-          approvalCode: approvalResult.approvalCode,
-          manualMessage: approvalResult.manualMessage,
-          whatsappUrl: approvalResult.whatsappUrl,
-          provider: approvalResult.provider,
-          error: approvalResult.sendResult.error,
-        }
-      : null,
-    manualApprovalSkipped,
-    pendingApprovalId: latestPending?.id || null,
-    alreadyApproved,
+    approvalRequested: false,
+    approval: null,
+    manualApprovalSkipped: false,
+    pendingApprovalId: null,
+    alreadyApproved: false,
     scheduleChanged,
     createdRevision,
-    approvalError,
+    approvalError: null,
+    autoPublish: true,
     message,
   });
 }
@@ -1364,8 +1310,10 @@ router.get(
     if (toDate) rangeFilter.lte = toDate;
     const hasRange = Object.keys(rangeFilter).length > 0;
 
+    const userId = req.user!.id;
     const items = await db.contentItem.findMany({
       where: {
+        createdBy: userId,
         status: { not: 'ARCHIVED' },
         OR: [
           { scheduledFor: { not: null, ...(hasRange ? rangeFilter : {}) } },
@@ -1379,6 +1327,7 @@ router.get(
 
     const unscheduled = await db.contentItem.findMany({
       where: {
+        createdBy: userId,
         scheduledFor: null,
         publishedAt: null,
         status: { notIn: ['PUBLISHED', 'ARCHIVED'] },
@@ -1489,11 +1438,13 @@ function summarizeSchedule(items: any[], now: Date = new Date()) {
 router.get(
   '/schedule/report',
   authenticate,
-  async (_req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     const now = new Date();
+    const userId = req.user!.id;
     const [items, unscheduledCount, leads] = await Promise.all([
       db.contentItem.findMany({
         where: {
+          createdBy: userId,
           status: { not: 'ARCHIVED' },
           OR: [{ scheduledFor: { not: null } }, { publishedAt: { not: null } }],
         },
@@ -1510,13 +1461,14 @@ router.get(
       }),
       db.contentItem.count({
         where: {
+          createdBy: userId,
           scheduledFor: null,
           publishedAt: null,
           status: { notIn: ['PUBLISHED', 'ARCHIVED'] },
         },
       }),
       db.lead.findMany({
-        where: { sourcePostId: { not: null } },
+        where: { assignedTo: userId, sourcePostId: { not: null } },
         select: { id: true, sourcePostId: true, createdAt: true },
         take: 2000,
       }),
@@ -1659,15 +1611,19 @@ router.get(
 router.get(
   '/dashboard-stats',
   authenticate,
-  async (_req, res) => {
-    const [pending, published, drafts, total] = await Promise.all([
-      db.contentItem.count({ where: { status: 'PENDING_APPROVAL' } }),
-      db.contentItem.count({ where: { status: 'PUBLISHED' } }),
-      db.contentItem.count({ where: { status: 'DRAFT' } }),
-      db.contentItem.count(),
+  async (req: AuthenticatedRequest, res) => {
+    const userId = req.user!.id;
+    const now = new Date();
+    const [scheduled, published, drafts, total] = await Promise.all([
+      db.contentItem.count({
+        where: { createdBy: userId, status: { not: 'ARCHIVED' }, scheduledFor: { gte: now } },
+      }),
+      db.contentItem.count({ where: { createdBy: userId, status: 'PUBLISHED' } }),
+      db.contentItem.count({ where: { createdBy: userId, status: 'DRAFT' } }),
+      db.contentItem.count({ where: { createdBy: userId, status: { not: 'ARCHIVED' } } }),
     ]);
     res.json([
-      { title: 'Pending Approvals', value: pending },
+      { title: 'Scheduled', value: scheduled },
       { title: 'Published', value: published },
       { title: 'Drafts', value: drafts },
       { title: 'Total Content', value: total },
@@ -1680,9 +1636,10 @@ router.get(
   '/recent',
   authenticate,
   validateQuery(z.object({ limit: z.string().optional() })),
-  async (req, res) => {
+  async (req: AuthenticatedRequest, res) => {
     const limit = Math.min(Number(req.query.limit) || 5, 50);
     const items = await db.contentItem.findMany({
+      where: { createdBy: req.user!.id },
       take: limit,
       orderBy: { updatedAt: 'desc' },
       include: {
@@ -1696,20 +1653,25 @@ router.get(
 
 /**
  * POST /api/content/run-due
- * Authenticated in-app trigger (owner/admin) for the scheduled-publishing
- * runner. Runs the exact same due-approval + due-publish logic as
- * /api/cron/scheduled-posts so approved scheduled posts go live on time even
- * when the dashboard is open on hosting plans with infrequent platform crons.
- * Only content with a valid, unexpired owner approval is ever published.
+ * Authenticated in-app trigger for the scheduled-publishing runner. Any
+ * signed-in user may trigger it while the dashboard is open so due scheduled
+ * posts go live on time even on hosting plans with infrequent platform crons.
+ * The runner is idempotent and publishes each due post only through its
+ * creator's own active account. To avoid leaking other users' counts, only
+ * owner/admin receive the global summary; other roles get a plain ok.
  */
 router.post(
   '/run-due',
   authenticate,
-  authorize('owner', 'admin'),
-  async (_req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     try {
       const summary = await runScheduledPublishing();
-      res.json({ ok: true, ...summary });
+      const role = String(req.user?.role || '').toUpperCase();
+      if (role === 'OWNER' || role === 'ADMIN') {
+        res.json({ ok: true, ...summary });
+      } else {
+        res.json({ ok: true });
+      }
     } catch (err: any) {
       if (err instanceof ApprovalFlowError && err.statusCode === 409) {
         return res.json({ ok: true, skipped: err.message });

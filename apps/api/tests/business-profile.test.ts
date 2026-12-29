@@ -5,7 +5,12 @@ import jwt from 'jsonwebtoken';
 
 const { dbMock } = vi.hoisted(() => {
   const dbMock: any = {
-    businessProfile: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
+    businessProfile: {
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+    },
     businessAsset: { create: vi.fn(), findUnique: vi.fn(), delete: vi.fn() },
     auditLog: { create: vi.fn() },
   };
@@ -20,9 +25,9 @@ import businessProfileRouter from '../src/modules/settings/business-profile';
 const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 const UPDATED_AT = new Date('2026-12-27T10:00:00.000Z');
 
-function tokenFor(role: 'OWNER' | 'ADMIN' | 'MARKETER' | 'VIEWER') {
+function tokenFor(role: 'OWNER' | 'ADMIN' | 'MARKETER' | 'VIEWER', userId = 'user-1') {
   return jwt.sign(
-    { userId: 'user-1', email: 'owner@riteshenterprises.in', role },
+    { userId, email: `${userId}@riteshenterprises.in`, role },
     env.JWT_SECRET as jwt.Secret,
     { expiresIn: '5m' }
   );
@@ -89,6 +94,7 @@ function makeRow(overrides: Record<string, any> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   dbMock.businessProfile.findFirst.mockResolvedValue(null);
+  dbMock.businessProfile.findMany.mockResolvedValue([]);
   dbMock.businessProfile.create.mockImplementation(async ({ data }: any) => ({
     id: 'bp-new',
     ...data,
@@ -110,18 +116,36 @@ describe('GET /api/settings/business-profile', () => {
     expect(res.status).toBe(401);
   });
 
-  it('returns built-in defaults with saved=false when no profile row exists', async () => {
+  it('returns a neutral empty profile (never the owner defaults) for a non-owner with no saved row', async () => {
     const res = await request(app)
       .get('/api/settings/business-profile')
-      .set('Authorization', `Bearer ${tokenFor('MARKETER')}`);
+      .set('Authorization', `Bearer ${tokenFor('MARKETER', 'komal-1')}`);
 
     expect(res.status).toBe(200);
     expect(res.body.saved).toBe(false);
     expect(res.body.updatedAt).toBeNull();
-    expect(res.body.profile.businessName).toBe('Ritesh Enterprises');
+    // A new user must never inherit Ritesh Enterprises defaults or data.
+    expect(res.body.profile.businessName).toBe('');
+    expect(res.body.profile.businessType).toBe('');
+    expect(res.body.profile.location).toBe('');
     expect(res.body.profile.businessSegments).toEqual([]);
     expect(res.body.profile.faqs).toEqual([]);
     expect(res.body.profile.items).toEqual([]);
+    // Non-owners only ever look up their OWN row (no legacy unowned-row fallback).
+    expect(dbMock.businessProfile.findFirst).toHaveBeenCalledTimes(1);
+    expect(dbMock.businessProfile.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: 'komal-1' } })
+    );
+  });
+
+  it('keeps the legacy owner defaults when the OWNER has no saved row yet', async () => {
+    const res = await request(app)
+      .get('/api/settings/business-profile')
+      .set('Authorization', `Bearer ${tokenFor('OWNER', 'owner-1')}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.saved).toBe(false);
+    expect(res.body.profile.businessName).toBe('Ritesh Enterprises');
   });
 
   it('returns the saved profile normalized for any signed-in user', async () => {
@@ -133,6 +157,9 @@ describe('GET /api/settings/business-profile', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.saved).toBe(true);
+    expect(dbMock.businessProfile.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: 'user-1' } })
+    );
     expect(res.body.updatedAt).toBe(UPDATED_AT.toISOString());
     expect(res.body.profile).toMatchObject({
       businessName: 'Shree Traders',
@@ -150,16 +177,49 @@ describe('GET /api/settings/business-profile', () => {
 });
 
 describe('PUT /api/settings/business-profile', () => {
-  it('is owner-only', async () => {
+  it('lets any signed-in user save their own profile (no longer owner-only)', async () => {
     for (const role of ['ADMIN', 'MARKETER', 'VIEWER'] as const) {
+      dbMock.businessProfile.create.mockClear();
       const res = await request(app)
         .put('/api/settings/business-profile')
-        .set('Authorization', `Bearer ${tokenFor(role)}`)
+        .set('Authorization', `Bearer ${tokenFor(role, 'user-2')}`)
         .send(FULL_PAYLOAD);
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(200);
+      expect(dbMock.businessProfile.create).toHaveBeenCalledTimes(1);
+      const data = dbMock.businessProfile.create.mock.calls[0][0].data;
+      expect(data.userId).toBe('user-2');
+      expect(data.businessName).toBe('Shree Traders');
     }
-    expect(dbMock.businessProfile.create).not.toHaveBeenCalled();
+  });
+
+  it('never lets a non-owner edit the legacy unowned (owner) profile row', async () => {
+    const legacyRow = makeRow({ id: 'legacy-owner-row', userId: null, businessName: 'Ritesh Enterprises' });
+    // Only the legacy row exists; lookups scoped to another user find nothing.
+    dbMock.businessProfile.findFirst.mockImplementation(async ({ where }: any) => {
+      if (where?.userId === null || where?.userId === undefined) return legacyRow;
+      return null;
+    });
+
+    const res = await request(app)
+      .put('/api/settings/business-profile')
+      .set('Authorization', `Bearer ${tokenFor('MARKETER', 'komal-1')}`)
+      .send({ ...FULL_PAYLOAD, businessName: 'Komal Traders' });
+
+    expect(res.status).toBe(200);
     expect(dbMock.businessProfile.update).not.toHaveBeenCalled();
+    expect(dbMock.businessProfile.create).toHaveBeenCalledTimes(1);
+    const data = dbMock.businessProfile.create.mock.calls[0][0].data;
+    expect(data.userId).toBe('komal-1');
+    expect(data.businessName).toBe('Komal Traders');
+    // And their GET never falls back to the legacy owner row.
+    dbMock.businessProfile.findFirst.mockClear();
+    const got = await request(app)
+      .get('/api/settings/business-profile')
+      .set('Authorization', `Bearer ${tokenFor('MARKETER', 'komal-1')}`);
+    expect(got.status).toBe(200);
+    expect(got.body.saved).toBe(false);
+    expect(got.body.profile.businessName).toBe('');
+    expect(dbMock.businessProfile.findFirst).toHaveBeenCalledTimes(1);
   });
 
   it('validates required fields and email format', async () => {
@@ -317,7 +377,7 @@ describe('PUT /api/settings/business-profile', () => {
 });
 
 describe('Product Master endpoints', () => {
-  it('lists products, saves products for owner only and keeps other profile fields intact', async () => {
+  it('lists and saves own products for any signed-in user and keeps other profile fields intact', async () => {
     dbMock.businessProfile.findFirst.mockResolvedValue(makeRow());
 
     const listed = await request(app)
@@ -326,12 +386,20 @@ describe('Product Master endpoints', () => {
     expect(listed.status).toBe(200);
     expect(listed.body.items).toHaveLength(1);
     expect(listed.body.items[0]).toMatchObject({ name: 'Shree Masala 500g', price: '₹120' });
+    expect(dbMock.businessProfile.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: 'user-1' } })
+    );
 
-    const blocked = await request(app)
+    // Any signed-in user (not only the owner) can save their own products.
+    const savedByAdmin = await request(app)
       .put('/api/settings/business-profile/products')
       .set('Authorization', `Bearer ${tokenFor('ADMIN')}`)
-      .send({ items: [{ name: 'Blocked' }] });
-    expect(blocked.status).toBe(403);
+      .send({ items: [{ name: 'Admin Item' }] });
+    expect(savedByAdmin.status).toBe(200);
+    expect(savedByAdmin.body.items[0]).toMatchObject({ name: 'Admin Item' });
+    expect(dbMock.businessProfile.update).toHaveBeenCalledTimes(1);
+    dbMock.businessProfile.update.mockClear();
+    dbMock.auditLog.create.mockClear();
 
     const invalid = await request(app)
       .put('/api/settings/business-profile/products')
@@ -355,6 +423,20 @@ describe('Product Master endpoints', () => {
     });
     const audit = dbMock.auditLog.create.mock.calls.find((c: any) => c[0].data.action === 'product_master_updated');
     expect(audit[0].data.details).toEqual({ items: 1 });
+  });
+
+  it('creates a separate Product Master row (owned by that user) when a new user saves products', async () => {
+    dbMock.businessProfile.findFirst.mockResolvedValue(null);
+    const saved = await request(app)
+      .put('/api/settings/business-profile/products')
+      .set('Authorization', `Bearer ${tokenFor('MARKETER', 'komal-1')}`)
+      .send({ items: [{ name: 'Komal Product', category: 'Grocery' }] });
+    expect(saved.status).toBe(200);
+    expect(dbMock.businessProfile.update).not.toHaveBeenCalled();
+    expect(dbMock.businessProfile.create).toHaveBeenCalledTimes(1);
+    const data = dbMock.businessProfile.create.mock.calls[0][0].data;
+    expect(data.userId).toBe('komal-1');
+    expect(data.items).toEqual([{ name: 'Komal Product', category: 'Grocery' }]);
   });
 
   it('saves MRP, multiple photos and a product URL while keeping photoUrl as the primary photo', async () => {
@@ -452,6 +534,9 @@ describe('Public business profile endpoint', () => {
           social: { facebook: 'https://facebook.com/shreetraders' },
           payment: { upiId: 'shree@upi' },
           licenses: { gstin: '23ABCDE1234F1Z5' },
+          testimonials: [
+            { name: 'Amit Jain', role: 'Retailer', text: 'Great service and fast delivery.', rating: 5 },
+          ],
         },
       })
     );
@@ -467,6 +552,9 @@ describe('Public business profile endpoint', () => {
     expect(res.body.business.items).toHaveLength(1);
     expect(res.body.business.publicProfile.payment.upiId).toBe('shree@upi');
     expect(res.body.business.publicProfile.licenses.gstin).toBe('23ABCDE1234F1Z5');
+    expect(res.body.business.publicProfile.testimonials).toEqual([
+      { name: 'Amit Jain', role: 'Retailer', text: 'Great service and fast delivery.', rating: 5 },
+    ]);
     // Stored rows without a layout still expose the classic default.
     expect(res.body.business.publicProfile.layout).toBe('classic');
     // Internal AI-only fields are not part of the public projection.
@@ -485,15 +573,18 @@ describe('Public business profile endpoint', () => {
 });
 
 describe('Business profile assets', () => {
-  it('rejects non-owner uploads', async () => {
+  it('lets any signed-in user upload their own assets (createdBy = signed-in user)', async () => {
     const res = await request(app)
       .post('/api/settings/business-profile/assets')
-      .set('Authorization', `Bearer ${tokenFor('MARKETER')}`)
+      .set('Authorization', `Bearer ${tokenFor('MARKETER', 'komal-1')}`)
       .field('kind', 'logo')
       .attach('file', PNG_BYTES, { filename: 'logo.png', contentType: 'image/png' });
 
-    expect(res.status).toBe(403);
-    expect(dbMock.businessAsset.create).not.toHaveBeenCalled();
+    expect(res.status).toBe(201);
+    expect(dbMock.businessAsset.create).toHaveBeenCalledTimes(1);
+    const createArg = dbMock.businessAsset.create.mock.calls[0][0].data;
+    expect(createArg.createdBy).toBe('komal-1');
+    expect(createArg.kind).toBe('logo');
   });
 
   it('stores owner-uploaded images and serves them publicly with safe headers', async () => {
@@ -558,14 +649,16 @@ describe('Business profile assets', () => {
     expect(missing.status).toBe(404);
   });
 
-  it('lets the owner delete an asset but blocks non-owners', async () => {
+  it('lets users delete only their own assets (OWNER may clean up legacy unowned rows)', async () => {
     const id = '22222222-2222-4222-8222-222222222222';
     dbMock.businessAsset.findUnique.mockResolvedValue({ id, kind: 'photo' });
 
+    // Legacy unowned asset: non-owner cannot delete it, OWNER can.
     const blocked = await request(app)
       .delete(`/api/settings/business-profile/assets/${id}`)
       .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
     expect(blocked.status).toBe(403);
+    expect(dbMock.businessAsset.delete).not.toHaveBeenCalled();
 
     const allowed = await request(app)
       .delete(`/api/settings/business-profile/assets/${id}`)
@@ -577,5 +670,18 @@ describe('Business profile assets', () => {
         data: expect.objectContaining({ action: 'business_profile_asset_deleted', resourceId: id }),
       })
     );
+
+    // Own asset: another user is blocked, the uploader can delete it.
+    dbMock.businessAsset.delete.mockClear();
+    dbMock.businessAsset.findUnique.mockResolvedValue({ id, kind: 'photo', createdBy: 'komal-1' });
+    const notMine = await request(app)
+      .delete(`/api/settings/business-profile/assets/${id}`)
+      .set('Authorization', `Bearer ${tokenFor('MARKETER', 'other-user')}`);
+    expect(notMine.status).toBe(403);
+    const mine = await request(app)
+      .delete(`/api/settings/business-profile/assets/${id}`)
+      .set('Authorization', `Bearer ${tokenFor('MARKETER', 'komal-1')}`);
+    expect(mine.status).toBe(200);
+    expect(dbMock.businessAsset.delete).toHaveBeenCalledWith({ where: { id } });
   });
 });

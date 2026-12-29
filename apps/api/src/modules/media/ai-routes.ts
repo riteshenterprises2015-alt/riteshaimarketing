@@ -397,15 +397,19 @@ router.get('/models', authenticate, async (_req: Request, res: Response) => {
 // ============================================================================
 // GET /api/media/ai/jobs — recent AI generations (for the Studio + polling)
 // ============================================================================
-router.get('/jobs', authenticate, async (req: Request, res: Response) => {
+router.get('/jobs', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   const itemId = typeof req.query.content_item_id === 'string' ? req.query.content_item_id : '';
   if (itemId && !UUID_RE.test(itemId)) {
     return res.status(400).json({ error: 'content_item_id must be a UUID' });
   }
+  const userId = req.user!.id;
   const jobs = await db.generatedMedia.findMany({
     where: {
       provider: { in: ['fal', 'gemini'] },
-      ...(itemId ? { contentItemId: itemId } : {}),
+      AND: [
+        { OR: [{ createdBy: userId }, { createdBy: null, contentItem: { createdBy: userId } }] },
+        ...(itemId ? [{ contentItemId: itemId }] : []),
+      ],
     },
     orderBy: { createdAt: 'desc' },
     take: 30,
@@ -431,16 +435,22 @@ type ContentLinkResult =
   | { ok: false; status: number; error: string };
 
 /** Validate optional content item / version linkage shared by all image providers. */
-async function resolveContentLink(body: {
-  content_item_id?: string;
-  content_version_id?: string;
-}): Promise<ContentLinkResult> {
+async function resolveContentLink(
+  body: {
+    content_item_id?: string;
+    content_version_id?: string;
+  },
+  userId: string
+): Promise<ContentLinkResult> {
   let versionId = body.content_version_id || null;
   if (versionId && !body.content_item_id) {
     return { ok: false, status: 400, error: 'content_item_id is required when content_version_id is provided.' };
   }
   if (body.content_item_id) {
-    const item = await db.contentItem.findUnique({ where: { id: body.content_item_id } });
+    const item = await db.contentItem.findFirst({
+      where: { id: body.content_item_id, createdBy: userId },
+      select: { id: true },
+    });
     if (!item) return { ok: false, status: 404, error: 'Content item not found' };
     if (versionId) {
       const version = await db.contentVersion.findFirst({
@@ -493,7 +503,7 @@ router.post(
         });
       }
 
-      const link = await resolveContentLink(body);
+      const link = await resolveContentLink(body, req.user!.id);
       if (!link.ok) return res.status(link.status).json({ error: link.error });
 
       const baseMeta: JobMetadata = {
@@ -513,6 +523,7 @@ router.post(
           provider: 'gemini',
           fileUrl: '',
           status: 'PROCESSING',
+          createdBy: req.user!.id,
           metadata: baseMeta as any,
         },
         include: JOB_INCLUDE,
@@ -596,7 +607,7 @@ router.post(
       });
     }
 
-    const link = await resolveContentLink(body);
+    const link = await resolveContentLink(body, req.user!.id);
     if (!link.ok) return res.status(link.status).json({ error: link.error });
     const versionId = link.versionId;
 
@@ -645,6 +656,7 @@ router.post(
         providerJobId: submitted.requestId,
         fileUrl: '',
         status: 'QUEUED',
+        createdBy: req.user!.id,
         metadata: metadata as any,
       },
       include: JOB_INCLUDE,
@@ -688,7 +700,16 @@ router.get('/jobs/:id', authenticate, async (req: AuthenticatedRequest, res: Res
   if (!UUID_RE.test(id)) return res.status(404).json({ error: 'Generation job not found' });
 
   const media = await db.generatedMedia.findUnique({ where: { id }, include: JOB_INCLUDE });
-  if (!media || (media.provider !== 'fal' && media.provider !== 'gemini')) {
+  const userId = req.user!.id;
+  let owned = !!media && media.createdBy === userId;
+  if (media && !owned && media.createdBy === null && media.contentItemId) {
+    const ownerItem = await db.contentItem.findUnique({
+      where: { id: media.contentItemId },
+      select: { createdBy: true },
+    });
+    owned = ownerItem?.createdBy === userId;
+  }
+  if (!media || !owned || (media.provider !== 'fal' && media.provider !== 'gemini')) {
     return res.status(404).json({ error: 'Generation job not found' });
   }
   if (media.status === 'READY' || media.status === 'FAILED') {

@@ -15,6 +15,8 @@ export interface AnalyticsSummary {
   totalContent: number;
   published: number;
   pending: number;
+  /** Posts waiting for their scheduled auto-publish time. */
+  scheduled: number;
   drafts: number;
   views: number;
   /** Views on posts that are currently live (published). */
@@ -190,26 +192,58 @@ function derivePostUrl(platform: string, externalPostId: string | null, external
 
 export class AnalyticsService {
   /**
+   * When a userId is given, EVERY analytics query is restricted to that
+   * user's own records (content, social accounts, leads, ad campaigns).
+   * Without a userId (internal/legacy callers) the original global scope is used.
+   */
+  private async resolveAdsMetricScope(userId?: string): Promise<Record<string, any>> {
+    if (!userId) return {};
+    const [google, meta] = await Promise.all([
+      db.googleAdsCampaign.findMany({
+        where: { createdBy: userId },
+        select: { id: true, externalCampaignId: true },
+      }),
+      db.metaAdsCampaign.findMany({
+        where: { createdBy: userId },
+        select: { id: true, externalCampaignId: true },
+      }),
+    ]);
+    const ids = [
+      ...google.flatMap((c) => [c.id, c.externalCampaignId]),
+      ...meta.flatMap((c) => [c.id, c.externalCampaignId]),
+    ].filter((v): v is string => typeof v === 'string' && v.length > 0);
+    return { campaignId: { in: ids } };
+  }
+
+  /**
    * Get analytics summary across all platforms.
    */
   async getSummary(input?: {
     platform?: string;
     startDate?: Date;
     endDate?: Date;
+    userId?: string;
   }): Promise<AnalyticsSummary> {
     const startDate = input?.startDate || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const endDate = input?.endDate || new Date();
+    const userId = input?.userId;
+    const contentScope = userId ? { createdBy: userId } : {};
+    const socialScope = userId ? { publishedContent: { socialAccount: { userId } } } : {};
 
     // Content stats
-    const totalContent = await db.contentItem.count();
-    const published = await db.contentItem.count({ where: { status: 'PUBLISHED' } });
-    const pending = await db.contentItem.count({ where: { status: 'PENDING_APPROVAL' } });
-    const drafts = await db.contentItem.count({ where: { status: 'DRAFT' } });
+    const totalContent = await db.contentItem.count({ where: contentScope });
+    const published = await db.contentItem.count({ where: { ...contentScope, status: 'PUBLISHED' } });
+    const pending = await db.contentItem.count({ where: { ...contentScope, status: 'PENDING_APPROVAL' } });
+    const scheduled = await db.contentItem.count({
+      where: { ...contentScope, status: { in: ['DRAFT', 'APPROVED'] }, scheduledFor: { not: null } },
+    });
+    const drafts = await db.contentItem.count({ where: { ...contentScope, status: 'DRAFT' } });
 
     // Social metrics
     const socialMetrics = await db.platformMetric.findMany({
       where: {
         metricDate: { gte: startDate, lte: endDate },
+        ...socialScope,
         ...(input?.platform ? { platform: input.platform } : {}),
       },
     });
@@ -224,7 +258,11 @@ export class AnalyticsService {
     const metricPostIds = Array.from(new Set(socialMetrics.map((m) => m.publishedContentId).filter(Boolean)));
     const livePosts = metricPostIds.length
       ? await db.publishedContent.findMany({
-          where: { id: { in: metricPostIds }, status: 'PUBLISHED' },
+          where: {
+            id: { in: metricPostIds },
+            status: 'PUBLISHED',
+            ...(userId ? { socialAccount: { userId } } : {}),
+          },
           select: { id: true },
         })
       : [];
@@ -237,6 +275,7 @@ export class AnalyticsService {
     const leads = await db.lead.count({
       where: {
         createdAt: { gte: startDate, lte: endDate },
+        ...(userId ? { assignedTo: userId } : {}),
         ...(input?.platform ? { sourcePlatform: input.platform } : {}),
       },
     });
@@ -249,10 +288,12 @@ export class AnalyticsService {
       }
     }
 
-    // Ads metrics
+    // Ads metrics (scoped to the user's own campaigns)
+    const adsScope = await this.resolveAdsMetricScope(userId);
     const adsMetrics = await db.adsMetric.findMany({
       where: {
         metricDate: { gte: startDate, lte: endDate },
+        ...adsScope,
         ...(input?.platform ? { platform: input.platform } : {}),
       },
     });
@@ -269,6 +310,7 @@ export class AnalyticsService {
       totalContent,
       published,
       pending,
+      scheduled,
       drafts,
       views,
       liveViews,
@@ -294,19 +336,35 @@ export class AnalyticsService {
   async getPlatformComparison(input?: {
     startDate?: Date;
     endDate?: Date;
+    userId?: string;
   }): Promise<PlatformComparison[]> {
     const startDate = input?.startDate || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const endDate = input?.endDate || new Date();
+    const userId = input?.userId;
+    const adsScope = await this.resolveAdsMetricScope(userId);
 
     const platforms = ['youtube', 'facebook', 'instagram', 'linkedin', 'google_ads', 'meta_ads'];
     const comparison: PlatformComparison[] = [];
 
     const [socialMetrics, adsMetrics, liveRows, leadRows] = await Promise.all([
-      db.platformMetric.findMany({ where: { metricDate: { gte: startDate, lte: endDate } } }),
-      db.adsMetric.findMany({ where: { metricDate: { gte: startDate, lte: endDate } } }),
-      db.publishedContent.findMany({ where: { status: 'PUBLISHED' }, select: { id: true } }),
+      db.platformMetric.findMany({
+        where: {
+          metricDate: { gte: startDate, lte: endDate },
+          ...(userId ? { publishedContent: { socialAccount: { userId } } } : {}),
+        },
+      }),
+      db.adsMetric.findMany({
+        where: { metricDate: { gte: startDate, lte: endDate }, ...adsScope },
+      }),
+      db.publishedContent.findMany({
+        where: { status: 'PUBLISHED', ...(userId ? { socialAccount: { userId } } : {}) },
+        select: { id: true },
+      }),
       db.lead.findMany({
-        where: { createdAt: { gte: startDate, lte: endDate } },
+        where: {
+          createdAt: { gte: startDate, lte: endDate },
+          ...(userId ? { assignedTo: userId } : {}),
+        },
         select: { sourcePlatform: true },
       }),
     ]);
@@ -359,12 +417,14 @@ export class AnalyticsService {
     startDate?: Date;
     endDate?: Date;
     limit?: number;
+    userId?: string;
   }): Promise<TopicPerformance[]> {
     const startDate = input?.startDate || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const endDate = input?.endDate || new Date();
     const limit = input?.limit || 10;
 
     const contentItems = await db.contentItem.findMany({
+      where: input?.userId ? { createdBy: input.userId } : {},
       include: {
         topic: true,
         publishedContent: {
@@ -423,12 +483,13 @@ export class AnalyticsService {
    * Post-wise performance for every live Facebook / Instagram post, with its
    * latest synced metrics and leads attributed to that post.
    */
-  async getPostWisePerformance(): Promise<PostWisePerformance> {
+  async getPostWisePerformance(userId?: string): Promise<PostWisePerformance> {
     const posts = await db.publishedContent.findMany({
       where: {
         platform: { in: ['facebook', 'instagram'] },
         status: 'PUBLISHED',
         externalPostId: { not: null },
+        ...(userId ? { socialAccount: { userId } } : {}),
       },
       orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
       include: {
@@ -443,7 +504,10 @@ export class AnalyticsService {
     });
 
     const leads = await db.lead.findMany({
-      where: { sourcePostId: { not: null } },
+      where: {
+        sourcePostId: { not: null },
+        ...(userId ? { assignedTo: userId } : {}),
+      },
       select: { id: true, sourcePostId: true },
     });
     const leadsByPost = new Map<string, number>();
@@ -526,18 +590,19 @@ export class AnalyticsService {
     return { posts: rows, totals, generatedAt: new Date().toISOString() };
   }
 
-  async getWeeklyReport(): Promise<WeeklyReportData> {
+  async getWeeklyReport(userId?: string): Promise<WeeklyReportData> {
     const endDate = new Date();
     const startDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
-    const summary = await this.getSummary({ startDate, endDate });
-    const platformComparison = await this.getPlatformComparison({ startDate, endDate });
-    const topicPerformance = await this.getTopicPerformance({ startDate, endDate, limit: 10 });
+    const summary = await this.getSummary({ startDate, endDate, userId });
+    const platformComparison = await this.getPlatformComparison({ startDate, endDate, userId });
+    const topicPerformance = await this.getTopicPerformance({ startDate, endDate, limit: 10, userId });
 
     const publishedThisWeek = await db.contentItem.count({
       where: {
         status: 'PUBLISHED',
         publishedAt: { gte: startDate, lte: endDate },
+        ...(userId ? { createdBy: userId } : {}),
       },
     });
 
@@ -565,10 +630,14 @@ export class AnalyticsService {
    * Read-only Graph GET requests only — never publishes or edits anything.
    * Provider errors are reported honestly per post; nothing is fabricated.
    */
-  async syncPublishedMetrics(): Promise<any> {
+  async syncPublishedMetrics(userId?: string): Promise<any> {
     const syncedAt = new Date().toISOString();
     const accounts: any[] = await db.socialAccount.findMany({
-      where: { isActive: true, platform: { in: ['facebook', 'instagram'] } },
+      where: {
+        isActive: true,
+        platform: { in: ['facebook', 'instagram'] },
+        ...(userId ? { userId } : {}),
+      },
       orderBy: { updatedAt: 'desc' },
     });
     const accountSummaries = accounts.map((a) => ({
@@ -591,7 +660,7 @@ export class AnalyticsService {
         results: [],
         errors: [],
         message:
-          'Koi active Facebook / Instagram account connected nahi hai — pehle Social page se account connect karein, phir metrics sync karein.',
+          'No active Facebook / Instagram account is connected. Connect your account on the Social page first, then sync metrics.',
       };
     }
 
@@ -600,6 +669,7 @@ export class AnalyticsService {
         platform: { in: ['facebook', 'instagram'] },
         status: 'PUBLISHED',
         externalPostId: { not: null },
+        ...(userId ? { socialAccount: { userId } } : {}),
       },
       orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
       include: {
@@ -630,7 +700,7 @@ export class AnalyticsService {
         results: [],
         errors: [],
         message:
-          'Abhi koi live Facebook / Instagram post nahi hai jiske insights sync ho sakein. Pehle content publish karein.',
+          'There are no live Facebook / Instagram posts yet to sync insights for. Publish content first.',
       };
     }
 
@@ -748,11 +818,11 @@ export class AnalyticsService {
     const ok = failed === 0 && succeeded > 0;
     const message =
       succeeded === 0
-        ? `Metrics sync fail hua — ${failed} post(s) ke insights provider ne error diya. Details neeche hain.`
+        ? `Metrics sync failed — the insights provider returned an error for ${failed} post(s). Details are listed below.`
         : failed > 0
-          ? `${succeeded} post(s) ke metrics sync hue, ${failed} fail hue — provider errors neeche dekhein.`
-          : `${succeeded} live post(s) ke real Meta metrics sync hue.${
-              results.some((r) => r.warnings?.length) ? ' Kuch insights warnings ke saath aaye.' : ''
+          ? `${succeeded} post(s) synced and ${failed} failed — see the provider errors below.`
+          : `${succeeded} live post(s) synced with real Meta metrics.${
+              results.some((r) => r.warnings?.length) ? ' Some insights returned warnings.' : ''
             }`;
 
     logger.info(

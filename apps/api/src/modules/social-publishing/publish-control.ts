@@ -46,10 +46,13 @@ router.post(
     if (published.status !== 'FAILED') {
       return res.status(400).json({ error: 'Only failed publishing can be retried' });
     }
+    if (published.contentItem && published.contentItem.createdBy !== req.user!.id) {
+      return res.status(403).json({ error: 'This content belongs to another user' });
+    }
 
     const user = getUser(req);
-    // Retry the exact version that failed. The service re-validates the owner
-    // approval and updates this FAILED row in place (retryOfId) so no duplicate
+    // Retry the exact version that failed. Scheduled/direct publishing needs no
+    // approval; the FAILED row is updated in place (retryOfId) so no duplicate
     // PublishedContent history row is created.
     const versionId = published.contentVersionId || published.contentItem?.versions[0]?.id;
     if (!versionId) return res.status(400).json({ error: 'No version found' });
@@ -62,6 +65,7 @@ router.post(
         platform: published.platform as SocialPlatform,
         socialAccountId: published.socialAccountId,
         retryOfId: published.id,
+        skipApproval: true,
       });
 
       await db.auditLog.create({

@@ -7,7 +7,6 @@ import {
   ArrowLeft,
   AlertCircle,
   CheckCircle2,
-  Send,
   Image as ImageIcon,
   Film,
   Plus,
@@ -106,7 +105,7 @@ export default function CreateContentPage() {
   const [mediaModalOpen, setMediaModalOpen] = useState(false);
   const [scheduledFor, setScheduledFor] = useState('');
   const [priority, setPriority] = useState(3);
-  const [loading, setLoading] = useState<'draft' | 'approval' | null>(null);
+  const [loading, setLoading] = useState<'draft' | null>(null);
   const [error, setError] = useState('');
   const [createdItemId, setCreatedItemId] = useState('');
 
@@ -226,7 +225,7 @@ export default function CreateContentPage() {
 
   const previewPlatforms = SOCIAL_PLATFORMS.filter((p) => selectedPlatforms.includes(p.value));
 
-  const handleSubmit = async (action: 'draft' | 'approval') => {
+  const handleSubmit = async () => {
     setError('');
     if (!title.trim()) {
       setError('Title is required.');
@@ -234,10 +233,6 @@ export default function CreateContentPage() {
     }
     if (selectedPlatforms.length === 0) {
       setError('Select at least one target platform.');
-      return;
-    }
-    if (action === 'approval' && !message.trim()) {
-      setError('Write the post text first — the owner approves the exact message shown here.');
       return;
     }
     const urlErr = validateHttpUrl(targetUrl, 'Link');
@@ -257,7 +252,7 @@ export default function CreateContentPage() {
       }
     }
 
-    setLoading(action);
+    setLoading('draft');
     let itemId = createdItemId;
     const picksSnapshot = [...pendingMedia];
     try {
@@ -324,27 +319,12 @@ export default function CreateContentPage() {
         }
       }
 
-      if (action === 'approval') {
-        const sched = await api.post<any>(`/api/content/items/${itemId}/schedule`, {
-          send_for_approval: true,
-        });
-        const requested = !!sched.approvalRequested;
-        const mock = !!sched.approval?.mock;
-        const manual = !!sched.approval?.manual;
-        const notice = encodeURIComponent(
-          requested
-            ? manual
-              ? 'Approval request created. No automatic message was sent — review and approve it on this page.'
-              : mock
-                ? 'Approval request created in test mode (simulated, not delivered). Approve it on the Approvals page.'
-                : 'Approval request sent to the owner. The post goes live only after approval.'
-            : 'Saved. Send the content for approval before it can be published.'
-        );
-        router.push(`/content/items/${itemId}?approval=${requested ? 'requested' : 'pending'}&mock=${mock ? '1' : '0'}&manual=${manual ? '1' : '0'}&notice=${notice}`);
-        return;
-      }
-
-      router.push(`/content/items/${itemId}`);
+      const notice = encodeURIComponent(
+        scheduledFor
+          ? 'Content saved and scheduled. It will publish automatically at the scheduled time — no approval is needed.'
+          : 'Content saved as a draft. Set a schedule or publish it whenever you are ready.'
+      );
+      router.push(`/content/items/${itemId}?notice=${notice}`);
     } catch (err: any) {
       setError(
         createdItemId || itemId
@@ -370,8 +350,8 @@ export default function CreateContentPage() {
             <h1 className="page-title mt-1 mb-1">Create New Content</h1>
             <p className="mb-5 text-sm leading-relaxed text-slate-600">
               Just add a <strong>title and post text</strong> and, if you like, attach <strong>photos or videos</strong> —
-              the <strong>live Facebook / Instagram preview</strong> updates on the right as you type. The post goes live
-              only after the owner approves it.
+              the <strong>live Facebook / Instagram preview</strong> updates on the right as you type. Set a schedule and the
+              post publishes automatically at that time, with no approval needed.
             </p>
 
             {error && (
@@ -387,7 +367,7 @@ export default function CreateContentPage() {
                   <Link href={`/content/items/${createdItemId}`} className="font-medium underline">
                     Open the content item
                   </Link>{' '}
-                  to attach media or send it for approval.
+                  to attach media, set a schedule or publish it.
                 </span>
               </div>
             )}
@@ -411,18 +391,18 @@ export default function CreateContentPage() {
 
               <div>
                 <label htmlFor="content-message" className="mb-2 block text-sm font-medium text-slate-700">
-                  2. Post text / caption *
+                  2. Post text / caption
                 </label>
                 <textarea
                   id="content-message"
                   rows={5}
                   className="input"
-                  placeholder="Write the exact post text here — this is what customers will see and what the owner approves..."
+                  placeholder="Write the exact post text here — this is what customers will see..."
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                 />
                 <p className="mt-1 text-xs text-slate-500">
-                  The owner approves exactly what you write here. It appears in the preview on the right straight away.
+                  This text appears in the preview on the right straight away.
                 </p>
               </div>
 
@@ -571,8 +551,8 @@ export default function CreateContentPage() {
                       onChange={(e) => setScheduledFor(e.target.value)}
                     />
                     <p className="mt-1 text-xs text-slate-500">
-                      If you set a time, the post auto-publishes at that time only after the owner approves it. Leave it
-                      blank to publish manually after approval.
+                      If you set a time, the post publishes automatically at that time to your connected account. Leave it
+                      blank to save as a draft and schedule it later.
                     </p>
                   </div>
                   <div>
@@ -601,25 +581,11 @@ export default function CreateContentPage() {
                 </Link>
                 <button
                   type="button"
-                  onClick={() => handleSubmit('draft')}
+                  onClick={() => handleSubmit()}
                   disabled={loading !== null}
-                  className="btn-secondary"
+                  className="btn-primary"
                 >
-                  {loading === 'draft' ? 'Saving...' : 'Save as Draft'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSubmit('approval')}
-                  disabled={loading !== null}
-                  className="btn-primary bg-gradient-to-r from-emerald-600 to-teal-600 shadow-none"
-                >
-                  {loading === 'approval' ? (
-                    'Saving...'
-                  ) : (
-                    <>
-                      <Send className="w-4 h-4" /> Save &amp; Send for Approval
-                    </>
-                  )}
+                  {loading === 'draft' ? 'Saving...' : scheduledFor ? 'Save & Schedule Post' : 'Save Content'}
                 </button>
               </div>
             </div>
@@ -652,8 +618,8 @@ export default function CreateContentPage() {
             )}
 
             <p className="px-1 text-[11px] leading-relaxed text-slate-500">
-              This preview is built from your text and media. An approval request is sent to the owner before
-              publishing — nothing goes live without approval. Multiple images are shown as a gallery.
+              This preview is built from your text and media. Scheduled posts publish automatically at their scheduled
+              time — no approval is needed. Multiple images are shown as a gallery.
             </p>
           </aside>
         </div>

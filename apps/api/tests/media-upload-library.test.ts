@@ -10,7 +10,7 @@ const { dbMock, contentApprovalMock } = vi.hoisted(() => {
     generatedMedia: { create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     mediaBlob: { create: vi.fn() },
     auditLog: { create: vi.fn() },
-    contentItem: { findUnique: vi.fn() },
+    contentItem: { findUnique: vi.fn(), findFirst: vi.fn() },
     contentVersion: { findFirst: vi.fn() },
     $transaction: vi.fn(),
   };
@@ -83,6 +83,7 @@ describe('POST /api/media/upload (Media Library)', () => {
 
     // No content item → no revision, no approval invalidation.
     expect(dbMock.contentItem.findUnique).not.toHaveBeenCalled();
+    expect(dbMock.contentItem.findFirst).not.toHaveBeenCalled();
     expect(contentApprovalMock.ensureDraftRevisionForEdit).not.toHaveBeenCalled();
     expect(contentApprovalMock.invalidateContentApproval).not.toHaveBeenCalled();
 
@@ -103,7 +104,7 @@ describe('POST /api/media/upload (Media Library)', () => {
   });
 
   it('still attaches and invalidates approval when content_item_id is provided', async () => {
-    dbMock.contentItem.findUnique.mockResolvedValue({ id: ITEM_ID, title: 'Post' });
+    dbMock.contentItem.findFirst.mockResolvedValue({ id: ITEM_ID, title: 'Post', createdBy: 'user-1' });
 
     const res = await request(app)
       .post('/api/media/upload')
@@ -163,8 +164,9 @@ describe('Media Library attach flow', () => {
       provider: 'upload',
       status: 'READY',
       fileUrl: 'https://api.example/api/media/public/med-1',
+      createdBy: 'user-1',
     });
-    dbMock.contentItem.findUnique.mockResolvedValue({ id: ITEM_ID, title: 'Post' });
+    dbMock.contentItem.findFirst.mockResolvedValue({ id: ITEM_ID, title: 'Post', createdBy: 'user-1' });
     dbMock.generatedMedia.update.mockResolvedValue({
       id: 'med-1',
       contentItemId: ITEM_ID,

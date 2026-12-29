@@ -15,12 +15,17 @@ const router = Router();
 router.get(
   '/pending',
   authenticate,
-  async (_req: Request, res: Response) => {
+  async (req: Request, res: Response) => {
+    const userId = (req as AuthenticatedRequest).user!.id;
     await whatsAppService.expireStaleApprovals();
 
     const [approvals, grouped] = await Promise.all([
       db.approval.findMany({
-        where: { decision: 'PENDING', expiresAt: { gt: new Date() } },
+        where: {
+          decision: 'PENDING',
+          expiresAt: { gt: new Date() },
+          contentItem: { createdBy: userId },
+        },
         orderBy: { createdAt: 'desc' },
         include: {
           contentItem: {
@@ -29,9 +34,10 @@ router.get(
           contentVersion: true,
         },
       }),
-      // Real decision counts across the whole approval history (additive field).
+      // Real decision counts for this user's own content (additive field).
       db.approval.groupBy({
         by: ['decision'],
+        where: { contentItem: { createdBy: userId } },
         _count: { _all: true },
       }),
     ]);
@@ -81,7 +87,9 @@ router.post(
       where: { id: contentItemId },
       include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
     });
-    if (!item) return res.status(404).json({ error: 'Content item not found' });
+    if (!item || item.createdBy !== user.id) {
+      return res.status(404).json({ error: 'Content item not found' });
+    }
 
     const latestVersion = item.versions[0];
     if (!latestVersion) return res.status(400).json({ error: 'No version to approve' });

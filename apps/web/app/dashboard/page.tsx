@@ -7,7 +7,7 @@ import {
   BarChart3,
   Mail,
   Film,
-  ClipboardCheck,
+  CalendarClock,
   Clock,
   Users,
   Share2,
@@ -82,7 +82,7 @@ type StatCard = {
 };
 
 const INITIAL_STATS: StatCard[] = [
-  { title: 'Pending Approvals', value: '--', loading: true, icon: Clock, tile: 'border-amber-200 bg-amber-50 text-amber-600' },
+  { title: 'Scheduled', value: '--', loading: true, icon: CalendarClock, tile: 'border-amber-200 bg-amber-50 text-amber-600' },
   { title: 'Published', value: '--', loading: true, icon: CheckCircle2, tile: 'border-blue-200 bg-blue-50 text-blue-600' },
   { title: 'Drafts', value: '--', loading: true, icon: FileText, tile: 'border-slate-200 bg-slate-50 text-slate-600' },
   { title: 'Total Content', value: '--', loading: true, icon: BarChart3, tile: 'border-violet-200 bg-violet-50 text-violet-600' },
@@ -140,7 +140,7 @@ export default function DashboardPage() {
         const statMap: Record<string, number> = {};
         (statsRes || []).forEach((s) => { statMap[s.title] = s.value; });
         setStats([
-          { title: 'Pending Approvals', value: statMap['Pending Approvals'] ?? 0, loading: false, icon: Clock, tile: 'border-amber-200 bg-amber-50 text-amber-600' },
+          { title: 'Scheduled', value: statMap['Scheduled'] ?? 0, loading: false, icon: CalendarClock, tile: 'border-amber-200 bg-amber-50 text-amber-600' },
           { title: 'Published', value: statMap['Published'] ?? 0, loading: false, icon: CheckCircle2, tile: 'border-blue-200 bg-blue-50 text-blue-600' },
           { title: 'Drafts', value: statMap['Drafts'] ?? 0, loading: false, icon: FileText, tile: 'border-slate-200 bg-slate-50 text-slate-600' },
           { title: 'Total Content', value: statMap['Total Content'] ?? 0, loading: false, icon: BarChart3, tile: 'border-violet-200 bg-violet-50 text-violet-600' },
@@ -194,7 +194,7 @@ export default function DashboardPage() {
             <span className="eyebrow">Overview</span>
             <h1 className="page-title mt-1">Marketing Dashboard</h1>
             <p className="page-subtitle">
-              {userName ? `Welcome back, ${userName}` : 'An overview of your content, approvals and publishing.'}
+              {userName ? `Welcome back, ${userName}` : 'An overview of your content, schedule and publishing.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600">
@@ -385,10 +385,10 @@ export default function DashboardPage() {
                   <Users className="h-4 w-4" /> Leads
                 </Link>
                 <Link
-                  href="/approvals"
+                  href="/schedule"
                   className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50"
                 >
-                  <ClipboardCheck className="h-4 w-4" /> Content approvals
+                  <CalendarClock className="h-4 w-4" /> Schedule &amp; publishing
                 </Link>
                 <Link
                   href="/content"

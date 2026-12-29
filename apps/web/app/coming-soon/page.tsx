@@ -55,8 +55,8 @@ const GROUPS: Array<{
         icon: Bot,
         tagline: 'From an idea to a ready post',
         description:
-          'Give a topic or a short prompt and AI will draft the post caption, hook, script and hashtags. Every draft is published only after owner approval.',
-        points: ['Topic-wise captions and hooks', 'Reel / video script drafts', 'Owner approval first, publish later'],
+          'Give a topic or a short prompt and AI will draft the post caption, hook, script and hashtags. Schedule a draft and it publishes automatically.',
+        points: ['Topic-wise captions and hooks', 'Reel / video script drafts', 'Draft, schedule and auto-publish'],
       },
       {
         id: 'ai-content-creator',
@@ -65,7 +65,7 @@ const GROUPS: Array<{
         tagline: 'A complete content post in one click',
         description:
           'Build a complete post from your Business Profile details (products, offers, tone) — with text, hashtags and a CTA.',
-        points: ['Personalized from Business Profile', 'Ready templates for FMCG, pharma and retail', 'Edit the draft and send it for approval'],
+        points: ['Personalized from Business Profile', 'Ready templates for FMCG, pharma and retail', 'Edit the draft, schedule it and publish'],
       },
       {
         id: 'ai-image-creator',
@@ -94,7 +94,7 @@ const GROUPS: Array<{
         tagline: 'Image & video generation models',
         description:
           'fal.ai multi-model image and video tools for offer videos and product visuals. They will be available directly in the Media Library at launch.',
-        points: ['Image and short video models', 'Auto-saved to Media Library', 'Published only after owner approval'],
+        points: ['Image and short video models', 'Auto-saved to Media Library', 'Attach to a content item and publish'],
         note: 'The saved fal.ai key is encrypted and safe.',
       },
     ],
@@ -131,8 +131,8 @@ const GROUPS: Array<{
         icon: Play,
         tagline: 'Shorts and long-video publishing',
         description:
-          'Connect a YouTube channel and publish approved Shorts and videos directly. Until then, Facebook and Instagram publishing is active.',
-        points: ['Channel connection and live check', 'Approved video publishing', 'Recorded in publishing history'],
+          'Connect a YouTube channel and publish Shorts and videos directly. Until then, Facebook and Instagram publishing is active.',
+        points: ['Channel connection and live check', 'Scheduled video publishing', 'Recorded in publishing history'],
         note: 'Saved Google integration details are encrypted and safe; channel connection will start from here at launch.',
       },
     ],
@@ -151,7 +151,7 @@ const GROUPS: Array<{
         tagline: 'B2B posts and distributor updates',
         description:
           'Connect a LinkedIn profile or company page to publish B2B posts. Until launch, use Facebook and Instagram.',
-        points: ['Profile / company page connection', 'Approved B2B post publishing', 'Same approval safety rules'],
+        points: ['Profile / company page connection', 'Scheduled B2B post publishing', 'Same review and safety rules'],
         note: 'Saved LinkedIn Client ID / Secret are encrypted and safe.',
       },
     ],
@@ -162,7 +162,7 @@ const LIVE_NOW = [
   { href: '/content', label: 'Content Library', desc: 'Ready content, topics and a simple create form' },
   { href: '/products', label: 'Product Master', desc: 'Manage your product catalog with photos and prices' },
   { href: '/social', label: 'Social Publishing', desc: 'Connect and publish to Facebook Page and Instagram' },
-  { href: '/approvals', label: 'Content Approvals', desc: 'Owner reviews, approves, rejects or requests changes' },
+  { href: '/schedule', label: 'Schedule & Auto-Publish', desc: 'Calendar with day-wise upload counts and automatic publishing' },
   { href: '/analytics', label: 'Analytics', desc: 'Live performance data, no fake numbers' },
   { href: '/settings', label: 'Business Profile & Public Page', desc: 'Business details, catalog, payments and licences with 50+ themes' },
 ];
@@ -193,7 +193,7 @@ export default function ComingSoonPage() {
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-indigo-100 sm:text-base">
               New AI tools, ad platforms and extra connections in one place. These features are being built — they
-              will be directly accessible here at launch. Until then, your content, approval and Facebook/Instagram
+              will be directly accessible here at launch. Until then, your content, scheduling and Facebook/Instagram
               publishing workflow continues to work as before.
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-2 text-xs font-medium">
@@ -204,7 +204,7 @@ export default function ComingSoonPage() {
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" /> Saved keys encrypted &amp; safe
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-white">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" /> Owner approval always required
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" /> Every account sees only its own data
               </span>
             </div>
             <div className="mt-7 flex flex-wrap gap-3">

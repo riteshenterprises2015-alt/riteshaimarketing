@@ -95,6 +95,7 @@ describe('DELETE /api/content/items/:id', () => {
     dbMock.contentItem.findUnique.mockResolvedValue({
       id: ITEM_ID,
       title: 'Live post',
+      createdBy: 'user-1',
       status: 'PUBLISHED',
       publishedContent: [{ id: 'pc-1', status: 'PUBLISHED', externalPostId: 'fb_1' }],
     });
@@ -124,6 +125,7 @@ describe('DELETE /api/content/items/:id', () => {
     dbMock.contentItem.findUnique.mockResolvedValue({
       id: ITEM_ID,
       title: 'Draft post',
+      createdBy: 'user-1',
       format: 'image_post',
       topicId: null,
       status: 'DRAFT',

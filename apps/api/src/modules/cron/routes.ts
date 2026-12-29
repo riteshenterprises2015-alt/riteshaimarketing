@@ -29,8 +29,9 @@ function providedCronSecret(req: Request): string {
  * Vercel Cron (or any external scheduler) calls this with `Authorization: Bearer
  * <CRON_SECRET>` (or `?secret=<CRON_SECRET>`).
  *
- * 1) Sends WhatsApp approval requests for scheduled DRAFT posts coming due.
- * 2) Publishes due posts only when a valid unexpired owner approval exists.
+ * Scheduled content publishes automatically when due — no approval step.
+ * Every run publishes due DRAFT (and legacy APPROVED) posts through each
+ * creator's own active connected account.
  */
 async function handleScheduledPosts(req: Request, res: Response) {
   const secret = env.CRON_SECRET;

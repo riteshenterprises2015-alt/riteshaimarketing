@@ -67,8 +67,8 @@ export default function PublishPanel({ onPublished }: { onPublished?: () => void
     load();
   }, [load]);
 
-  const approvedContent = useMemo(
-    () => contentAll.filter((c) => String(c.status).toUpperCase() === 'APPROVED'),
+  const publishableContent = useMemo(
+    () => contentAll.filter((c) => String(c.status).toUpperCase() !== 'ARCHIVED'),
     [contentAll]
   );
   const eligibleAccounts = useMemo(
@@ -87,7 +87,7 @@ export default function PublishPanel({ onPublished }: { onPublished?: () => void
     setError('');
     setNotice('');
     if (!contentId || !accountId) {
-      setError('Select approved content and one of your connected accounts first.');
+      setError('Select content and one of your connected accounts first.');
       return;
     }
     setPublishing(true);
@@ -123,10 +123,11 @@ export default function PublishPanel({ onPublished }: { onPublished?: () => void
             <Send className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="section-title">Publish Approved Content</h2>
+            <h2 className="section-title">Publish Content Now</h2>
             <p className="mt-0.5 text-sm text-slate-600">
-              Only owner-approved content is published, and only to your connected Facebook / Instagram account.
-              Connect or reconnect accounts on the{' '}
+              Publish your own content immediately to your own connected Facebook Page or Instagram account. Scheduled
+              posts publish automatically at their scheduled time — no approval is needed. Connect or reconnect
+              accounts on the{' '}
               <Link href="/social" className="font-semibold text-brand-700 hover:underline">
                 Social page
               </Link>
@@ -151,7 +152,7 @@ export default function PublishPanel({ onPublished }: { onPublished?: () => void
         <form onSubmit={handlePublish} className="space-y-5">
           <div>
             <label htmlFor="publish-content" className="label">
-              Approved Content *
+              Content to publish *
             </label>
             <select
               id="publish-content"
@@ -160,17 +161,17 @@ export default function PublishPanel({ onPublished }: { onPublished?: () => void
               onChange={(e) => setContentId(e.target.value)}
               disabled={loading}
             >
-              <option value="">{loading ? 'Loading approved content...' : 'Select approved content...'}</option>
-              {approvedContent.map((c) => (
+              <option value="">{loading ? 'Loading content...' : 'Select content...'}</option>
+              {publishableContent.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.title} ({String(c.format || '').replace(/_/g, ' ')})
                   {c.scheduledFor ? ` · scheduled ${new Date(c.scheduledFor).toLocaleString('en-IN')}` : ''}
                 </option>
               ))}
             </select>
-            {!loading && approvedContent.length === 0 && (
+            {!loading && publishableContent.length === 0 && (
               <p className="mt-1.5 text-xs text-amber-700">
-                No approved content yet. Create a post, send it for approval, and get it approved by the owner.{' '}
+                No content yet.{' '}
                 <Link href="/content/items/create" className="font-semibold underline">
                   Create new content
                 </Link>
@@ -227,16 +228,15 @@ export default function PublishPanel({ onPublished }: { onPublished?: () => void
 
           <div className="rounded-xl border border-brand-200 bg-brand-50/70 p-4 text-xs leading-relaxed text-brand-900">
             <p className="mb-1 flex items-center gap-1.5 text-sm font-bold">
-              <ShieldCheck className="h-4 w-4" /> Publishing safety gate
+              <ShieldCheck className="h-4 w-4" /> Direct publishing
             </p>
             <p>
-              Publishing here is immediate and only works when the content is APPROVED and the owner approval matches
-              the exact message, URL, media and platforms.
+              Publishing here is immediate and publishes the latest version of your own content to your own connected
+              account. No approval step is required.
             </p>
             <p className="mt-1.5">
-              For scheduled posting, open the content item, set <strong>Scheduled for</strong>, and send it for
-              approval. Approved scheduled posts auto-publish at the due time; rejected, expired or edited content is
-              never auto-published.
+              For scheduled posting, open the content item, set <strong>Scheduled for</strong>, and save the schedule.
+              Scheduled posts auto-publish at their scheduled time to your own connected account.
             </p>
           </div>
 
@@ -253,7 +253,7 @@ export default function PublishPanel({ onPublished }: { onPublished?: () => void
                 </>
               ) : (
                 <>
-                  <Send className="h-4 w-4" /> Publish Now (Approved Content)
+                  <Send className="h-4 w-4" /> Publish Now
                 </>
               )}
             </button>

@@ -17,9 +17,9 @@ import {
   HelpCircle,
   Image as ImageIcon,
   LayoutGrid,
-  Lock,
   Mail,
   MapPin,
+  MessageSquareQuote,
   Palette,
   Phone,
   Plus,
@@ -42,6 +42,7 @@ import {
   publicBusinessPath,
   slugifyBusinessSlug,
   type BusinessPublicProfile,
+  type BusinessTestimonial,
 } from '@/lib/business-profile';
 import {
   BUSINESS_LAYOUTS,
@@ -105,6 +106,27 @@ const EMPTY_FORM: ProfileForm = {
 
 const MAX_IMAGE_MB = 4;
 const MAX_PHOTOS = 60;
+
+type ProfileTab =
+  | 'business'
+  | 'images'
+  | 'content'
+  | 'licences'
+  | 'payment'
+  | 'social'
+  | 'testimonials'
+  | 'design';
+
+const PROFILE_TABS: Array<{ id: ProfileTab; label: string; icon: any }> = [
+  { id: 'business', label: 'Business Info', icon: Building2 },
+  { id: 'images', label: 'Business Images', icon: Camera },
+  { id: 'content', label: 'Segments, Topics & FAQs', icon: Tags },
+  { id: 'licences', label: 'Licences', icon: FileBadge },
+  { id: 'payment', label: 'Payment', icon: Banknote },
+  { id: 'social', label: 'Social & Contact', icon: Share2 },
+  { id: 'testimonials', label: 'Testimonials', icon: MessageSquareQuote },
+  { id: 'design', label: 'Public Page Design', icon: LayoutGrid },
+];
 
 function normalizeLoaded(profile: any): ProfileForm {
   return {
@@ -292,7 +314,7 @@ function LayoutPreview({ layout, theme }: { layout: BusinessLayoutId; theme: Bus
   );
 }
 
-export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
+export default function BusinessProfileCard() {
   const [form, setForm] = useState<ProfileForm>(EMPTY_FORM);
   const [saved, setSaved] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -310,6 +332,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
   const [themeSearch, setThemeSearch] = useState('');
   const [copied, setCopied] = useState(false);
   const [origin, setOrigin] = useState('');
+  const [tab, setTab] = useState<ProfileTab>('business');
 
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
@@ -384,6 +407,11 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
     setOk('');
   };
 
+  const patchTestimonial = (idx: number, changes: Partial<BusinessTestimonial>) => {
+    const testimonials = form.publicProfile.testimonials.map((t, i) => (i === idx ? { ...t, ...changes } : t));
+    patchPublic({ testimonials });
+  };
+
   const uploadAsset = async (file: File, kind: 'logo' | 'profile_photo' | 'item' | 'photo'): Promise<string> => {
     if (!/^image\/(jpeg|jpg|png|webp|gif)$/i.test(file.type)) {
       throw new Error('Only JPG, PNG, WebP or GIF images can be uploaded.');
@@ -453,12 +481,17 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
     e?.preventDefault();
     setErr('');
     setOk('');
-    if (!isOwner) {
-      setErr('Only the owner can save the business profile.');
-      return;
-    }
     if (!form.businessName.trim()) {
       setErr('Business name is required.');
+      setTab('business');
+      return;
+    }
+    const incompleteTestimonial = form.publicProfile.testimonials.find(
+      (t) => (t.name.trim() || t.text.trim()) && (!t.name.trim() || !t.text.trim())
+    );
+    if (incompleteTestimonial) {
+      setErr('Each testimonial needs both a customer name and review text (or remove the empty one).');
+      setTab('testimonials');
       return;
     }
     setSaving(true);
@@ -505,6 +538,15 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
               .map((l) => ({ name: l.name.trim(), number: l.number.trim() }))
               .filter((l) => l.name || l.number),
           },
+          testimonials: form.publicProfile.testimonials
+            .map((t) => ({
+              ...t,
+              name: t.name.trim(),
+              role: t.role.trim(),
+              text: t.text.trim(),
+              photoUrl: t.photoUrl.trim(),
+            }))
+            .filter((t) => t.name && t.text),
         },
       };
       const res = await api.put<{
@@ -584,14 +626,13 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
     );
   }
 
-  const readOnly = !isOwner;
   const segmentSuggestions = SEGMENTS.map((s) => s.value).filter((v) => !form.businessSegments.includes(v));
   const selectedTheme = getBusinessTheme(form.publicProfile.theme);
   const selectedLayout = getBusinessLayout(form.publicProfile.layout);
 
   return (
     <div id="business-profile" className="bg-white rounded-xl border border-slate-200 shadow-sm scroll-mt-24">
-      <form onSubmit={handleSave}>
+      <form onSubmit={handleSave} noValidate>
         {/* Header */}
         <div className="p-6 border-b border-slate-200">
           <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -601,7 +642,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
               </h2>
               <p className="text-sm text-slate-600 mt-1 max-w-3xl">
                 These details power the AI content generator, the Product Master catalog and your public single-page
-                business website. Products now live in the dedicated{' '}
+                business website. Use the tabs below to edit each section. Products live in the dedicated{' '}
                 <Link href="/products" className="text-brand-700 font-medium hover:underline inline-flex items-center gap-0.5">
                   Product Master <ExternalLink className="w-3 h-3" />
                 </Link>{' '}
@@ -609,11 +650,6 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              {readOnly && (
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200 inline-flex items-center gap-1">
-                  <Lock className="w-3 h-3" /> VIEW ONLY
-                </span>
-              )}
               <span
                 className={`px-2.5 py-1 rounded-full text-xs font-medium border inline-flex items-center gap-1 ${
                   saved
@@ -631,6 +667,37 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
           )}
         </div>
 
+        {/* Section tabs */}
+        <div className="border-b border-slate-200 bg-white px-4 pt-4 sm:px-6">
+          <div
+            role="tablist"
+            aria-label="Business profile sections"
+            className="flex gap-1 overflow-x-auto pb-px"
+          >
+            {PROFILE_TABS.map((t) => {
+              const Icon = t.icon;
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-bp-tab={t.id}
+                  onClick={() => setTab(t.id)}
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-t-lg border-b-2 px-3 py-2.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'border-brand-600 bg-brand-50/60 text-brand-700'
+                      : 'border-transparent text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" /> {t.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="bg-slate-50/60 p-4 sm:p-6 space-y-5">
           {err && (
             <div role="alert" className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2">
@@ -643,7 +710,8 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
             </div>
           )}
 
-          <fieldset disabled={readOnly || saving} className="space-y-5 min-w-0">
+          <fieldset disabled={saving} className="space-y-5 min-w-0">
+            <div className={tab === 'business' ? 'space-y-5' : 'hidden'} data-bp-tab-panel="business">
             {/* 1. Basic info */}
             <section className={sectionCardClass()} data-bp-section="business-info">
               {sectionTitle(<Building2 className="w-4 h-4" />, 'Business Information')}
@@ -801,6 +869,9 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
               </div>
             </section>
 
+            </div>
+
+            <div className={tab === 'images' ? 'space-y-5' : 'hidden'} data-bp-tab-panel="images">
             {/* 3. Logo + profile photo */}
             <section className={sectionCardClass()} data-bp-section="media">
               {sectionTitle(<Camera className="w-4 h-4" />, 'Logo & Profile Photo')}
@@ -824,7 +895,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                   <div key={slot.key} className="rounded-lg border border-slate-200 p-3 bg-slate-50/50">
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <span className="text-xs font-medium text-slate-700">{slot.label}</span>
-                      {slot.value && !readOnly && (
+                      {slot.value && (
                         <button
                           type="button"
                           onClick={() => patch({ [slot.field]: '' } as Partial<ProfileForm>)}
@@ -862,7 +933,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                         />
                         <button
                           type="button"
-                          disabled={readOnly || uploading !== null || saving}
+                          disabled={uploading !== null || saving}
                           onClick={() => slot.inputRef.current?.click()}
                           className="px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 disabled:opacity-50"
                         >
@@ -881,6 +952,86 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
               </div>
             </section>
 
+            {/* 7. Photo gallery */}
+            <section className={sectionCardClass()} data-bp-section="gallery">
+              <div className="flex items-start justify-between gap-2 flex-wrap">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+                      <ImageIcon className="w-4 h-4" />
+                    </span>
+                    Business Photos (gallery)
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                    Photos of your shop, office, team, products or warehouse — displayed in the gallery on your public
+                    business page.
+                  </p>
+                </div>
+                {(
+                  <>
+                    <input
+                      ref={galleryInputRef}
+                      id="bp-gallery-input"
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      className="hidden"
+                      onChange={(e) => void handleGalleryUpload(e.target.files)}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploading !== null || saving}
+                      onClick={() => galleryInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {uploading === 'gallery' ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" />
+                      )}
+                      {uploading === 'gallery' ? 'Uploading...' : 'Upload photos'}
+                    </button>
+                  </>
+                )}
+              </div>
+              {form.photos.length === 0 ? (
+                <p className="text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg p-4 text-center">
+                  No business photos yet.
+                </p>
+              ) : (
+                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3">
+                  {form.photos.map((url, idx) => (
+                    <div
+                      key={`${url}-${idx}`}
+                      className="relative group aspect-square rounded-lg border border-slate-200 bg-white overflow-hidden"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={resolveMediaUrl(url)}
+                        alt={`Business photo ${idx + 1}`}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-cover"
+                      />
+                      {(
+                        <button
+                          type="button"
+                          aria-label={`Remove photo ${idx + 1}`}
+                          onClick={() => patch({ photos: form.photos.filter((_, i) => i !== idx) })}
+                          className="absolute top-1 right-1 p-1 rounded-md bg-white/90 border border-slate-200 text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            </div>
+
+            <div className={tab === 'content' ? 'space-y-5' : 'hidden'} data-bp-tab-panel="content">
             {/* 4. Business segments */}
             <section className={sectionCardClass()} data-bp-section="segments">
               {sectionTitle(
@@ -895,7 +1046,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-brand-50 border border-brand-200 text-xs font-medium text-brand-800"
                   >
                     {seg}
-                    {!readOnly && (
+                    {(
                       <button
                         type="button"
                         aria-label={`Remove segment ${seg}`}
@@ -911,7 +1062,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                   <span className="text-xs text-slate-400">No segments added yet.</span>
                 )}
               </div>
-              {!readOnly && (
+              {(
                 <div className="space-y-2">
                   <div className="flex flex-wrap gap-1.5">
                     {segmentSuggestions.map((seg) => (
@@ -968,7 +1119,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-xs text-slate-800"
                   >
                     {topic}
-                    {!readOnly && (
+                    {(
                       <button
                         type="button"
                         aria-label={`Remove topic ${topic}`}
@@ -982,7 +1133,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                 ))}
                 {form.topics.length === 0 && <span className="text-xs text-slate-400">No topics added yet.</span>}
               </div>
-              {!readOnly && (
+              {(
                 <div className="flex gap-2 max-w-lg">
                   <input
                     id="bp-new-topic"
@@ -1034,7 +1185,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                     the AI team for reference.
                   </p>
                 </div>
-                {!readOnly && (
+                {(
                   <button
                     type="button"
                     onClick={() => patch({ faqs: [...form.faqs, { question: '', answer: '' }] })}
@@ -1055,7 +1206,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                     <div key={idx} className="rounded-lg border border-slate-200 p-3 bg-slate-50/40 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-semibold uppercase text-slate-500">FAQ {idx + 1}</span>
-                        {!readOnly && (
+                        {(
                           <button
                             type="button"
                             onClick={() => patch({ faqs: form.faqs.filter((_, i) => i !== idx) })}
@@ -1095,85 +1246,10 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
               )}
             </section>
 
-            {/* 7. Photo gallery */}
-            <section className={sectionCardClass()} data-bp-section="gallery">
-              <div className="flex items-start justify-between gap-2 flex-wrap">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
-                      <ImageIcon className="w-4 h-4" />
-                    </span>
-                    Business Photos (gallery)
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                    Photos of your shop, office, team, products or warehouse — displayed in the gallery on your public
-                    business page.
-                  </p>
-                </div>
-                {!readOnly && (
-                  <>
-                    <input
-                      ref={galleryInputRef}
-                      id="bp-gallery-input"
-                      type="file"
-                      multiple
-                      accept="image/jpeg,image/png,image/webp,image/gif"
-                      className="hidden"
-                      onChange={(e) => void handleGalleryUpload(e.target.files)}
-                    />
-                    <button
-                      type="button"
-                      disabled={uploading !== null || saving}
-                      onClick={() => galleryInputRef.current?.click()}
-                      className="px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      {uploading === 'gallery' ? (
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Upload className="w-3.5 h-3.5" />
-                      )}
-                      {uploading === 'gallery' ? 'Uploading...' : 'Upload photos'}
-                    </button>
-                  </>
-                )}
-              </div>
-              {form.photos.length === 0 ? (
-                <p className="text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg p-4 text-center">
-                  No business photos yet.
-                </p>
-              ) : (
-                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3">
-                  {form.photos.map((url, idx) => (
-                    <div
-                      key={`${url}-${idx}`}
-                      className="relative group aspect-square rounded-lg border border-slate-200 bg-white overflow-hidden"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={resolveMediaUrl(url)}
-                        alt={`Business photo ${idx + 1}`}
-                        loading="lazy"
-                        decoding="async"
-                        className="w-full h-full object-cover"
-                      />
-                      {!readOnly && (
-                        <button
-                          type="button"
-                          aria-label={`Remove photo ${idx + 1}`}
-                          onClick={() => patch({ photos: form.photos.filter((_, i) => i !== idx) })}
-                          className="absolute top-1 right-1 p-1 rounded-md bg-white/90 border border-slate-200 text-red-600 hover:bg-red-50"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+            </div>
 
             {/* 8. Public business page */}
-            <section className="space-y-5" data-bp-section="public-page">
+            <section className={tab === 'design' ? 'space-y-5' : 'hidden'} data-bp-section="public-page">
               <div className="rounded-xl border border-brand-100 bg-gradient-to-br from-brand-50 via-white to-amber-50 p-4 sm:p-5">
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div className="min-w-0">
@@ -1399,118 +1475,134 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                 </div>
               </div>
 
-              {/* Public page content */}
+            </section>
+            <div className={tab === 'licences' ? 'space-y-5' : 'hidden'} data-bp-section="licences">
+              {/* Licences */}
               <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
-                <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-slate-500" /> Public Page Content
-                </h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-4">
-                  <div className="md:col-span-2">
-                    <FieldLabel htmlFor="bp-public-tagline">Tagline / headline</FieldLabel>
-                    <input
-                      id="bp-public-tagline"
-                      type="text"
-                      value={form.publicProfile.tagline}
-                      onChange={(e) => patchPublic({ tagline: e.target.value })}
-                      placeholder="e.g. Trusted software & billing solutions for growing businesses"
-                      className={smallInput()}
-                    />
-                  </div>
+                <div className="flex items-start justify-between gap-2 flex-wrap">
                   <div>
-                    <FieldLabel htmlFor="bp-public-whatsapp">
-                      <Phone className="w-3 h-3 inline mr-1 -mt-0.5" /> Public contact number (WhatsApp)
-                    </FieldLabel>
-                    <input
-                      id="bp-public-whatsapp"
-                      type="text"
-                      value={form.publicProfile.whatsapp}
-                      onChange={(e) => patchPublic({ whatsapp: e.target.value })}
-                      placeholder="e.g. +91 96049 19747"
-                      className={smallInput()}
-                    />
-                    <p className="text-[11px] text-slate-500 mt-1.5">
-                      Customers can tap the contact button on your public page to chat directly.
+                    <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                      <FileBadge className="w-4 h-4 text-slate-500" /> Licences & Registrations
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Shown on the public page to build customer trust. Leave any field empty if not applicable.
                     </p>
                   </div>
-                  <div>
-                    <FieldLabel htmlFor="bp-public-whatsapp-link">
-                      <UsersIcon className="w-3 h-3 inline mr-1 -mt-0.5" /> Community / group invite link
-                    </FieldLabel>
-                    <input
-                      id="bp-public-whatsapp-link"
-                      type="text"
-                      value={form.publicProfile.whatsappLink}
-                      onChange={(e) => patchPublic({ whatsappLink: e.target.value })}
-                      placeholder="e.g. https://chat.whatsapp.com/..."
-                      className={smallInput()}
-                    />
-                    <p className="text-[11px] text-slate-500 mt-1.5">
-                      Optional link for a group or channel — shown as a Join button.
-                    </p>
-                  </div>
-                  <div>
-                    <FieldLabel htmlFor="bp-public-hours">
-                      <Clock className="w-3 h-3 inline mr-1 -mt-0.5" /> Business hours
-                    </FieldLabel>
-                    <input
-                      id="bp-public-hours"
-                      type="text"
-                      value={form.publicProfile.hours}
-                      onChange={(e) => patchPublic({ hours: e.target.value })}
-                      placeholder="e.g. Mon–Sat: 10:00 AM – 8:00 PM"
-                      className={smallInput()}
-                    />
-                  </div>
-                  <div>
-                    <FieldLabel htmlFor="bp-public-map">
-                      <MapPin className="w-3 h-3 inline mr-1 -mt-0.5" /> Google Maps link
-                    </FieldLabel>
-                    <input
-                      id="bp-public-map"
-                      type="text"
-                      value={form.publicProfile.mapUrl}
-                      onChange={(e) => patchPublic({ mapUrl: e.target.value })}
-                      placeholder="Paste a Google Maps share link (optional)"
-                      className={smallInput()}
-                    />
-                    <p className="text-[11px] text-slate-500 mt-1.5">
-                      Leave empty to open Google Maps with your address from Business Information.
-                    </p>
-                  </div>
+                  {(
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patch({
+                          publicProfile: {
+                            ...form.publicProfile,
+                            licenses: {
+                              ...form.publicProfile.licenses,
+                              otherLicenses: [...form.publicProfile.licenses.otherLicenses, { name: '', number: '' }],
+                            },
+                          },
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add licence
+                    </button>
+                  )}
                 </div>
-              </div>
-
-              {/* Social links */}
-              <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
-                <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                  <Share2 className="w-4 h-4 text-slate-500" /> Social Accounts
-                </h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-4">
                   {(
                     [
-                      ['facebook', 'Facebook'],
-                      ['instagram', 'Instagram'],
-                      ['youtube', 'YouTube'],
-                      ['linkedin', 'LinkedIn'],
-                      ['twitter', 'X / Twitter'],
-                      ['website', 'Other website'],
+                      ['gstin', 'GSTIN'],
+                      ['pan', 'PAN'],
+                      ['fssai', 'FSSAI licence number'],
+                      ['foodLicense', 'Food licence'],
+                      ['drugLicense', 'Drug licence'],
+                      ['tradeLicense', 'Trade licence'],
+                      ['msme', 'MSME / Udyam registration'],
+                      ['shopEstablishment', 'Shop & Establishment registration'],
                     ] as const
                   ).map(([key, label]) => (
                     <div key={key}>
-                      <FieldLabel htmlFor={`bp-social-${key}`}>{label}</FieldLabel>
+                      <FieldLabel htmlFor={`bp-lic-${key}`}>{label}</FieldLabel>
                       <input
-                        id={`bp-social-${key}`}
+                        id={`bp-lic-${key}`}
                         type="text"
-                        value={form.publicProfile.social[key]}
-                        onChange={(e) => patchSocial(key, e.target.value)}
-                        placeholder={`https://...`}
+                        value={form.publicProfile.licenses[key]}
+                        onChange={(e) => patchLicenses(key, e.target.value)}
+                        placeholder={label}
                         className={smallInput()}
                       />
                     </div>
                   ))}
                 </div>
+                {form.publicProfile.licenses.otherLicenses.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-slate-600">Other licences</p>
+                    {form.publicProfile.licenses.otherLicenses.map((lic, idx) => (
+                      <div key={idx} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-center">
+                        <input
+                          type="text"
+                          aria-label={`Other licence ${idx + 1} name`}
+                          value={lic.name}
+                          onChange={(e) => {
+                            const otherLicenses = form.publicProfile.licenses.otherLicenses.slice();
+                            otherLicenses[idx] = { ...otherLicenses[idx], name: e.target.value };
+                            patch({
+                              publicProfile: {
+                                ...form.publicProfile,
+                                licenses: { ...form.publicProfile.licenses, otherLicenses },
+                              },
+                            });
+                          }}
+                          placeholder="Licence name"
+                          className={smallInput()}
+                        />
+                        <input
+                          type="text"
+                          aria-label={`Other licence ${idx + 1} number`}
+                          value={lic.number}
+                          onChange={(e) => {
+                            const otherLicenses = form.publicProfile.licenses.otherLicenses.slice();
+                            otherLicenses[idx] = { ...otherLicenses[idx], number: e.target.value };
+                            patch({
+                              publicProfile: {
+                                ...form.publicProfile,
+                                licenses: { ...form.publicProfile.licenses, otherLicenses },
+                              },
+                            });
+                          }}
+                          placeholder="Licence number"
+                          className={smallInput()}
+                        />
+                        {(
+                          <button
+                            type="button"
+                            aria-label={`Remove other licence ${idx + 1}`}
+                            onClick={() =>
+                              patch({
+                                publicProfile: {
+                                  ...form.publicProfile,
+                                  licenses: {
+                                    ...form.publicProfile.licenses,
+                                    otherLicenses: form.publicProfile.licenses.otherLicenses.filter(
+                                      (_, i) => i !== idx
+                                    ),
+                                  },
+                                },
+                              })
+                            }
+                            className="h-10 px-2.5 rounded-lg border border-slate-200 text-red-600 hover:bg-red-50 inline-flex items-center justify-center"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
+            </div>
 
+            <div className={tab === 'payment' ? 'space-y-5' : 'hidden'} data-bp-section="payment">
               {/* Payment details */}
               <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
                 <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
@@ -1641,130 +1733,241 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                 </div>
               </div>
 
-              {/* Licences */}
+            </div>
+
+            <div className={tab === 'social' ? 'space-y-5' : 'hidden'} data-bp-section="social">
+              {/* Social links */}
               <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
-                <div className="flex items-start justify-between gap-2 flex-wrap">
-                  <div>
-                    <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                      <FileBadge className="w-4 h-4 text-slate-500" /> Licences & Registrations
-                    </h4>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Shown on the public page to build customer trust. Leave any field empty if not applicable.
-                    </p>
-                  </div>
-                  {!readOnly && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        patch({
-                          publicProfile: {
-                            ...form.publicProfile,
-                            licenses: {
-                              ...form.publicProfile.licenses,
-                              otherLicenses: [...form.publicProfile.licenses.otherLicenses, { name: '', number: '' }],
-                            },
-                          },
-                        })
-                      }
-                      className="px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Add licence
-                    </button>
-                  )}
-                </div>
+                <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                  <Share2 className="w-4 h-4 text-slate-500" /> Social Accounts
+                </h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-4">
                   {(
                     [
-                      ['gstin', 'GSTIN'],
-                      ['pan', 'PAN'],
-                      ['fssai', 'FSSAI licence number'],
-                      ['foodLicense', 'Food licence'],
-                      ['drugLicense', 'Drug licence'],
-                      ['tradeLicense', 'Trade licence'],
-                      ['msme', 'MSME / Udyam registration'],
-                      ['shopEstablishment', 'Shop & Establishment registration'],
+                      ['facebook', 'Facebook'],
+                      ['instagram', 'Instagram'],
+                      ['youtube', 'YouTube'],
+                      ['linkedin', 'LinkedIn'],
+                      ['twitter', 'X / Twitter'],
+                      ['website', 'Other website'],
                     ] as const
                   ).map(([key, label]) => (
                     <div key={key}>
-                      <FieldLabel htmlFor={`bp-lic-${key}`}>{label}</FieldLabel>
+                      <FieldLabel htmlFor={`bp-social-${key}`}>{label}</FieldLabel>
                       <input
-                        id={`bp-lic-${key}`}
+                        id={`bp-social-${key}`}
                         type="text"
-                        value={form.publicProfile.licenses[key]}
-                        onChange={(e) => patchLicenses(key, e.target.value)}
-                        placeholder={label}
+                        value={form.publicProfile.social[key]}
+                        onChange={(e) => patchSocial(key, e.target.value)}
+                        placeholder={`https://...`}
                         className={smallInput()}
                       />
                     </div>
                   ))}
                 </div>
-                {form.publicProfile.licenses.otherLicenses.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-xs font-medium text-slate-600">Other licences</p>
-                    {form.publicProfile.licenses.otherLicenses.map((lic, idx) => (
-                      <div key={idx} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-center">
-                        <input
-                          type="text"
-                          aria-label={`Other licence ${idx + 1} name`}
-                          value={lic.name}
-                          onChange={(e) => {
-                            const otherLicenses = form.publicProfile.licenses.otherLicenses.slice();
-                            otherLicenses[idx] = { ...otherLicenses[idx], name: e.target.value };
-                            patch({
-                              publicProfile: {
-                                ...form.publicProfile,
-                                licenses: { ...form.publicProfile.licenses, otherLicenses },
-                              },
-                            });
-                          }}
-                          placeholder="Licence name"
-                          className={smallInput()}
-                        />
-                        <input
-                          type="text"
-                          aria-label={`Other licence ${idx + 1} number`}
-                          value={lic.number}
-                          onChange={(e) => {
-                            const otherLicenses = form.publicProfile.licenses.otherLicenses.slice();
-                            otherLicenses[idx] = { ...otherLicenses[idx], number: e.target.value };
-                            patch({
-                              publicProfile: {
-                                ...form.publicProfile,
-                                licenses: { ...form.publicProfile.licenses, otherLicenses },
-                              },
-                            });
-                          }}
-                          placeholder="Licence number"
-                          className={smallInput()}
-                        />
-                        {!readOnly && (
+              </div>
+
+              {/* Public page content */}
+              <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+                <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-slate-500" /> Public Page Content
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-4">
+                  <div className="md:col-span-2">
+                    <FieldLabel htmlFor="bp-public-tagline">Tagline / headline</FieldLabel>
+                    <input
+                      id="bp-public-tagline"
+                      type="text"
+                      value={form.publicProfile.tagline}
+                      onChange={(e) => patchPublic({ tagline: e.target.value })}
+                      placeholder="e.g. Trusted software & billing solutions for growing businesses"
+                      className={smallInput()}
+                    />
+                  </div>
+                  <div>
+                    <FieldLabel htmlFor="bp-public-whatsapp">
+                      <Phone className="w-3 h-3 inline mr-1 -mt-0.5" /> Public contact number (WhatsApp)
+                    </FieldLabel>
+                    <input
+                      id="bp-public-whatsapp"
+                      type="text"
+                      value={form.publicProfile.whatsapp}
+                      onChange={(e) => patchPublic({ whatsapp: e.target.value })}
+                      placeholder="e.g. +91 96049 19747"
+                      className={smallInput()}
+                    />
+                    <p className="text-[11px] text-slate-500 mt-1.5">
+                      Customers can tap the contact button on your public page to chat directly.
+                    </p>
+                  </div>
+                  <div>
+                    <FieldLabel htmlFor="bp-public-whatsapp-link">
+                      <UsersIcon className="w-3 h-3 inline mr-1 -mt-0.5" /> Community / group invite link
+                    </FieldLabel>
+                    <input
+                      id="bp-public-whatsapp-link"
+                      type="text"
+                      value={form.publicProfile.whatsappLink}
+                      onChange={(e) => patchPublic({ whatsappLink: e.target.value })}
+                      placeholder="e.g. https://chat.whatsapp.com/..."
+                      className={smallInput()}
+                    />
+                    <p className="text-[11px] text-slate-500 mt-1.5">
+                      Optional link for a group or channel — shown as a Join button.
+                    </p>
+                  </div>
+                  <div>
+                    <FieldLabel htmlFor="bp-public-hours">
+                      <Clock className="w-3 h-3 inline mr-1 -mt-0.5" /> Business hours
+                    </FieldLabel>
+                    <input
+                      id="bp-public-hours"
+                      type="text"
+                      value={form.publicProfile.hours}
+                      onChange={(e) => patchPublic({ hours: e.target.value })}
+                      placeholder="e.g. Mon–Sat: 10:00 AM – 8:00 PM"
+                      className={smallInput()}
+                    />
+                  </div>
+                  <div>
+                    <FieldLabel htmlFor="bp-public-map">
+                      <MapPin className="w-3 h-3 inline mr-1 -mt-0.5" /> Google Maps link
+                    </FieldLabel>
+                    <input
+                      id="bp-public-map"
+                      type="text"
+                      value={form.publicProfile.mapUrl}
+                      onChange={(e) => patchPublic({ mapUrl: e.target.value })}
+                      placeholder="Paste a Google Maps share link (optional)"
+                      className={smallInput()}
+                    />
+                    <p className="text-[11px] text-slate-500 mt-1.5">
+                      Leave empty to open Google Maps with your address from Business Information.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+
+            <div className={tab === 'testimonials' ? 'space-y-5' : 'hidden'} data-bp-section="testimonials">
+              <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+                <div className="flex items-start justify-between gap-2 flex-wrap">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                      <MessageSquareQuote className="w-4 h-4 text-slate-500" /> Customer Testimonials
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Show reviews and feedback from your customers on the public business page. Up to 30 testimonials.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={form.publicProfile.testimonials.length >= 30}
+                    onClick={() =>
+                      patchPublic({
+                        testimonials: [
+                          ...form.publicProfile.testimonials,
+                          { name: '', role: '', text: '', rating: 0, photoUrl: '' },
+                        ],
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1 disabled:opacity-50"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add testimonial
+                  </button>
+                </div>
+                {form.publicProfile.testimonials.length === 0 ? (
+                  <p className="text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg p-4 text-center">
+                    No testimonials yet. Add customer reviews with a name, rating and short feedback.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {form.publicProfile.testimonials.map((t, idx) => (
+                      <div key={idx} className="rounded-lg border border-slate-200 p-3 bg-slate-50/40 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold uppercase text-slate-500">Testimonial {idx + 1}</span>
                           <button
                             type="button"
-                            aria-label={`Remove other licence ${idx + 1}`}
                             onClick={() =>
-                              patch({
-                                publicProfile: {
-                                  ...form.publicProfile,
-                                  licenses: {
-                                    ...form.publicProfile.licenses,
-                                    otherLicenses: form.publicProfile.licenses.otherLicenses.filter(
-                                      (_, i) => i !== idx
-                                    ),
-                                  },
-                                },
+                              patchPublic({
+                                testimonials: form.publicProfile.testimonials.filter((_, i) => i !== idx),
                               })
                             }
-                            className="h-10 px-2.5 rounded-lg border border-slate-200 text-red-600 hover:bg-red-50 inline-flex items-center justify-center"
+                            className="text-xs text-red-600 hover:underline inline-flex items-center gap-1"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-3.5 h-3.5" /> Remove
                           </button>
-                        )}
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <div>
+                            <FieldLabel htmlFor={'bp-testimonial-name-' + idx}>Customer name</FieldLabel>
+                            <input
+                              id={'bp-testimonial-name-' + idx}
+                              type="text"
+                              value={t.name}
+                              onChange={(e) => patchTestimonial(idx, { name: e.target.value })}
+                              placeholder="e.g. Rajesh Sharma"
+                              className={smallInput()}
+                            />
+                          </div>
+                          <div>
+                            <FieldLabel htmlFor={'bp-testimonial-role-' + idx}>Role / business (optional)</FieldLabel>
+                            <input
+                              id={'bp-testimonial-role-' + idx}
+                              type="text"
+                              value={t.role}
+                              onChange={(e) => patchTestimonial(idx, { role: e.target.value })}
+                              placeholder="e.g. Retail shop owner, Indore"
+                              className={smallInput()}
+                            />
+                          </div>
+                          <div className="md:col-span-2">
+                            <FieldLabel htmlFor={'bp-testimonial-text-' + idx}>Review</FieldLabel>
+                            <textarea
+                              id={'bp-testimonial-text-' + idx}
+                              rows={2}
+                              value={t.text}
+                              onChange={(e) => patchTestimonial(idx, { text: e.target.value })}
+                              placeholder="What did the customer say about your products or service?"
+                              className={smallTextarea()}
+                            />
+                          </div>
+                          <div>
+                            <FieldLabel htmlFor={'bp-testimonial-rating-' + idx}>Rating</FieldLabel>
+                            <select
+                              id={'bp-testimonial-rating-' + idx}
+                              value={String(t.rating)}
+                              onChange={(e) => patchTestimonial(idx, { rating: Number(e.target.value) || 0 })}
+                              className={smallInput()}
+                            >
+                              <option value="0">No rating</option>
+                              <option value="5">5 stars - Excellent</option>
+                              <option value="4">4 stars - Very good</option>
+                              <option value="3">3 stars - Good</option>
+                              <option value="2">2 stars - Fair</option>
+                              <option value="1">1 star - Poor</option>
+                            </select>
+                          </div>
+                          <div>
+                            <FieldLabel htmlFor={'bp-testimonial-photo-' + idx}>Photo URL (optional)</FieldLabel>
+                            <input
+                              id={'bp-testimonial-photo-' + idx}
+                              type="text"
+                              value={t.photoUrl}
+                              onChange={(e) => patchTestimonial(idx, { photoUrl: e.target.value })}
+                              placeholder="https://..."
+                              className={smallInput()}
+                            />
+                          </div>
+                        </div>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
-            </section>
+            </div>
+
           </fieldset>
         </div>
 
@@ -1772,21 +1975,18 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
         <div className="sticky bottom-0 z-20 p-4 sm:px-6 border-t border-slate-200 bg-white/95 backdrop-blur rounded-b-xl shadow-[0_-8px_24px_-18px_rgba(15,23,42,0.35)] flex items-center justify-between gap-3 flex-wrap">
           <p className="text-xs text-slate-500 flex items-center gap-1.5">
             <UserIcon className="w-3.5 h-3.5" />
-            {readOnly
-              ? 'Only the owner can manage the business profile.'
-              : 'Saving updates the business profile, public page settings and AI generation context. Products are managed in Product Master.'}
+            Saving updates the business profile, public page settings and AI generation context. Products are managed in
+            Product Master.
           </p>
-          {!readOnly && (
-            <button
-              id="bp-save-btn"
-              type="submit"
-              disabled={saving || uploading !== null}
-              className="h-10 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
-            >
-              {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              {saving ? 'Saving...' : dirty ? 'Save business profile' : 'Save changes'}
-            </button>
-          )}
+          <button
+            id="bp-save-btn"
+            type="submit"
+            disabled={saving || uploading !== null}
+            className="h-10 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+          >
+            {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            {saving ? 'Saving...' : dirty ? 'Save business profile' : 'Save changes'}
+          </button>
         </div>
       </form>
     </div>

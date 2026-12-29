@@ -1,14 +1,18 @@
 /**
  * Business Profile, Product Master + Business Assets API.
  *
- * GET    /api/settings/business-profile             any signed-in user (AI Generator + Settings read it)
- * PUT    /api/settings/business-profile             owner-only (single-row upsert)
- * GET    /api/settings/business-profile/products    any signed-in user (Product Master list)
- * PUT    /api/settings/business-profile/products    owner-only (Product Master bulk save)
+ * Every signed-in user reads and edits ONLY their own business profile,
+ * products and assets (per-user isolation). The business OWNER additionally
+ * keeps access to the legacy unowned profile row.
+ *
+ * GET    /api/settings/business-profile             signed-in user (own profile)
+ * PUT    /api/settings/business-profile             signed-in user (own profile upsert)
+ * GET    /api/settings/business-profile/products    signed-in user (own Product Master list)
+ * PUT    /api/settings/business-profile/products    signed-in user (own Product Master bulk save)
  * GET    /api/public/business-profile[/:slug]       public single-page business website data
- * POST   /api/settings/business-profile/assets      owner-only multipart upload (logo/photo/item/gallery)
+ * POST   /api/settings/business-profile/assets      signed-in user multipart upload (logo/photo/item/gallery)
  * GET    /api/settings/business-profile/assets/:id  public byte stream for <img src> (random UUID)
- * DELETE /api/settings/business-profile/assets/:id  owner-only cleanup
+ * DELETE /api/settings/business-profile/assets/:id  owner of the asset (or OWNER for legacy rows)
  */
 import { Router, Request, Response } from 'express';
 import { randomUUID } from 'crypto';
@@ -130,6 +134,14 @@ const PublicLicensesSchema = z
     otherLicenses: [],
   });
 
+const PublicTestimonialSchema = z.object({
+  name: trimmed(120),
+  role: trimmed(160),
+  text: trimmed(1500),
+  rating: z.number().min(0).max(5).optional().default(0),
+  photoUrl: trimmed(1000),
+});
+
 const PublicProfileSchema = z
   .object({
     slug: trimmed(80),
@@ -143,6 +155,7 @@ const PublicProfileSchema = z
     social: PublicSocialSchema,
     payment: PublicPaymentSchema,
     licenses: PublicLicensesSchema,
+    testimonials: z.array(PublicTestimonialSchema).max(30).optional().default([]),
   })
   .optional();
 
@@ -259,14 +272,34 @@ function toPublicBusinessPayload(profile: BusinessProfileData, slug: string) {
   };
 }
 
+/**
+ * Find the profile row a signed-in user is allowed to edit: always their own
+ * row; the business OWNER may also edit the legacy (unowned) row.
+ */
+async function findOwnedProfile(user: { id: string; role: string }) {
+  const own = await db.businessProfile.findFirst({
+    where: { userId: user.id },
+    orderBy: { updatedAt: 'desc' },
+  });
+  if (own) return own;
+  if (String(user.role || '').toUpperCase() === 'OWNER') {
+    return db.businessProfile.findFirst({
+      where: { userId: null },
+      orderBy: { updatedAt: 'desc' },
+    });
+  }
+  return null;
+}
+
 // ============================================================================
-// GET /api/settings/business-profile — any authenticated user
+// GET /api/settings/business-profile — any authenticated user (own profile)
 // ============================================================================
 router.get(
   '/settings/business-profile',
   authenticate,
-  async (_req: Request, res: Response) => {
-    const loaded = await getBusinessProfile();
+  async (req: Request, res: Response) => {
+    const user = (req as AuthenticatedRequest).user!;
+    const loaded = await getBusinessProfile(user.id, user.role);
     res.json({
       profile: loaded.profile,
       saved: loaded.saved,
@@ -277,13 +310,13 @@ router.get(
 );
 
 // ============================================================================
-// PUT /api/settings/business-profile — owner-only single-row save
+// PUT /api/settings/business-profile — save the signed-in user's own profile
 // ============================================================================
 router.put(
   '/settings/business-profile',
   authenticate,
-  authorize('owner'),
   async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
     const parsed = BusinessProfileSchema.safeParse(req.body || {});
     if (!parsed.success) {
       return res.status(400).json({
@@ -293,8 +326,34 @@ router.put(
     }
     const input = parsed.data;
 
-    const existing = await db.businessProfile.findFirst({ orderBy: { updatedAt: 'desc' } });
-    const publicProfile = normalizePublicProfileInput(input.publicProfile);
+    const existing = await findOwnedProfile(user);
+    let publicProfile = normalizePublicProfileInput(input.publicProfile);
+
+    // Public slugs must stay unique across users so nobody can overwrite another
+    // user's public business page. On collision, suffix -2, -3, ... automatically.
+    try {
+      const otherRows = await db.businessProfile.findMany({
+        where: existing ? { id: { not: existing.id } } : {},
+        select: { id: true, businessName: true, publicProfile: true, userId: true },
+      });
+      const candidateProfile = publicProfile ?? parsePublicProfile(existing?.publicProfile);
+      const baseSlug = resolvePublicSlug({
+        businessName: input.businessName,
+        publicProfile: candidateProfile,
+      });
+      const otherSlugs = new Set(
+        otherRows.map((r) => resolvePublicSlug(serializeBusinessProfile(r)))
+      );
+      if (otherSlugs.has(baseSlug)) {
+        let uniqueSlug = baseSlug;
+        let n = 2;
+        while (otherSlugs.has(uniqueSlug)) uniqueSlug = `${baseSlug}-${n++}`;
+        publicProfile = { ...candidateProfile, slug: uniqueSlug };
+      }
+    } catch {
+      // Slug uniqueness check is best-effort (DB/mocks without findMany).
+    }
+
     const items =
       input.items !== undefined
         ? input.items.map((item) => normalizeProductItem(item))
@@ -328,7 +387,7 @@ router.put(
 
     const saved = existing
       ? await db.businessProfile.update({ where: { id: existing.id }, data })
-      : await db.businessProfile.create({ data });
+      : await db.businessProfile.create({ data: { ...data, userId: user.id } });
 
     const normalizedSaved = serializeBusinessProfile(saved);
 
@@ -369,8 +428,9 @@ router.put(
 router.get(
   '/settings/business-profile/products',
   authenticate,
-  async (_req: Request, res: Response) => {
-    const loaded = await getBusinessProfile();
+  async (req: Request, res: Response) => {
+    const user = (req as AuthenticatedRequest).user!;
+    const loaded = await getBusinessProfile(user.id, user.role);
     res.json({
       items: loaded.profile.items,
       saved: loaded.saved,
@@ -382,8 +442,8 @@ router.get(
 router.put(
   '/settings/business-profile/products',
   authenticate,
-  authorize('owner'),
   async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
     const parsed = z.object({ items: ProductItemsSchema }).safeParse(req.body || {});
     if (!parsed.success) {
       return res.status(400).json({
@@ -393,7 +453,7 @@ router.put(
     }
     const items = parsed.data.items.map((item) => normalizeProductItem(item));
 
-    const existing = await db.businessProfile.findFirst({ orderBy: { updatedAt: 'desc' } });
+    const existing = await findOwnedProfile(user);
     const saved = existing
       ? await db.businessProfile.update({ where: { id: existing.id }, data: { items } })
       : await db.businessProfile.create({
@@ -402,6 +462,7 @@ router.put(
             businessType: 'Business',
             location: 'India',
             items,
+            userId: user.id,
           },
         });
 
@@ -430,31 +491,53 @@ router.put(
 router.get(
   ['/public/business-profile', '/public/business-profile/:slug'],
   async (req: Request, res: Response) => {
-    const loaded = await getBusinessProfile();
-    if (!loaded.saved) {
+    const requested = String(req.params.slug || '').trim().toLowerCase();
+    const delegate: any = db.businessProfile;
+    let row: any = null;
+    if (requested && typeof delegate.findMany === 'function') {
+      // Match the slug across every user's profile (slugs are globally unique
+      // by convention: first match in most-recently-updated order wins).
+      const rows = await delegate.findMany({ orderBy: { updatedAt: 'desc' } });
+      row = (rows || []).find((r: any) => resolvePublicSlug(serializeBusinessProfile(r)) === requested) || null;
+    }
+    if (!row) {
+      if (requested) {
+        const candidate = await db.businessProfile.findFirst({ orderBy: { updatedAt: 'desc' } });
+        if (candidate && resolvePublicSlug(serializeBusinessProfile(candidate)) === requested) {
+          row = candidate;
+        }
+      } else {
+        // No slug given: keep pointing at the original (legacy owner) business page.
+        row =
+          (await db.businessProfile.findFirst({
+            where: { userId: null },
+            orderBy: { updatedAt: 'desc' },
+          })) || (await db.businessProfile.findFirst({ orderBy: { updatedAt: 'desc' } }));
+      }
+    }
+    if (!row) {
       return res.status(404).json({ error: 'Business profile is not published yet.' });
     }
-    const slug = resolvePublicSlug(loaded.profile);
-    const requested = String(req.params.slug || '').trim().toLowerCase();
+    const profile = serializeBusinessProfile(row);
+    const slug = resolvePublicSlug(profile);
     if (requested && requested !== slug) {
       return res.status(404).json({ error: 'Business profile not found.' });
     }
     res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     res.json({
-      business: toPublicBusinessPayload(loaded.profile, slug),
+      business: toPublicBusinessPayload(profile, slug),
       slug,
-      updatedAt: loaded.updatedAt,
+      updatedAt: row.updatedAt ? new Date(row.updatedAt).toISOString() : null,
     });
   }
 );
 
 // ============================================================================
-// POST /api/settings/business-profile/assets — owner-only image upload
+// POST /api/settings/business-profile/assets — signed-in user image upload
 // ============================================================================
 router.post(
   '/settings/business-profile/assets',
   authenticate,
-  authorize('owner'),
   async (req: AuthenticatedRequest, res: Response) => {
     const uploadState: { error: string | null } = { error: null };
     await new Promise<void>((resolve) => {
@@ -546,17 +629,23 @@ router.get('/settings/business-profile/assets/:id', async (req: Request, res: Re
 });
 
 // ============================================================================
-// DELETE /api/settings/business-profile/assets/:id — owner-only cleanup
+// DELETE /api/settings/business-profile/assets/:id — own asset cleanup
 // ============================================================================
 router.delete(
   '/settings/business-profile/assets/:id',
   authenticate,
-  authorize('owner'),
   async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
     const id = String(req.params.id || '');
     if (!UUID_RE.test(id)) return res.status(404).json({ error: 'Asset not found' });
     const existing = await db.businessAsset.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Asset not found' });
+    const isOwner = String(user.role || '').toUpperCase() === 'OWNER';
+    const canDelete =
+      existing.createdBy === user.id || (!existing.createdBy && isOwner);
+    if (!canDelete) {
+      return res.status(403).json({ error: 'This image belongs to another user and cannot be deleted.' });
+    }
     await db.businessAsset.delete({ where: { id } });
     await db.auditLog.create({
       data: {

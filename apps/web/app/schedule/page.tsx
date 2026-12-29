@@ -17,7 +17,6 @@ import {
   Pencil,
   RefreshCw,
   Send,
-  ShieldCheck,
   BarChart3,
   AlertTriangle,
   FileEdit,
@@ -27,7 +26,6 @@ import { api } from '@/lib/api';
 import { formatLabel, statusInfo } from '@/lib/content-options';
 import PublishPanel from '@/components/schedule/PublishPanel';
 import HistoryPanel from '@/components/schedule/HistoryPanel';
-import ApprovalsPanel from '@/components/schedule/ApprovalsPanel';
 import {
   formatDateTime,
   formatTime,
@@ -60,13 +58,12 @@ interface ScheduleResponse {
 
 const EMPTY_SUMMARY: ScheduleSummary = { live: 0, upcoming: 0, duePending: 0 };
 
-type ScheduleTabKey = 'schedule' | 'publish' | 'history' | 'approvals';
+type ScheduleTabKey = 'schedule' | 'publish' | 'history';
 
 const SCHEDULE_TABS: Array<{ key: ScheduleTabKey; label: string; icon: any }> = [
   { key: 'schedule', label: 'Schedule', icon: CalendarClock },
   { key: 'publish', label: 'Publish', icon: Send },
   { key: 'history', label: 'History', icon: History },
-  { key: 'approvals', label: 'Approvals', icon: ShieldCheck },
 ];
 
 /** Normalise URL ?tab= / legacy hashes (#publish, #history) into a tab key. */
@@ -76,7 +73,8 @@ function tabFromLocation(search: string, hash: string): { tab: ScheduleTabKey; h
   const cleanHash = hash.replace(/^#/, '').toLowerCase();
   if (raw === 'publish' || cleanHash === 'publish') return { tab: 'publish', hash: '' };
   if (raw === 'history' || cleanHash === 'history') return { tab: 'history', hash: '' };
-  if (raw === 'approvals' || cleanHash === 'approvals') return { tab: 'approvals', hash: '' };
+  // Approvals were removed: old links now open the Schedule tab.
+  if (raw === 'approvals' || cleanHash === 'approvals') return { tab: 'schedule', hash: '' };
   if (raw === 'schedule') return { tab: 'schedule', hash: cleanHash };
   // Legacy links from Social: /social#history or /social#publish redirect here as /schedule?tab=...
   return { tab: 'schedule', hash: cleanHash };
@@ -166,7 +164,7 @@ export default function SchedulePage() {
     load();
   }, [load]);
 
-  // Open the tab requested via ?tab= or legacy hash (#publish / #history / #approvals).
+  // Open the tab requested via ?tab= or legacy hash (#publish / #history).
   useEffect(() => {
     const applyLocation = () => {
       const { tab: nextTab } = tabFromLocation(window.location.search, window.location.hash);
@@ -271,7 +269,7 @@ export default function SchedulePage() {
     {
       key: 'upcoming',
       label: 'Upcoming',
-      hint: 'Scheduled for the coming days',
+      hint: 'Scheduled — publishes automatically',
       value: stats.upcoming ?? localSummary.upcoming,
       tone: 'hover:border-brand-300 hover:bg-brand-50/60',
       valueTone: 'text-brand-700',
@@ -280,7 +278,7 @@ export default function SchedulePage() {
     {
       key: 'due',
       label: 'Due pending',
-      hint: 'Past due, not live yet',
+      hint: 'Past due — auto-publishing or needs attention',
       value: stats.duePending ?? localSummary.duePending,
       tone: 'hover:border-amber-300 hover:bg-amber-50/60',
       valueTone: 'text-amber-700',
@@ -324,7 +322,7 @@ export default function SchedulePage() {
 
   /**
    * Inline correction from a platform preview. Saves via the edit endpoint
-   * (which clears earlier approval and, for live posts, starts a new DRAFT
+   * (which resets the item to DRAFT and, for live posts, starts a new DRAFT revision
    * revision) and refreshes the board. Errors bubble up to the inline editor.
    */
   const quickEdit = async (itemId: string, patch: Record<string, any>) => {
@@ -370,6 +368,35 @@ export default function SchedulePage() {
     }
   };
 
+  // Day-wise upload counts for the days of the currently visible month.
+  const monthUploads = useMemo(() => {
+    const entries: Array<{
+      key: string;
+      date: Date;
+      count: number;
+      scheduled: number;
+      published: number;
+    }> = [];
+    for (const cell of cells) {
+      if (!cell.inMonth) continue;
+      const dayItems = itemsByDay.get(cell.key) || [];
+      if (dayItems.length === 0) continue;
+      const published = dayItems.filter((it) => it.status === 'PUBLISHED' && Boolean(it.publishedAt)).length;
+      entries.push({
+        key: cell.key,
+        date: cell.date,
+        count: dayItems.length,
+        scheduled: dayItems.length - published,
+        published,
+      });
+    }
+    return entries;
+  }, [cells, itemsByDay]);
+  const monthUploadTotal = useMemo(
+    () => monthUploads.reduce((sum, entry) => sum + entry.count, 0),
+    [monthUploads]
+  );
+
   const selectedDate = new Date(`${selectedKey}T00:00:00`);
 
   return (
@@ -386,8 +413,8 @@ export default function SchedulePage() {
               <CalendarClock className="w-6 h-6 text-brand-600" /> Schedule &amp; Publishing
             </h1>
             <p className="page-subtitle max-w-2xl">
-              Plan posts on the calendar, publish approved content, review publishing history and approve team
-              requests — all in one place.
+              Plan posts on the calendar, see how many uploads are scheduled each day, publish on demand and review
+              publishing history. Scheduled posts publish automatically at their scheduled time — no approval needed.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -422,7 +449,7 @@ export default function SchedulePage() {
           </div>
         )}
 
-        {/* Section tabs: Schedule (calendar) · Publish · History · Approvals */}
+        {/* Section tabs: Schedule (calendar) · Publish · History */}
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div
             className="inline-flex flex-wrap gap-1 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm"
@@ -463,7 +490,6 @@ export default function SchedulePage() {
           <PublishPanel onPublished={() => setHistoryReloadKey((k) => k + 1)} />
         )}
         {tab === 'history' && <HistoryPanel reloadKey={historyReloadKey} />}
-        {tab === 'approvals' && <ApprovalsPanel />}
 
         {tab === 'schedule' && (
           <>
@@ -573,6 +599,15 @@ export default function SchedulePage() {
                           >
                             {date.getDate()}
                           </span>
+                          {dayItems.length > 0 && (
+                            <span
+                              data-calendar-count={key}
+                              className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 border border-brand-200"
+                              title={`${dayItems.length} ${dayItems.length === 1 ? 'upload' : 'uploads'} on this day`}
+                            >
+                              {dayItems.length} {dayItems.length === 1 ? 'upload' : 'uploads'}
+                            </span>
+                          )}
                           {dayItems.length > 3 && (
                             <span className="text-[10px] font-semibold text-slate-500">+{dayItems.length - 3} more</span>
                           )}
@@ -610,10 +645,55 @@ export default function SchedulePage() {
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3 text-[11px] text-slate-600 border-t border-slate-200 bg-slate-50/60">
               <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-green-400 border border-green-500" /> Live</span>
-              <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-blue-300 border border-blue-400" /> Approved / scheduled</span>
+              <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-blue-300 border border-blue-400" /> Scheduled — auto-publishes</span>
               <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-sky-300 border border-sky-400" /> Draft scheduled</span>
-              <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-amber-300 border border-amber-400" /> Waiting for approval</span>
+              <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-amber-300 border border-amber-400" /> Due — publishing</span>
               <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-red-300 border border-red-400" /> Failed / rejected</span>
+            </div>
+
+            {/* Day-wise upload counts for the visible month */}
+            <div className="border-t border-slate-200 p-4" data-daywise-counts>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Uploads by day — {MONTH_NAMES[monthCursor.getMonth()]} {monthCursor.getFullYear()}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {monthUploads.length} {monthUploads.length === 1 ? 'day' : 'days'} with uploads · {monthUploadTotal}{' '}
+                  {monthUploadTotal === 1 ? 'post' : 'posts'} in total
+                </p>
+              </div>
+              {monthUploads.length === 0 ? (
+                <p className="text-xs text-slate-500">No posts scheduled or published this month yet.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {monthUploads.map((entry) => (
+                    <button
+                      key={entry.key}
+                      type="button"
+                      data-daywise-count={entry.key}
+                      onClick={() => selectDay(entry.date)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                        entry.key === selectedKey
+                          ? 'border-brand-400 bg-brand-50 text-brand-800'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:bg-brand-50/60'
+                      }`}
+                    >
+                      {entry.date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                      <span className="rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        {entry.count}
+                      </span>
+                      {entry.scheduled > 0 && (
+                        <span className="text-[10px] font-medium text-slate-500">
+                          {entry.scheduled} scheduled{entry.published > 0 ? ` · ${entry.published} live` : ''}
+                        </span>
+                      )}
+                      {entry.scheduled === 0 && entry.published > 0 && (
+                        <span className="text-[10px] font-medium text-emerald-600">live</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -697,9 +777,9 @@ export default function SchedulePage() {
                                     <strong>{formatDateTime(item.scheduledFor)}</strong>
                                   </p>
                                 )}
-                                {item.scheduledFor && item.status === 'APPROVED' && (
-                                  <p className="text-[11px] text-green-700">
-                                    Approved — auto-publishes at this time, no second approval needed.
+                                {item.scheduledFor && item.status !== 'PUBLISHED' && (
+                                  <p className="text-[11px] text-blue-700">
+                                    Auto-publishes at the scheduled time — no approval needed.
                                   </p>
                                 )}
                                 {item.publishedAt && (
@@ -763,8 +843,8 @@ export default function SchedulePage() {
                           <div className="border-t border-slate-200 bg-slate-50/70 p-4 space-y-3" data-schedule-previews={item.id}>
                             <p className="text-xs text-slate-600">
                               Live look for every target platform. Use <strong>Correct here</strong> on a card to fix the
-                              text inline — saving clears earlier approval (and on a live post creates a new DRAFT version)
-                              so the corrected post is approved again before publishing.
+                              text inline — saving updates the post (and on a live post creates a new DRAFT version). The
+                              corrected post will publish automatically at its scheduled time.
                             </p>
                             <PlatformPreviewGrid
                               item={item}
@@ -788,9 +868,8 @@ export default function SchedulePage() {
             <div>
               <h2 className="text-base font-semibold text-slate-900">Unscheduled drafts ({unscheduled.length})</h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                Pick a date and time to put a draft on the calendar. Scheduling sends an approval request to the
-                owner. Once the owner approves, the post goes live automatically at the scheduled date and time — no
-                second approval is needed.
+                Pick a date and time to put a draft on the calendar. The post publishes automatically at the
+                scheduled date and time — no approval is needed.
               </p>
             </div>
           </div>
@@ -861,7 +940,7 @@ export default function SchedulePage() {
                         ) : (
                           <CalendarClock className="w-3.5 h-3.5" />
                         )}
-                        Schedule &amp; send for approval
+                        Schedule post
                       </button>
                       <Link
                         href={`/content/items/${item.id}`}

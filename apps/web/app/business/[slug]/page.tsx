@@ -24,6 +24,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Star,
   Users,
   X,
 } from 'lucide-react';
@@ -584,6 +585,58 @@ export default function PublicBusinessPage() {
                   </div>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {profile && profile.testimonials.length > 0 && (
+          <div id="biz-testimonials" className="biz-card p-5 sm:p-6" data-public-testimonials>
+            <h3 className="flex items-center gap-2 text-base font-bold">
+              <Star className="biz-primary-text h-4 w-4" /> Customer Testimonials
+            </h3>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {profile.testimonials.map((t, idx) => (
+                <figure
+                  key={idx}
+                  className="flex flex-col gap-2 rounded-xl border p-4"
+                  style={{ borderColor: 'var(--bp-line)', backgroundColor: 'var(--bp-soft)' }}
+                >
+                  {t.rating > 0 && (
+                    <div className="flex gap-0.5" aria-label={t.rating + ' out of 5 stars'}>
+                      {Array.from({ length: 5 }).map((_, i) => (
+                        <Star
+                          key={i}
+                          className={'h-3.5 w-3.5 ' + (i < t.rating ? 'fill-current biz-primary-text' : 'opacity-25')}
+                        />
+                      ))}
+                    </div>
+                  )}
+                  <blockquote className="text-sm leading-relaxed" style={{ color: 'var(--bp-text)' }}>
+                    {t.text}
+                  </blockquote>
+                  <figcaption className="mt-auto flex items-center gap-2 pt-2">
+                    {t.photoUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={resolvePublicMedia(t.photoUrl)}
+                        alt={t.name || 'Customer'}
+                        className="h-8 w-8 shrink-0 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+                        style={{ backgroundColor: 'var(--bp-chip-bg)', color: 'var(--bp-text)' }}
+                      >
+                        {initialOf(t.name || 'Customer')}
+                      </span>
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold">{t.name}</p>
+                      {t.role && <p className="biz-muted truncate text-[11px]">{t.role}</p>}
+                    </div>
+                  </figcaption>
+                </figure>
+              ))}
             </div>
           </div>
         )}

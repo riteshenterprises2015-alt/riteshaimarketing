@@ -123,16 +123,16 @@ export default function LoginPage() {
             </Link>
 
             <h2 className="mt-10 font-display text-3xl font-extrabold leading-tight">
-              Content, approval and publishing — all in one place.
+              Content, scheduling and publishing — all in one place.
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-indigo-100/85">
-              Facebook and Instagram publishing, owner approval and live analytics — all with owner oversight.
+              Facebook and Instagram publishing, automatic scheduled posts and live analytics — in your own private workspace.
             </p>
           </div>
 
           <div className="relative mt-10 space-y-2.5 text-xs font-medium text-indigo-50">
             <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 backdrop-blur">
-              <ShieldAlert className="h-3.5 w-3.5 text-amber-200" /> Owner-approved publishing only
+              <ShieldAlert className="h-3.5 w-3.5 text-amber-200" /> Private per-user data
             </p>
             <p className="flex items-center gap-2 text-indigo-100/80">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" /> Real data, no fake numbers

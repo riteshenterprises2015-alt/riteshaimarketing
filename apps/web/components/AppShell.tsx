@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
-import { isAdminOrOwner, isAuthenticated } from '@/lib/auth';
+import { isAuthenticated } from '@/lib/auth';
 import { api, restoreSession } from '@/lib/api';
 
 const PUBLIC_PATHS = ['/', '/login', '/register', '/forgot-password', '/reset-password'];
@@ -41,15 +41,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [pathname, isPublic, router]);
 
-  // Keep scheduled posts on time: while an owner/admin has the dashboard open,
-  // ask the API to run due approvals/publishing. This is the same runner the
-  // cron uses; it only publishes content with a valid owner approval and skips
-  // anything already published, so polling it is safe.
+  // Keep scheduled posts on time: while any signed-in user has the dashboard
+  // open, ask the API to run due auto-publishing. This is the same runner the
+  // cron uses; it publishes due scheduled posts each to the creator's own
+  // connected account and skips anything already published, so polling is safe.
   // Poll every 60s (was 30s) and throttle visibility/focus triggers so one tab
   // does not fire duplicate requests on every focus change.
   const lastDueRunRef = useRef(0);
   useEffect(() => {
-    if (isPublic || !authed || !isAdminOrOwner()) return;
+    if (isPublic || !authed) return;
     let cancelled = false;
     let inFlight = false;
     const runDue = (force = false) => {
@@ -63,7 +63,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       api
         .post('/api/content/run-due')
         .catch(() => {
-          /* silent background helper; real failures surface on schedule/approvals pages */
+          /* silent background helper; real failures surface on the schedule/history pages */
         })
         .finally(() => {
           inFlight = false;

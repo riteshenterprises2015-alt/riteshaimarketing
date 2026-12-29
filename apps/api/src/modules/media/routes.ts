@@ -178,7 +178,9 @@ router.post(
     }
 
     const item = requestedItemId
-      ? await db.contentItem.findUnique({ where: { id: requestedItemId } })
+      ? await db.contentItem.findFirst({
+          where: { id: requestedItemId, createdBy: req.user!.id },
+        })
       : null;
     if (requestedItemId && !item) return res.status(404).json({ error: 'Content item not found' });
 
@@ -218,6 +220,7 @@ router.post(
         status: 'READY',
         isUploaded: true,
         originalName: file.originalname || `upload.${typeInfo.ext}`,
+        createdBy: req.user!.id,
         readyAt: new Date(),
         blob: { create: { data: file.buffer } },
       },
@@ -248,7 +251,7 @@ router.post(
       media,
       url: media.fileUrl,
       message: item
-        ? `${typeInfo.kind === 'IMAGE' ? 'Image' : 'Video'} uploaded and attached. Send the content for WhatsApp approval again before publishing.`
+        ? `${typeInfo.kind === 'IMAGE' ? 'Image' : 'Video'} uploaded and attached. Publish or schedule the content when ready.`
         : `${typeInfo.kind === 'IMAGE' ? 'Image' : 'Video'} uploaded to Media Library. Attach it to a content item whenever you are ready.`,
     });
   }
@@ -293,8 +296,10 @@ router.post(
       duration_seconds,
     } = req.body;
 
-    // Verify content item exists
-    const item = await db.contentItem.findUnique({ where: { id: content_item_id } });
+    // Verify content item exists and belongs to the signed-in user
+    const item = await db.contentItem.findFirst({
+      where: { id: content_item_id, createdBy: req.user!.id },
+    });
     if (!item) return res.status(404).json({ error: 'Content item not found' });
 
     const input: MediaGenerationInput = {
@@ -330,6 +335,7 @@ router.post(
         height: result.height,
         status: result.status.toUpperCase() as any,
         errorMessage: result.errorMessage,
+        createdBy: req.user!.id,
         readyAt: result.status === 'ready' ? new Date() : undefined,
       },
     });
@@ -373,8 +379,12 @@ router.post(
 router.get(
   '/library',
   authenticate,
-  async (_req: Request, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
+    const userId = req.user!.id;
     const media = await db.generatedMedia.findMany({
+      where: {
+        OR: [{ createdBy: userId }, { contentItem: { createdBy: userId } }],
+      },
       orderBy: { createdAt: 'desc' },
       take: 100,
       include: {
@@ -408,8 +418,15 @@ router.post(
         details: parsed.error.flatten().fieldErrors,
       });
     }
-    const media = await db.generatedMedia.findUnique({ where: { id: req.params.id } });
+    const media = await db.generatedMedia.findUnique({
+      where: { id: req.params.id },
+      include: { contentItem: { select: { createdBy: true } } },
+    });
     if (!media) return res.status(404).json({ error: 'Media not found' });
+    const mediaOwnedByUser =
+      media.createdBy === req.user!.id ||
+      (media.createdBy === null && media.contentItem?.createdBy === req.user!.id);
+    if (!mediaOwnedByUser) return res.status(404).json({ error: 'Media not found' });
     if (!['IMAGE', 'VIDEO'].includes(media.mediaType)) {
       return res.status(400).json({ error: 'Only image or video media can be attached to a content item.' });
     }
@@ -417,7 +434,9 @@ router.post(
       return res.status(400).json({ error: 'Only ready media with a valid file can be attached.' });
     }
 
-    const item = await db.contentItem.findUnique({ where: { id: parsed.data.content_item_id } });
+    const item = await db.contentItem.findFirst({
+      where: { id: parsed.data.content_item_id, createdBy: req.user!.id },
+    });
     if (!item) return res.status(404).json({ error: 'Content item not found' });
 
     // Changing media on already-published content creates a DRAFT revision.
@@ -444,7 +463,11 @@ router.post(
     const previousItemId = media.contentItemId;
     const updated = await db.generatedMedia.update({
       where: { id: media.id },
-      data: { contentItemId: item.id, contentVersionId: versionId || null },
+      data: {
+        contentItemId: item.id,
+        contentVersionId: versionId || null,
+        ...(media.createdBy ? {} : { createdBy: req.user!.id }),
+      },
       include: { contentItem: { select: { id: true, title: true, status: true } } },
     });
 
@@ -470,7 +493,7 @@ router.post(
 
     res.json({
       media: updated,
-      message: 'Media attached to the content item. Earlier approval was cleared — send for WhatsApp approval again before publishing.',
+      message: 'Media attached to the content item. Publish or schedule the content when ready.',
     });
   }
 );
@@ -482,7 +505,7 @@ router.post(
 router.get(
   '/:id',
   authenticate,
-  async (req: Request, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const media = await db.generatedMedia.findUnique({
       where: { id: req.params.id },
       include: {
@@ -490,7 +513,12 @@ router.get(
         contentVersion: true,
       },
     });
-    if (!media) return res.status(404).json({ error: 'Media not found' });
+    const userId = req.user!.id;
+    const owned =
+      !!media &&
+      (media.createdBy === userId ||
+        (media.createdBy === null && media.contentItem?.createdBy === userId));
+    if (!owned) return res.status(404).json({ error: 'Media not found' });
     res.json({ media });
   }
 );
@@ -503,12 +531,20 @@ router.post(
   '/:id/regenerate',
   authenticate,
   authorize('owner', 'admin', 'marketer'),
-  async (req: Request, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const media = await db.generatedMedia.findUnique({
       where: { id: req.params.id },
       include: { contentItem: true },
     });
-    if (!media) return res.status(404).json({ error: 'Media not found' });
+    const userId = req.user!.id;
+    const owned =
+      !!media &&
+      (media.createdBy === userId ||
+        (media.createdBy === null && media.contentItem?.createdBy === userId));
+    if (!owned) return res.status(404).json({ error: 'Media not found' });
+    if (!media.contentItemId) {
+      return res.status(400).json({ error: 'This media is not attached to a content item, so it cannot be regenerated.' });
+    }
 
     const input: MediaGenerationInput = {
       contentItemId: media.contentItemId as string,
@@ -531,6 +567,7 @@ router.post(
         durationSeconds: result.durationSeconds,
         status: result.status.toUpperCase() as any,
         errorMessage: result.errorMessage,
+        createdBy: req.user!.id,
         readyAt: result.status === 'ready' ? new Date() : undefined,
       },
     });
@@ -553,10 +590,18 @@ router.post(
 router.delete(
   '/:id',
   authenticate,
-  authorize('owner', 'admin'),
-  async (req: Request, res: Response) => {
-    const media = await db.generatedMedia.findUnique({ where: { id: req.params.id } });
-    if (!media) return res.status(404).json({ error: 'Media not found' });
+  authorize('owner', 'admin', 'marketer'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const media = await db.generatedMedia.findUnique({
+      where: { id: req.params.id },
+      include: { contentItem: { select: { createdBy: true } } },
+    });
+    const userId = req.user!.id;
+    const owned =
+      !!media &&
+      (media.createdBy === userId ||
+        (media.createdBy === null && media.contentItem?.createdBy === userId));
+    if (!owned) return res.status(404).json({ error: 'Media not found' });
 
     // Delete from storage
     try {

@@ -10,7 +10,7 @@ import { GeminiApiError } from '../../services/gemini';
 const router = Router();
 
 // Helper: map snake_case body to camelCase input
-function mapToInput(body: any): AIGenerateInput {
+function mapToInput(body: any, currentUserId?: string): AIGenerateInput {
   const documents = Array.isArray(body.documents)
     ? body.documents.map((doc: any) => ({
         name: doc.name,
@@ -34,6 +34,7 @@ function mapToInput(body: any): AIGenerateInput {
     tone: body.tone,
     language: body.language,
     numVariations: body.num_variations,
+    userId: currentUserId,
   };
 }
 
@@ -47,7 +48,7 @@ router.post(
   authorize('owner', 'admin', 'marketer'),
   validateBody(AIGenerateSchema),
   async (req: Request, res: Response) => {
-    const input = mapToInput(req.body);
+    const input = mapToInput(req.body, (req as AuthenticatedRequest).user!.id);
 
     try {
       const output = await aiService.generate(input);
@@ -113,7 +114,9 @@ router.post(
       cta,
     } = req.body;
 
-    const item = await db.contentItem.findUnique({ where: { id: content_item_id } });
+    const item = await db.contentItem.findFirst({
+      where: { id: content_item_id, createdBy: req.user!.id },
+    });
     if (!item) return res.status(404).json({ error: 'Content item not found' });
 
     // Determine version number
@@ -142,10 +145,17 @@ router.post(
       },
     });
 
-    // Move item to pending_approval so it goes through WhatsApp approval
+    // New AI version becomes the working draft; scheduled posts publish automatically.
     await db.contentItem.update({
       where: { id: content_item_id },
-      data: { status: 'PENDING_APPROVAL' },
+      data: {
+        status: 'DRAFT',
+        approvedVersionId: null,
+        approvedAt: null,
+        approvedBy: null,
+        approvalExpiresAt: null,
+        rejectionReason: null,
+      },
     });
 
     await db.auditLog.create({
@@ -160,7 +170,7 @@ router.post(
 
     res.status(201).json({
       version,
-      message: `Version ${nextVersion} created. Content is now pending WhatsApp approval.`,
+      message: `Version ${nextVersion} created. It becomes the latest draft version for publishing.`,
     });
   }
 );

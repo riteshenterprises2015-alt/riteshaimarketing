@@ -673,8 +673,8 @@ export default function SocialPage() {
               <span className="eyebrow">Publishing hub</span>
               <h1 className="page-title mt-0.5">Social</h1>
               <p className="page-subtitle max-w-2xl">
-                Connect your Facebook Page and Instagram accounts here. Publishing approved content and publishing
-                history are now in{' '}
+                Connect your Facebook Page and Instagram accounts here. Publishing scheduled or on-demand content and
+                publishing history are now in{' '}
                 <Link href="/schedule?tab=publish" className="font-semibold text-brand-700 hover:underline">
                   Schedule
                 </Link>

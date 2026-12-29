@@ -10,7 +10,7 @@ const { dbMock, contentApprovalMock } = vi.hoisted(() => {
     generatedMedia: { create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
     mediaBlob: { create: vi.fn() },
     auditLog: { create: vi.fn() },
-    contentItem: { findUnique: vi.fn() },
+    contentItem: { findUnique: vi.fn(), findFirst: vi.fn() },
     contentVersion: { findFirst: vi.fn() },
     $transaction: vi.fn(),
   };
@@ -135,6 +135,7 @@ beforeEach(() => {
       createdAt: now,
       updatedAt: now,
       readyAt: null,
+      createdBy: data.createdBy ?? null,
     };
     mediaRows.push(row);
     return { ...row, contentItem: null };
@@ -181,6 +182,12 @@ beforeEach(() => {
 
   dbMock.contentItem.findUnique.mockImplementation(async ({ where }: any) => {
     return contentItems.get(where.id) || null;
+  });
+  dbMock.contentItem.findFirst.mockImplementation(async ({ where }: any) => {
+    const item = contentItems.get(where.id) || null;
+    if (!item) return null;
+    if (where.createdBy && item.createdBy !== where.createdBy) return null;
+    return item;
   });
   dbMock.contentVersion.findFirst.mockResolvedValue(null);
 
@@ -364,7 +371,7 @@ describe('POST /api/media/ai/generate — Gemini native image', () => {
   it('links the generated image to a content item and invalidates earlier approval', async () => {
     setIntegrationKey('gemini', GEMINI_KEY);
     const itemId = randomUUID();
-    contentItems.set(itemId, { id: itemId, title: 'Diwali Offer', status: 'APPROVED' });
+    contentItems.set(itemId, { id: itemId, title: 'Diwali Offer', status: 'APPROVED', createdBy: 'user-1' });
     // No text part in this response: only the image is returned (no providerNote).
     vi.stubGlobal(
       'fetch',
@@ -550,6 +557,7 @@ describe('GET /api/media/ai/jobs — Gemini rows', () => {
       createdAt: now,
       updatedAt: now,
       readyAt: null,
+      createdBy: 'user-1',
       ...overrides,
     };
     mediaRows.push(row);

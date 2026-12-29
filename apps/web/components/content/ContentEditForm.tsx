@@ -87,8 +87,8 @@ export function ContentMediaManager({
     if (attached.length > 0) {
       const message =
         attached.length === 1
-          ? 'Media attached. Earlier approval was cleared — send for fresh approval before publishing.'
-          : `${attached.length} media items attached. Earlier approval was cleared — send for fresh approval before publishing.`;
+          ? 'Media attached to this content.'
+          : `${attached.length} media items attached to this content.`;
       await onChanged(message);
       setNotice(message);
     }
@@ -102,7 +102,7 @@ export function ContentMediaManager({
   const removeMedia = async (media: PreviewMedia) => {
     if (
       !window.confirm(
-        'Remove this image/video from the content? Earlier approval will be cleared.'
+        'Remove this image/video from the content?'
       )
     ) {
       return;
@@ -112,7 +112,7 @@ export function ContentMediaManager({
     setBusy(`remove:${media.id}`);
     try {
       await api.delete<any>(`/api/content/items/${item.id}/media/${media.id}`);
-      await onChanged('Media removed. Earlier approval was cleared — send for fresh approval before publishing.');
+      await onChanged('Media removed from this content.');
     } catch (err: any) {
       fail(err.message || 'Failed to remove media');
     } finally {
@@ -140,8 +140,8 @@ export function ContentMediaManager({
       </div>
 
       <p className="text-[11px] text-slate-500">
-        Any media change clears earlier approval. On already-live content it also creates a new DRAFT version — the
-        live post stays unchanged. Multiple images are shown as a gallery in the preview.
+        On already-live content a media change creates a new DRAFT version — the live post stays unchanged. Multiple
+        images are shown as a gallery in the preview.
       </p>
 
       {notice && (
@@ -493,21 +493,21 @@ export default function ContentEditForm({
                   <p className="font-semibold">This content is already live.</p>
                   <p>
                     Saving text, per-platform caption, URL, platform, schedule or media changes creates a new DRAFT
-                    version (v{(latest?.versionNumber || 1) + 1}) — the already-published post stays unchanged. Send the
-                    new version for fresh approval, then schedule or publish it.
+                    version (v{(latest?.versionNumber || 1) + 1}) — the already-published post stays unchanged. Schedule
+                    the new version or publish it when ready.
                   </p>
                 </>
               ) : item.status === 'DRAFT' ? (
                 <p>
-                  Changes save to the latest version{latest ? ` (v${latest.versionNumber})` : ''}. Send for approval
-                  when it is ready to go live.
+                  Changes save to the latest version{latest ? ` (v${latest.versionNumber})` : ''}. Set a schedule to
+                  publish it automatically, or publish it when ready.
                 </p>
               ) : (
                 <>
-                  <p className="font-semibold">Editing clears the existing approval.</p>
+                  <p className="font-semibold">Editing resets this content to DRAFT.</p>
                   <p>
-                    Any change to text, platforms, URL, schedule or media resets this content to DRAFT. Send it for a
-                    fresh approval before publishing.
+                    Any change to text, platforms, URL, schedule or media resets this content to DRAFT so you can
+                    schedule or publish it again.
                   </p>
                 </>
               )}
@@ -580,7 +580,7 @@ export default function ContentEditForm({
                   className="input"
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Leave blank for an unscheduled draft. Approved posts publish at this time through the scheduled cron.
+                  Leave blank for an unscheduled draft. Scheduled posts publish automatically at this time.
                 </p>
               </div>
               <div className="md:col-span-2">
@@ -725,7 +725,7 @@ export default function ContentEditForm({
             <div>
               <h3 className="text-sm font-semibold text-slate-900">Image / video</h3>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                Upload, replace or remove media. Media changes are saved immediately and clear earlier approval.
+                Upload, replace or remove media. Media changes are saved immediately.
               </p>
             </div>
             {mediaError && <p className="text-xs text-red-700">{mediaError}</p>}
@@ -773,8 +773,8 @@ export default function ContentEditForm({
             ))
           )}
           <p className="px-1 text-[11px] leading-relaxed text-slate-500">
-            The preview reflects your current edits. Saving moves this content to the latest version and clears any
-            earlier approval — a fresh approval is required before publishing.
+            The preview reflects your current edits. Saving moves this content to the latest version so you can
+            schedule or publish it.
           </p>
         </aside>
       </div>

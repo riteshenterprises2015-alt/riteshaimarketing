@@ -611,7 +611,7 @@ router.post(
 );
 
 // ============================================================================
-// POST /api/social/publish — publish approved content to the user's own account
+// POST /api/social/publish — publish the user's own content to their own account
 // ============================================================================
 router.post(
   '/publish',
@@ -638,14 +638,22 @@ router.post(
       });
     }
 
-    // Scheduled auto-posting is handled by the content schedule + cron so that
-    // every scheduled post goes through WhatsApp approval first. This endpoint
-    // publishes immediately (only when a valid owner approval exists).
+    // Strict per-user ownership: you can only publish YOUR OWN content.
+    const item = await db.contentItem.findFirst({
+      where: { id: content_item_id, createdBy: req.user!.id },
+      select: { id: true },
+    });
+    if (!item) {
+      return res.status(404).json({ success: false, error: 'Content item not found' });
+    }
+
+    // Scheduled posts publish automatically at their scheduled time via the
+    // scheduler (no approval step). This endpoint publishes immediately.
     if (scheduled_for && new Date(scheduled_for).getTime() > Date.now() + 60_000) {
       return res.status(400).json({
         success: false,
         error:
-          'Future scheduling is not done from this endpoint. Open the content item, set "Scheduled for" and send it for WhatsApp approval — the cron publishes it at the due time only after the owner approves.',
+          'Future scheduling is not done from this endpoint. Open the content item, set "Scheduled for" and save the schedule — it will publish automatically at that time.',
       });
     }
 
@@ -654,6 +662,7 @@ router.post(
         contentItemId: content_item_id,
         platform: platform as SocialPlatform,
         socialAccountId: social_account_id,
+        skipApproval: true,
       });
       res.status(result.success ? 200 : 422).json(result);
     } catch (err: any) {

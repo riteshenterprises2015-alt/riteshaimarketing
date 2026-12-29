@@ -570,7 +570,7 @@ export default function MediaStudio({
             </h1>
             <p className="text-sm text-slate-600 mt-1">
               Google Gemini (Nano Banana image models) and fal.ai (Wan 2.2 &amp; LTX Video, Nano Banana image) — both
-              providers in one Studio. Output is previewed here; nothing is published without owner approval.
+              providers in one Studio. Output is previewed here and attached to the content item you choose.
             </p>
           </div>
           <form onSubmit={handleSubmit} className="p-5 space-y-5">
@@ -726,8 +726,8 @@ export default function MediaStudio({
                 )}
               </select>
               <p className="text-xs text-slate-500 mt-1">
-                When attached: as soon as the output is READY it appears in the item&apos;s Media tab, and any previous
-                approval on the item is cleared — then send it for approval again.
+                When attached: as soon as the output is READY it appears in the item&apos;s Media tab, and the item is
+                reset to DRAFT so you can schedule or publish it again.
               </p>
             </div>
 
@@ -876,8 +876,7 @@ export default function MediaStudio({
                             <Link2 className="w-3.5 h-3.5" /> Open content item
                           </Link>
                           <span className="text-xs text-slate-500 w-full">
-                            Attached to &ldquo;{activeJob.contentItem.title}&rdquo;. It will appear in the Media tab —
-                            send it for approval.
+                            Attached to &ldquo;{activeJob.contentItem.title}&rdquo;. It will appear in the Media tab.
                           </span>
                         </>
                       )}

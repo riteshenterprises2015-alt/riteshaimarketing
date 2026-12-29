@@ -18,8 +18,9 @@ const router = Router();
 router.get(
   '/summary',
   authenticate,
-  async (_req: Request, res: Response) => {
-    const summary = await analyticsService.getSummary();
+  async (req: Request, res: Response) => {
+    const userId = (req as AuthenticatedRequest).user!.id;
+    const summary = await analyticsService.getSummary({ userId });
     res.json(summary);
   }
 );
@@ -31,8 +32,9 @@ router.get(
 router.get(
   '/platform-comparison',
   authenticate,
-  async (_req: Request, res: Response) => {
-    const comparison = await analyticsService.getPlatformComparison();
+  async (req: Request, res: Response) => {
+    const userId = (req as AuthenticatedRequest).user!.id;
+    const comparison = await analyticsService.getPlatformComparison({ userId });
     res.json({ comparison, count: comparison.length });
   }
 );
@@ -44,8 +46,9 @@ router.get(
 router.get(
   '/topics',
   authenticate,
-  async (_req: Request, res: Response) => {
-    const topics = await analyticsService.getTopicPerformance();
+  async (req: Request, res: Response) => {
+    const userId = (req as AuthenticatedRequest).user!.id;
+    const topics = await analyticsService.getTopicPerformance({ userId });
     res.json({ topics, count: topics.length });
   }
 );
@@ -57,8 +60,9 @@ router.get(
 router.get(
   '/weekly-report',
   authenticate,
-  async (_req: Request, res: Response) => {
-    const report = await analyticsService.getWeeklyReport();
+  async (req: Request, res: Response) => {
+    const userId = (req as AuthenticatedRequest).user!.id;
+    const report = await analyticsService.getWeeklyReport(userId);
     res.json(report);
   }
 );
@@ -70,8 +74,9 @@ router.get(
 router.get(
   '/post-wise',
   authenticate,
-  async (_req: Request, res: Response) => {
-    const data = await analyticsService.getPostWisePerformance();
+  async (req: Request, res: Response) => {
+    const userId = (req as AuthenticatedRequest).user!.id;
+    const data = await analyticsService.getPostWisePerformance(userId);
     res.json(data);
   }
 );
@@ -83,12 +88,13 @@ router.get(
 router.post(
   '/sync-metrics',
   authenticate,
-  authorize('owner', 'admin'),
+  authorize('owner', 'admin', 'marketer'),
   async (req: Request, res: Response) => {
-    logger.info({ action: 'metrics_sync' }, 'Manual metrics sync triggered');
+    const userId = (req as AuthenticatedRequest).user!.id;
+    logger.info({ action: 'metrics_sync', userId }, 'Manual metrics sync triggered');
     try {
-      const result = await analyticsService.syncPublishedMetrics();
-      const userId = (req as AuthenticatedRequest).user!.id;
+      // Syncs ONLY the signed-in user's own connected accounts / posts.
+      const result = await analyticsService.syncPublishedMetrics(userId);
       await db.auditLog
         .create({
           data: {
@@ -138,7 +144,9 @@ router.post(
   authorize('owner', 'admin'),
   async (req: Request, res: Response) => {
     try {
-      const report = await analyticsService.getWeeklyReport();
+      const report = await analyticsService.getWeeklyReport(
+        (req as AuthenticatedRequest).user!.id
+      );
 
       const message = [
         `*📊 Weekly Marketing Report*`,

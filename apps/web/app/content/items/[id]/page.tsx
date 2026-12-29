@@ -8,10 +8,7 @@ import {
   ArrowLeft,
   Clock,
   CheckCircle2,
-  XCircle,
-  Edit3,
   FileText,
-  ClipboardCheck,
   RefreshCw,
   AlertCircle,
   Send,
@@ -25,7 +22,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api } from '@/lib/api';
-import { isAdminOrOwner } from '@/lib/auth';
 import { formatLabel, statusInfo } from '@/lib/content-options';
 import { useQueryParams } from '@/lib/useQueryParams';
 import {
@@ -89,8 +85,8 @@ const APPROVAL_LABELS: Record<string, { label: string; color: string }> = {
   EXPIRED: { label: 'Expired', color: 'bg-slate-100 text-slate-700 border-slate-200' },
 };
 
-type TabKey = 'previews' | 'details' | 'versions' | 'approvals' | 'media' | 'edit';
-const VALID_TABS: TabKey[] = ['previews', 'details', 'versions', 'approvals', 'media', 'edit'];
+type TabKey = 'previews' | 'details' | 'versions' | 'media' | 'edit';
+const VALID_TABS: TabKey[] = ['previews', 'details', 'versions', 'media', 'edit'];
 
 function Field({ label, value }: { label: string; value?: string | null }) {
   if (!value) return null;
@@ -121,7 +117,6 @@ export default function ContentDetailPage() {
   const [notice, setNotice] = useState('');
   const [tab, setTab] = useState<TabKey>('previews');
   const [busy, setBusy] = useState<string | null>(null);
-  const [canDecide, setCanDecide] = useState(false);
 
   const [showVersionForm, setShowVersionForm] = useState(false);
   const [vHook, setVHook] = useState('');
@@ -150,7 +145,6 @@ export default function ContentDetailPage() {
   }, [itemId]);
 
   useEffect(() => {
-    setCanDecide(isAdminOrOwner());
     setLoading(true);
     load();
   }, [load]);
@@ -162,84 +156,25 @@ export default function ContentDetailPage() {
     setScheduleInput(item.scheduledFor ? toLocalDatetimeInput(item.scheduledFor) : '');
   }, [item?.id, item?.targetUrl, item?.scheduledFor]);
 
-  // Show a one-time notice handed over by the Compose page, honour ?tab= and
-  // open the Approvals tab when arriving right after a request was sent.
+  // Show a one-time notice handed over by the Compose page and honour ?tab=.
+  // Legacy links to the removed Approvals tab now open Live Previews.
   useEffect(() => {
     if (!query) return;
     const qNotice = query.get('notice');
     if (qNotice) setNotice(qNotice);
-    const qTab = query.get('tab') as TabKey | null;
-    if (query.get('approval') === 'requested' || qTab === 'approvals') {
-      setTab('approvals');
-    } else if (qTab && VALID_TABS.includes(qTab)) {
+    const rawTab = query.get('tab');
+    const qTab = rawTab as TabKey | null;
+    if (qTab && VALID_TABS.includes(qTab)) {
       setTab(qTab);
+    } else if (rawTab === 'approvals' || query.get('approval')) {
+      setTab('previews');
     }
   }, [query, itemId]);
 
-  const sendForApproval = async () => {
-    if (!item) return;
-    setError('');
-    setNotice('');
-    setBusy('send');
-    try {
-      const res = await api.post<any>('/api/whatsapp/send-for-approval', {
-        content_item_id: item.id,
-      });
-      setNotice(
-        res.manual
-          ? 'Approval request created. Review it below and approve or reject it on this page.'
-          : res.sent
-            ? `Approval request sent to the owner. Approval ID ${res.approvalId}. Review it on the Approvals page.`
-            : 'Approval request created. Review it on the Approvals page.'
-      );
-      await load();
-      setTab('approvals');
-    } catch (err: any) {
-      const raw = String(err?.message || '');
-      setError(/whatsapp/i.test(raw) ? 'Could not send the approval request. Please try again.' : raw || 'Failed to send approval request');
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const decide = async (
-    approvalId: string,
-    decision: 'approved' | 'rejected' | 'modification_requested',
-    notes?: string
-  ) => {
-    if (!item) return;
-    setError('');
-    setNotice('');
-    setBusy(decision);
-    try {
-      await api.post('/api/approvals/decide', {
-        content_item_id: item.id,
-        approval_id: approvalId,
-        decision,
-        modification_notes: notes || undefined,
-      });
-      setNotice(
-        decision === 'approved'
-          ? item.scheduledFor
-            ? 'Content approved. It will be auto-published at the scheduled time through connected accounts, or you can publish it manually from Schedule → Publish.'
-            : 'Content approved. You can now publish it from Schedule → Publish using your own connected account.'
-          : decision === 'rejected'
-          ? 'Content rejected. It will not be published.'
-          : 'Modification requested. Edit the content and send it for approval again.'
-      );
-      await load();
-    } catch (err: any) {
-      setError(err.message || 'Failed to record decision');
-    } finally {
-      setBusy(null);
-    }
-  };
-
   /**
    * Inline correction from a platform preview card. Saves via the full edit
-   * endpoint (which clears earlier approval and, for already-live content,
-   * creates a new DRAFT revision). Errors are re-thrown so the inline editor
-   * can show them next to the field.
+   * endpoint (and for already-live content creates a new DRAFT revision).
+   * Errors are re-thrown so the inline editor can show them next to the field.
    */
   const quickEdit = async (patch: Record<string, any>) => {
     if (!item) return;
@@ -298,8 +233,8 @@ export default function ContentDetailPage() {
       });
       setNotice(
         res.createdRevision
-          ? 'Target URL saved as a new DRAFT version — the earlier live post stays unchanged. Send the updated content for fresh approval.'
-          : 'Target URL saved. Any earlier approval was cleared — send the updated content for approval.'
+          ? 'Target URL saved as a new DRAFT version — the earlier live post stays unchanged.'
+          : 'Target URL saved.'
       );
       await load();
     } catch (err: any) {
@@ -359,7 +294,7 @@ export default function ContentDetailPage() {
         hashtags: vHashtags.split(/\s+/).map((h) => h.trim()).filter(Boolean),
       });
       setNotice(
-        `Version ${res.version.versionNumber} added. Earlier approval was cleared — send this version for approval.`
+        `Version ${res.version.versionNumber} added. It will be published when you schedule or publish this content.`
       );
       setVHook('');
       setVCaption('');
@@ -403,26 +338,13 @@ export default function ContentDetailPage() {
 
   const st = statusInfo(item.status);
   const latestVersion = latestVersionOf(item);
-  const pendingApproval = item.approvals.find(
-    (a) =>
-      String(a.decision).toUpperCase() === 'PENDING' &&
-      new Date(a.expiresAt) > new Date() &&
-      (!latestVersion || a.contentVersionId === latestVersion.id)
-  );
-  const hasPending = !!pendingApproval;
   const isLiveItem = item.status === 'PUBLISHED';
-  const pendingPlatforms =
-    Array.isArray(pendingApproval?.previewPlatforms) && pendingApproval!.previewPlatforms!.length > 0
-      ? pendingApproval!.previewPlatforms!.map(String)
-      : (item.targetPlatforms || []).map(String);
-  const approvalButtonLabel = hasPending ? 'Resend approval request' : 'Send for approval';
 
   const tabs: Array<{ key: TabKey; label: string; count?: number; icon: any }> = [
     { key: 'previews', label: 'Live Previews', icon: Eye },
     { key: 'edit', label: 'Edit', icon: Pencil },
     { key: 'details', label: 'Overview', icon: FileText },
     { key: 'versions', label: 'Versions', count: item.versions.length, icon: History },
-    { key: 'approvals', label: 'Approvals', count: item.approvals.length, icon: CheckCircle2 },
     { key: 'media', label: 'Media', count: item.media.length, icon: ImageIcon },
   ];
 
@@ -508,22 +430,12 @@ export default function ContentDetailPage() {
               >
                 <Pencil className="w-4 h-4" /> Edit content
               </button>
-              <button
-                type="button"
-                onClick={sendForApproval}
-                disabled={busy !== null || item.versions.length === 0}
-                title={
-                  item.versions.length === 0
-                    ? 'Add a version first using the Edit tab or Add manual version'
-                    : hasPending
-                      ? 'Resend the pending approval request (same approval code)'
-                      : 'Send this content to the owner for approval'
-                }
-                className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              <Link
+                href="/schedule?tab=publish"
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md inline-flex items-center gap-2"
               >
-                {busy === 'send' ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                {approvalButtonLabel}
-              </button>
+                <Send className="w-4 h-4" /> Publish now
+              </Link>
               <button
                 type="button"
                 onClick={() => { setShowVersionForm((v) => !v); setTab('versions'); }}
@@ -553,13 +465,7 @@ export default function ContentDetailPage() {
             </div>
             {item.versions.length === 0 && (
               <p className="text-xs text-amber-700 mt-2">
-                This item has no content version yet. Use &ldquo;Edit content&rdquo; or &ldquo;Add manual version&rdquo;, then send it for approval.
-              </p>
-            )}
-            {hasPending && (
-              <p className="text-xs text-amber-700 mt-2">
-                An approval request is pending (expires {formatDateTime(pendingApproval?.expiresAt)}). If needed, click
-                &ldquo;Resend approval request&rdquo; — the same approval code is used again.
+                This item has no content version yet. Use &ldquo;Edit content&rdquo; or &ldquo;Add manual version&rdquo;, then schedule or publish it.
               </p>
             )}
           </div>
@@ -606,8 +512,8 @@ export default function ContentDetailPage() {
                   </p>
                   <p>
                     Spot something wrong? Click <strong>Correct here</strong> on any platform card to fix the text right there.
-                    Saving a correction updates the preview and clears any earlier approval, so the corrected post is approved
-                    again before it goes live.
+                    Saving a correction updates the preview immediately — scheduled posts publish automatically at their
+                    scheduled time.
                   </p>
                 </div>
 
@@ -618,7 +524,7 @@ export default function ContentDetailPage() {
                       <p className="font-semibold">This post is already live.</p>
                       <p>
                         Any correction to text, media, URL, platforms or schedule is saved as a new DRAFT version — the live post
-                        stays unchanged and the new version needs fresh approval before publishing.
+                        stays unchanged. Schedule the new version or publish it when ready.
                       </p>
                     </div>
                   </div>
@@ -673,17 +579,6 @@ export default function ContentDetailPage() {
                         <p className="text-xs text-slate-500">{new Date(item.createdAt).toLocaleString('en-IN')}</p>
                       </div>
                     </div>
-                    {item.approvals.length > 0 && (
-                      <div className="flex items-start gap-3">
-                        <span className="w-2 h-2 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-                        <div>
-                          <p className="text-sm text-slate-900">Latest approval request — {String(item.approvals[0].decision).replace(/_/g, ' ')}</p>
-                          <p className="text-xs text-slate-500">
-                            Expires {new Date(item.approvals[0].expiresAt).toLocaleString('en-IN')}
-                          </p>
-                        </div>
-                      </div>
-                    )}
                     {item.publishedAt && (
                       <div className="flex items-start gap-3">
                         <span className="w-2 h-2 rounded-full bg-blue-500 mt-1.5 shrink-0" />
@@ -696,7 +591,7 @@ export default function ContentDetailPage() {
                   </div>
                 </div>
 
-                {/* Post settings: target URL + schedule (any change clears approval) */}
+                {/* Post settings: target URL + schedule */}
                 <div className="border border-slate-200 rounded-lg p-4 space-y-4 bg-slate-50/40">
                   <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
                     <CalendarClock className="w-4 h-4" /> URL &amp; Schedule
@@ -747,8 +642,8 @@ export default function ContentDetailPage() {
                         </button>
                       </div>
                       <p className="text-[11px] text-slate-500 mt-1">
-                        Saving a schedule clears any old approval. Approved posts are published automatically at the
-                        scheduled time.
+                        Scheduled posts publish automatically at the scheduled time to your connected account — no
+                        approval is needed.
                       </p>
                     </div>
                   </div>
@@ -867,143 +762,6 @@ export default function ContentDetailPage() {
                     )}
                   </div>
                 ))}
-              </div>
-            )}
-
-            {/* ---------------- Approvals ---------------- */}
-            {tab === 'approvals' && (
-              <div className="space-y-4" data-tab-panel="approvals">
-                {item.approvals.length === 0 && (
-                  <div className="text-center py-8">
-                    <ClipboardCheck className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                    <p className="text-sm text-slate-500 mb-3">No approval requests yet for this content item.</p>
-                    <button
-                      type="button"
-                      onClick={sendForApproval}
-                      disabled={busy !== null || item.versions.length === 0}
-                      className="px-4 py-2 bg-green-600 text-white text-sm rounded-md disabled:opacity-50 inline-flex items-center gap-2"
-                    >
-                      <Send className="w-4 h-4" /> Send for approval
-                    </button>
-                  </div>
-                )}
-                {item.approvals.map((a) => {
-                  const dec = String(a.decision || 'PENDING').toUpperCase();
-                  const info = APPROVAL_LABELS[dec] || APPROVAL_LABELS.PENDING;
-                  const expired = dec === 'PENDING' && new Date(a.expiresAt) < new Date();
-                  const hasSnapshot =
-                    a.previewCaption !== undefined &&
-                    a.previewCaption !== null;
-                  const snapPlatforms = Array.isArray(a.previewPlatforms) ? a.previewPlatforms : [];
-                  return (
-                    <div key={a.id} className={`border rounded-lg p-4 ${expired ? 'border-slate-200 bg-slate-50' : 'border-slate-200'}`}>
-                      <div className="flex items-start justify-between gap-3 flex-wrap">
-                        <div>
-                          <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium border ${expired ? APPROVAL_LABELS.EXPIRED.color : info.color}`}>
-                            {expired ? 'Expired' : info.label}
-                          </span>
-                          <p className="text-xs text-slate-500 mt-2">
-                            Expires {new Date(a.expiresAt).toLocaleString('en-IN')}
-                          </p>
-                          {a.decidedAt && (
-                            <p className="text-xs text-slate-500">Decided {new Date(a.decidedAt).toLocaleString('en-IN')}</p>
-                          )}
-                          {a.modificationNotes && (
-                            <p className="text-xs text-orange-700 mt-1">Notes: {a.modificationNotes}</p>
-                          )}
-                        </div>
-                        {dec === 'PENDING' && !expired && !canDecide && (
-                          <span className="text-xs font-medium text-amber-700">Waiting for owner/admin decision</span>
-                        )}
-                        {dec === 'PENDING' && !expired && canDecide && (
-                          <div className="flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              onClick={() => decide(a.id, 'approved')}
-                              disabled={busy !== null}
-                              className="px-3 py-1.5 rounded bg-green-50 text-green-700 hover:bg-green-100 border border-green-200 flex items-center gap-1 text-xs font-medium disabled:opacity-50"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" /> Approve
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => decide(a.id, 'rejected')}
-                              disabled={busy !== null}
-                              className="px-3 py-1.5 rounded bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 flex items-center gap-1 text-xs font-medium disabled:opacity-50"
-                            >
-                              <XCircle className="w-3.5 h-3.5" /> Reject
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const notes = window.prompt('What modification is needed?');
-                                if (notes !== null && notes.trim()) decide(a.id, 'modification_requested', notes.trim());
-                              }}
-                              disabled={busy !== null}
-                              className="px-3 py-1.5 rounded bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200 flex items-center gap-1 text-xs font-medium disabled:opacity-50"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" /> Request modification
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Snapshot of exactly what the owner was asked to approve */}
-                      <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-1 md:grid-cols-3 gap-3">
-                        <div className="md:col-span-2 space-y-2">
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                            Snapshot shown to owner
-                          </p>
-                          {hasSnapshot ? (
-                            <>
-                              <p className="text-sm text-slate-700 whitespace-pre-wrap break-words">
-                                {a.previewCaption || '(empty caption)'}
-                              </p>
-                              {a.previewTargetUrl && (
-                                <p className="text-xs break-all">
-                                  <span className="font-semibold text-slate-500">URL:</span>{' '}
-                                  <a href={a.previewTargetUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
-                                    {a.previewTargetUrl}
-                                  </a>
-                                </p>
-                              )}
-                              {snapPlatforms.length > 0 && (
-                                <div className="flex flex-wrap gap-1">
-                                  {snapPlatforms.map((p) => (
-                                    <span key={p} className="px-2 py-0.5 rounded text-[11px] bg-blue-50 text-blue-700 border border-blue-100">
-                                      {p}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </>
-                          ) : (
-                            <p className="text-xs text-slate-500">
-                              No preview snapshot stored for this older request. Create a fresh approval request so the owner sees the exact message, URL and media.
-                            </p>
-                          )}
-                        </div>
-                        {a.previewMediaUrl && (
-                          <div className="min-w-0">
-                            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
-                              {a.previewMediaType === 'video' ? 'Video' : 'Image'}
-                            </p>
-                            <ContentMedia
-                              media={{
-                                id: `approval-${a.id}`,
-                                mediaType: a.previewMediaType === 'video' ? 'VIDEO' : 'IMAGE',
-                                provider: 'external',
-                                fileUrl: a.previewMediaUrl,
-                                status: 'READY',
-                              }}
-                              variant="mock"
-                            />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
               </div>
             )}
 

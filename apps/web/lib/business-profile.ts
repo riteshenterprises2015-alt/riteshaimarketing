@@ -40,6 +40,14 @@ export interface BusinessLicenses {
   otherLicenses: BusinessOtherLicense[];
 }
 
+export interface BusinessTestimonial {
+  name: string;
+  role: string;
+  text: string;
+  rating: number;
+  photoUrl: string;
+}
+
 export interface BusinessPublicProfile {
   slug: string;
   theme: string;
@@ -52,6 +60,7 @@ export interface BusinessPublicProfile {
   social: BusinessSocialLinks;
   payment: BusinessPaymentDetails;
   licenses: BusinessLicenses;
+  testimonials: BusinessTestimonial[];
 }
 
 export interface BusinessProduct {
@@ -153,6 +162,7 @@ export const EMPTY_PUBLIC_PROFILE: BusinessPublicProfile = {
     shopEstablishment: '',
     otherLicenses: [],
   },
+  testimonials: [],
 };
 
 const str = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
@@ -167,6 +177,21 @@ export function normalizePublicProfile(raw: any): BusinessPublicProfile {
     .filter((entry: any) => entry && typeof entry === 'object')
     .map((entry: any) => ({ name: str(entry.name), number: str(entry.number) }))
     .filter((entry: { name: string; number: string }) => entry.name || entry.number);
+  const testimonials = (Array.isArray(src.testimonials) ? src.testimonials : [])
+    .filter((entry: any) => entry && typeof entry === 'object')
+    .map((entry: any) => {
+      const rawRating = Number(entry.rating);
+      const rating = Number.isFinite(rawRating) ? Math.max(0, Math.min(5, Math.round(rawRating))) : 0;
+      return {
+        name: str(entry.name),
+        role: str(entry.role),
+        text: str(entry.text),
+        rating,
+        photoUrl: str(entry.photoUrl),
+      };
+    })
+    .filter((entry: BusinessTestimonial) => entry.name || entry.text)
+    .slice(0, 30);
   return {
     slug: str(src.slug),
     theme: str(src.theme) || 'royal-indigo',
@@ -208,6 +233,7 @@ export function normalizePublicProfile(raw: any): BusinessPublicProfile {
       shopEstablishment: str(licenses.shopEstablishment),
       otherLicenses,
     },
+    testimonials,
   };
 }
 

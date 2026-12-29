@@ -81,6 +81,13 @@ export interface PublishInput {
   socialAccountId: string;
   /** Internal: when retrying a FAILED PublishedContent row, update that row instead of creating a new one. */
   retryOfId?: string;
+  /**
+   * Direct publishing (manual publish / scheduled auto-publish). Scheduled
+   * content goes live automatically, so no owner approval row is required.
+   * The publisher still resolves the latest READY media for the version and
+   * keeps the per-version idempotency + retry-attempt limits.
+   */
+  skipApproval?: boolean;
 }
 
 export interface PublishResult {
@@ -1074,27 +1081,42 @@ export class SocialPublishingService {
     });
     if (!item) throw new ApprovalFlowError(404, 'Content item not found');
 
-    // Resolve the version: explicit version (if any), otherwise the approved one.
+    // Resolve the version: explicit version (if any), otherwise the approved
+    // one (approval-gated) or the latest version (direct auto-publish).
     let version;
     if (input.contentVersionId) {
       version = item.versions.find((v) => v.id === input.contentVersionId);
       if (!version) throw new ApprovalFlowError(404, 'Content version not found');
+    } else if (input.skipApproval) {
+      version = item.versions[0];
     } else {
       version =
         item.versions.find((v) => v.id === item.approvedVersionId) || item.versions[0];
     }
     if (!version) throw new ApprovalFlowError(400, 'No version found');
 
-    const validation = await validateApprovalForPublish({
-      item,
-      version,
-      platform: input.platform,
-    });
-    if (!validation.valid) {
-      throw new ApprovalFlowError(
-        409,
-        `Publishing blocked: ${validation.reason || 'owner approval is missing or invalid'}`
-      );
+    // Legacy approval gate (kept intact for the approval service/APIs).
+    // Scheduled / manual direct publishing skips it and uses the latest READY
+    // media of the version instead.
+    let validation: { media: ResolvedMedia | null; approvalId: string | null } = {
+      media: null,
+      approvalId: null,
+    };
+    if (!input.skipApproval) {
+      const checked = await validateApprovalForPublish({
+        item,
+        version,
+        platform: input.platform,
+      });
+      if (!checked.valid) {
+        throw new ApprovalFlowError(
+          409,
+          `Publishing blocked: ${checked.reason || 'owner approval is missing or invalid'}`
+        );
+      }
+      validation = { media: checked.media ?? null, approvalId: checked.approvalId ?? null };
+    } else {
+      validation.media = await resolveLatestMedia(item.id, version.id);
     }
 
     // Get social account with decrypted token
@@ -1103,6 +1125,9 @@ export class SocialPublishingService {
     });
     if (!account) throw new ApprovalFlowError(404, 'Social account not found');
     if (!account.isActive) throw new ApprovalFlowError(400, 'Social account not active');
+    if (input.skipApproval && item.createdBy && account.userId !== item.createdBy) {
+      throw new ApprovalFlowError(403, 'Social account does not belong to the content owner');
+    }
     if (account.platform !== input.platform) {
       throw new ApprovalFlowError(
         400,

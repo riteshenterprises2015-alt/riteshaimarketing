@@ -234,8 +234,6 @@ export default function SettingsPage() {
     };
   }, [loading]);
 
-  const isOwner = !!me && String(me.role).toUpperCase() === 'OWNER';
-
   return (
     <div className="app-page">
       <div className="container-app">
@@ -251,9 +249,9 @@ export default function SettingsPage() {
               <Link href="/social" className="font-semibold text-brand-600 hover:underline">
                 Social
               </Link>{' '}
-              page. Content approvals are managed on the{' '}
-              <Link href="/approvals" className="font-semibold text-brand-600 hover:underline">
-                Approvals
+              page. Scheduled posts auto-publish from the{' '}
+              <Link href="/schedule" className="font-semibold text-brand-600 hover:underline">
+                Schedule
               </Link>{' '}
               page. Products are managed in{' '}
               <Link href="/products" className="font-semibold text-brand-600 hover:underline">
@@ -311,13 +309,13 @@ export default function SettingsPage() {
                 </div>
               )}
               <p className="mt-4 text-xs leading-relaxed text-slate-500">
-                Social accounts you connect and publish from belong only to your user. Leads visibility depends on your
-                role: owners/admins see all leads, marketers see leads assigned to them.
+                Social accounts you connect and publish from belong only to your user. Every account — including the
+                owner — sees only its own content, leads, products and business profile.
               </p>
             </div>
 
             {/* Business Profile */}
-            <BusinessProfileCard isOwner={isOwner} />
+            <BusinessProfileCard />
 
             {/* Where connections live now */}
             <div className="card overflow-hidden border-brand-200">
@@ -329,8 +327,8 @@ export default function SettingsPage() {
                   <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
                     All Facebook Page and Instagram publishing connections live on the{' '}
                     <span className="font-semibold text-slate-800">Social</span> page, where the owner also saves Meta
-                    App keys. Content approvals run from the{' '}
-                    <span className="font-semibold text-slate-800">Approvals</span> page.
+                    App keys. Scheduling and automatic publishing run from the{' '}
+                    <span className="font-semibold text-slate-800">Schedule</span> page.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">

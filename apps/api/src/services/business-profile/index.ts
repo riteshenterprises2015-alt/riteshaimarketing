@@ -59,6 +59,14 @@ export function normalizeBusinessLayout(value: unknown): BusinessLayoutId {
     : DEFAULT_BUSINESS_LAYOUT;
 }
 
+export interface BusinessTestimonial {
+  name: string;
+  role?: string;
+  text: string;
+  rating?: number;
+  photoUrl?: string;
+}
+
 export interface BusinessPublicProfile {
   /** URL slug for the public business page (empty = auto-generated from business name). */
   slug: string;
@@ -102,6 +110,7 @@ export interface BusinessPublicProfile {
     shopEstablishment: string;
     otherLicenses: Array<{ name: string; number: string }>;
   };
+  testimonials: BusinessTestimonial[];
 }
 
 export const DEFAULT_PUBLIC_PROFILE: BusinessPublicProfile = {
@@ -145,6 +154,7 @@ export const DEFAULT_PUBLIC_PROFILE: BusinessPublicProfile = {
     shopEstablishment: '',
     otherLicenses: [],
   },
+  testimonials: [],
 };
 
 export interface BusinessProfileData {
@@ -220,6 +230,30 @@ function parseFaqs(value: unknown): BusinessFaq[] {
     const question = asString((entry as any).question);
     const answer = asString((entry as any).answer);
     if (question && answer) out.push({ question, answer });
+  }
+  return out;
+}
+
+function parseTestimonials(value: unknown): BusinessTestimonial[] {
+  if (!Array.isArray(value)) return [];
+  const out: BusinessTestimonial[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') continue;
+    const name = asString((entry as any).name);
+    const text = asString((entry as any).text);
+    if (!name && !text) continue;
+    const role = asString((entry as any).role);
+    const photoUrl = asString((entry as any).photoUrl);
+    const rawRating = Number((entry as any).rating);
+    const rating = Number.isFinite(rawRating) ? Math.max(0, Math.min(5, Math.round(rawRating))) : 0;
+    out.push({
+      name,
+      ...(role ? { role } : {}),
+      text,
+      ...(rating ? { rating } : {}),
+      ...(photoUrl ? { photoUrl } : {}),
+    });
+    if (out.length >= 30) break;
   }
   return out;
 }
@@ -310,6 +344,7 @@ export function parsePublicProfile(value: unknown): BusinessPublicProfile {
       shopEstablishment: asString(licenses.shopEstablishment),
       otherLicenses,
     },
+    testimonials: parseTestimonials(src.testimonials),
   };
 }
 
@@ -333,14 +368,18 @@ export function resolvePublicSlug(profile: Pick<BusinessProfileData, 'businessNa
   return slugifyBusinessName(profile.businessName) || 'business';
 }
 
-/** Convert a Prisma BusinessProfile row into the normalized profile shape. */
+/**
+ * Convert a Prisma BusinessProfile row into the normalized profile shape.
+ * Never injects the legacy owner's (Ritesh Enterprises) defaults into a row —
+ * each user's saved profile is shown exactly as stored.
+ */
 export function serializeBusinessProfile(row: any): BusinessProfileData {
   if (!row) return { ...DEFAULT_BUSINESS_PROFILE };
   const address = asString(row.address) || asString(row.location) || '';
-  const location = asString(row.location) || address || DEFAULT_BUSINESS_PROFILE.location;
+  const location = asString(row.location) || address;
   return {
-    businessName: asString(row.businessName) || DEFAULT_BUSINESS_PROFILE.businessName,
-    businessType: asString(row.businessType) || DEFAULT_BUSINESS_PROFILE.businessType,
+    businessName: asString(row.businessName),
+    businessType: asString(row.businessType),
     businessCategory: asString(row.businessCategory),
     address,
     location,
@@ -370,21 +409,67 @@ export interface LoadedBusinessProfile {
   updatedAt: string | null;
 }
 
-async function findProfileRow(): Promise<any | null> {
+/** Neutral profile for a brand-new user who has not saved anything yet (never another user's data). */
+export function emptyBusinessProfile(): BusinessProfileData {
+  return {
+    businessName: '',
+    businessType: '',
+    businessCategory: '',
+    address: '',
+    location: '',
+    mobile: '',
+    email: '',
+    website: '',
+    brandVoice: '',
+    ctaText: '',
+    ctaPhone: '',
+    ctaWebsite: '',
+    logoUrl: '',
+    profilePhotoUrl: '',
+    about: '',
+    businessSegments: [],
+    topics: [],
+    faqs: [],
+    items: [],
+    photos: [],
+    publicProfile: { ...DEFAULT_PUBLIC_PROFILE, social: { ...DEFAULT_PUBLIC_PROFILE.social }, payment: { ...DEFAULT_PUBLIC_PROFILE.payment }, licenses: { ...DEFAULT_PUBLIC_PROFILE.licenses, otherLicenses: [] }, testimonials: [] },
+  };
+}
+
+async function findProfileRow(userId?: string, allowLegacyOwnerRow = false): Promise<any | null> {
   try {
     const delegate = (db as any)?.businessProfile;
     if (!delegate || typeof delegate.findFirst !== 'function') return null;
-    return await delegate.findFirst({ orderBy: { updatedAt: 'desc' } });
+    if (!userId) {
+      return await delegate.findFirst({ orderBy: { updatedAt: 'desc' } });
+    }
+    const own = await delegate.findFirst({ where: { userId }, orderBy: { updatedAt: 'desc' } });
+    if (own) return own;
+    if (allowLegacyOwnerRow) {
+      // Legacy (pre-isolation) single row has no owner: only the business owner sees it.
+      return await delegate.findFirst({ where: { userId: null }, orderBy: { updatedAt: 'desc' } });
+    }
+    return null;
   } catch {
     return null;
   }
 }
 
-/** Load the owner-managed business profile, falling back to safe defaults. */
-export async function getBusinessProfile(): Promise<LoadedBusinessProfile> {
-  const row = await findProfileRow();
+/**
+ * Load a user's business profile, falling back to safe defaults.
+ * - With a userId: only that user's own row (plus the legacy unowned row for
+ *   the business OWNER) is visible; new users get a neutral empty profile.
+ * - Without a userId (legacy/internal callers): most recently updated row.
+ */
+export async function getBusinessProfile(userId?: string, role?: string): Promise<LoadedBusinessProfile> {
+  const isOwner = String(role || '').toUpperCase() === 'OWNER';
+  const row = await findProfileRow(userId, isOwner);
   if (!row) {
-    return { profile: { ...DEFAULT_BUSINESS_PROFILE }, saved: false, updatedAt: null };
+    return {
+      profile: userId && !isOwner ? emptyBusinessProfile() : { ...DEFAULT_BUSINESS_PROFILE, publicProfile: { ...DEFAULT_PUBLIC_PROFILE, social: { ...DEFAULT_PUBLIC_PROFILE.social }, payment: { ...DEFAULT_PUBLIC_PROFILE.payment }, licenses: { ...DEFAULT_PUBLIC_PROFILE.licenses, otherLicenses: [] }, testimonials: [] } },
+      saved: false,
+      updatedAt: null,
+    };
   }
   return {
     profile: serializeBusinessProfile(row),

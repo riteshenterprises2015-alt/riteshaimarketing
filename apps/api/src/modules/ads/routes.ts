@@ -289,8 +289,9 @@ router.get(
 router.get(
   '/google/campaigns',
   authenticate,
-  async (_req: Request, res: Response) => {
+  async (req: Request, res: Response) => {
     const campaigns = await db.googleAdsCampaign.findMany({
+      where: { createdBy: (req as AuthenticatedRequest).user!.id },
       orderBy: { createdAt: 'desc' },
       include: {
         creator: { select: { id: true, fullName: true, email: true } },
@@ -358,7 +359,9 @@ router.patch(
     const campaign = await db.googleAdsCampaign.findUnique({
       where: { id: req.params.id },
     });
-    if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
+    if (!campaign || campaign.createdBy !== user!.id) {
+      return res.status(404).json({ error: 'Campaign not found' });
+    }
 
     // Validate budget if being changed
     if (req.body.budget_amount_cents) {
@@ -410,6 +413,11 @@ router.post(
   authorize('owner'),
   async (req, res) => {
     const user = getUser(req);
+    const existing = await db.googleAdsCampaign.findFirst({
+      where: { id: req.params.id, createdBy: user!.id },
+      select: { id: true },
+    });
+    if (!existing) return res.status(404).json({ error: 'Campaign not found' });
     const campaign = await db.googleAdsCampaign.update({
       where: { id: req.params.id },
       data: {
@@ -560,8 +568,9 @@ router.get(
 router.get(
   '/meta/campaigns',
   authenticate,
-  async (_req: Request, res: Response) => {
+  async (req: Request, res: Response) => {
     const campaigns = await db.metaAdsCampaign.findMany({
+      where: { createdBy: (req as AuthenticatedRequest).user!.id },
       orderBy: { createdAt: 'desc' },
       include: {
         creator: { select: { id: true, fullName: true, email: true } },
@@ -613,6 +622,11 @@ router.post(
   authorize('owner'),
   async (req, res) => {
     const user = getUser(req);
+    const existing = await db.metaAdsCampaign.findFirst({
+      where: { id: req.params.id, createdBy: user!.id },
+      select: { id: true },
+    });
+    if (!existing) return res.status(404).json({ error: 'Campaign not found' });
     const campaign = await db.metaAdsCampaign.update({
       where: { id: req.params.id },
       data: {
@@ -674,7 +688,9 @@ router.patch(
     const campaign = await db.metaAdsCampaign.findUnique({
       where: { id: req.params.id },
     });
-    if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
+    if (!campaign || campaign.createdBy !== user!.id) {
+      return res.status(404).json({ error: 'Campaign not found' });
+    }
 
     // Validate budget if being changed
     if (req.body.budget_amount_cents) {

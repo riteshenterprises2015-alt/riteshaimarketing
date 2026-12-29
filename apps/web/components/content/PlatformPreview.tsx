@@ -289,7 +289,7 @@ function InstagramMock({
         )
       ) : (
         <div className="border-b border-slate-100">
-          <EmptyMedia label="Instagram needs an image or video — attach media before approval" icon="image" />
+          <EmptyMedia label="Instagram needs an image or video — attach media before publishing" icon="image" />
         </div>
       )}
       <div className="space-y-2 p-3">
@@ -392,7 +392,7 @@ function InlineCorrection({
         </p>
       )}
       <p className="text-[11px] text-slate-500">
-        Saving clears any earlier approval — send the updated content for a fresh approval before publishing.
+        Saving updates this content to its latest version — scheduled posts publish automatically at their scheduled time.
       </p>
       {err && (
         <p className="flex items-start gap-1.5 rounded border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-700">
@@ -530,7 +530,7 @@ export function PlatformPreviewCard({
       {(onQuickEdit || onEditAll) && (
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
           <p className="text-[11px] text-slate-500">
-            Correct anything here — the preview updates instantly and old approval is cleared.
+            Correct anything here — the preview updates instantly.
           </p>
           <div className="flex items-center gap-2">
             {onQuickEdit && version && (

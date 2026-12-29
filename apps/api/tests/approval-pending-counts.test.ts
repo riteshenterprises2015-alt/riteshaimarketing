@@ -69,10 +69,15 @@ describe('GET /api/approvals/pending counts', () => {
       expired: 3,
     });
     expect(expireMock).toHaveBeenCalledTimes(1);
+    // Decision counts are scoped to the signed-in user's own content.
     expect(dbMock.approval.groupBy).toHaveBeenCalledWith({
       by: ['decision'],
+      where: { contentItem: { createdBy: 'user-1' } },
       _count: { _all: true },
     });
+    // Pending list is scoped to the signed-in user's own content too.
+    const findArg = dbMock.approval.findMany.mock.calls[0][0];
+    expect(findArg.where.contentItem).toEqual({ createdBy: 'user-1' });
   });
 
   it('keeps counts at zero when no approval history exists yet', async () => {

@@ -164,7 +164,7 @@ export default function MediaSourcePicker({
         });
         const message =
           res.message ||
-          'Media attached to the content item. Earlier approval was cleared — send for fresh approval again before publishing.';
+          'Media attached to the content item.';
         succeed(message);
         await onPicked(message);
       } else {
@@ -224,7 +224,7 @@ export default function MediaSourcePicker({
       const res = await apiUpload<{ message?: string }>('/api/media/upload', fd);
       const message =
         res.message ||
-        'Media uploaded and attached. Earlier approval was cleared — send for fresh approval before publishing.';
+        'Media uploaded and attached.';
       setMediaFile(null);
       setMediaInputKey((k) => k + 1);
       succeed(message);

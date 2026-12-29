@@ -18,6 +18,7 @@ import {
   ArrowRight,
   Pencil,
   Trash2,
+  CalendarClock,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatLabel, statusInfo } from '@/lib/content-options';
@@ -172,8 +173,8 @@ export default function ContentHubPage() {
             <span className="eyebrow">Content studio</span>
             <h1 className="page-title mt-1">Content</h1>
             <p className="page-subtitle max-w-2xl">
-              Create MargERP marketing content, get owner approval, and publish to Facebook / Instagram — all in one
-              place.
+              Create marketing content, schedule it on the calendar and publish automatically to Facebook / Instagram —
+              all in one place.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -236,7 +237,7 @@ export default function ContentHubPage() {
           {(stats.length > 0
             ? stats
             : [
-                { title: 'Pending Approvals', value: 0 },
+                { title: 'Scheduled', value: 0 },
                 { title: 'Published', value: 0 },
                 { title: 'Drafts', value: 0 },
                 { title: 'Total Content', value: 0 },
@@ -422,8 +423,8 @@ export default function ContentHubPage() {
           {[
             { href: '/content/items', label: 'Content Library', desc: 'All content — search by topic, format, or status', icon: ListChecks },
             { href: '/content/topics', label: 'Topics', desc: 'Topics for customer problems and features', icon: FolderOpen },
-            { href: '/schedule?tab=approvals', label: 'Approvals', desc: 'Owner approval queue — in Schedule', icon: CheckCircle2 },
-            { href: '/schedule?tab=publish', label: 'Publish', desc: 'Publish approved content to Facebook / Instagram', icon: Share2 },
+            { href: '/schedule', label: 'Schedule', desc: 'Calendar with day-wise uploads — auto-publishes on time', icon: CalendarClock },
+            { href: '/schedule?tab=publish', label: 'Publish', desc: 'Publish your content now to Facebook / Instagram', icon: Share2 },
           ].map((q) => (
             <Link key={q.href} href={q.href} className="card card-hover group p-4">
               <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl border border-brand-100 bg-gradient-to-br from-brand-50 to-violet-50 text-brand-600">

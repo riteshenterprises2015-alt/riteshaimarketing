@@ -176,8 +176,9 @@ router.post('/login', loginLimiter, validateBody(LoginSchema), async (req, res) 
 /**
  * POST /api/auth/register
  * The first registered user becomes OWNER.
- * After that, public self-registration can only create MARKETER or VIEWER accounts.
- * An authenticated OWNER may create ADMIN/OWNER accounts via this endpoint.
+ * Every later self-registered account is always a MARKETER (the old
+ * Marketer/Viewer role choice is no longer offered or honoured).
+ * An authenticated OWNER may still create ADMIN/OWNER accounts via this endpoint.
  */
 router.post('/register', validateBody(RegisterSchema), async (req, res) => {
   const body = req.body as z.infer<typeof RegisterSchema>;
@@ -209,7 +210,8 @@ router.post('/register', validateBody(RegisterSchema), async (req, res) => {
       !!requester && String(requester.role).toUpperCase() === 'OWNER';
     userRole = requesterIsOwner ? safeRequestedRole : 'MARKETER';
   } else {
-    userRole = safeRequestedRole;
+    // Public self-registration always creates a MARKETER account.
+    userRole = 'MARKETER';
   }
 
   const passwordHash = await hashPassword(body.password);

@@ -21,7 +21,7 @@ import {
 
 export const metadata: Metadata = {
   title: 'Help & Guide · Ritesh AI Marketing',
-  description: 'Step-by-step guide for content, approvals and Facebook / Instagram publishing.',
+  description: 'Step-by-step guide for content, scheduling and Facebook / Instagram publishing.',
 };
 
 function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
@@ -86,7 +86,7 @@ function HelpCard({
 const TOC = [
   { id: 'quick-start', label: 'Quick start' },
   { id: 'meta', label: 'Facebook & Instagram connect' },
-  { id: 'approvals', label: 'Approval & publishing flow' },
+  { id: 'publishing', label: 'Schedule & auto-publish flow' },
   { id: 'media-sources', label: 'Attaching media' },
   { id: 'troubleshooting', label: 'Common errors & fixes' },
 ];
@@ -94,7 +94,7 @@ const TOC = [
 const ERRORS = [
   {
     error: 'Instagram publish fails without media',
-    fix: 'Instagram needs an image or video. Edit the content item, attach a photo or video in the Media section, then get fresh approval.',
+    fix: 'Instagram needs an image or video. Edit the content item and attach a photo or video in the Media section.',
   },
   {
     error: 'No Facebook / Instagram account connected',
@@ -109,12 +109,12 @@ const ERRORS = [
     fix: 'For large videos, use the direct URL option or reduce the file size. The upload limit is shown in the form.',
   },
   {
-    error: 'Content was edited after approval',
-    fix: 'Any text or media change clears the earlier approval. Save the update, send it for approval again, then publish.',
+    error: 'Content changed after it was scheduled',
+    fix: 'Text, media, URL or schedule changes reset the item to DRAFT. Save the update, then set the schedule again or publish it now from Schedule → Publish.',
   },
   {
     error: 'Scheduled post did not publish at the due time',
-    fix: 'Open the Approvals or Schedule page — due items appear there. While the dashboard is open, the due runner checks every minute; the exact failure reason is shown in the history.',
+    fix: 'Open the Schedule page — due items appear there. While the dashboard is open, the due runner checks every minute; the exact failure reason is shown in the history.',
   },
 ];
 
@@ -136,8 +136,8 @@ export default function HelpPage() {
               </span>
               <h1 className="mt-3 font-display text-3xl font-extrabold sm:text-4xl">How it works</h1>
               <p className="mt-2 text-sm leading-relaxed text-indigo-100 sm:text-base">
-                Writing content, getting owner approval and publishing to Facebook / Instagram — in simple steps, for
-                the features that are live today.
+                Writing content, scheduling automatic publishing and publishing to Facebook / Instagram — in simple
+                steps, for the features that are live today.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -148,10 +148,10 @@ export default function HelpPage() {
                 <Share2 className="h-4 w-4" /> Open Social
               </Link>
               <Link
-                href="/approvals"
+                href="/schedule"
                 className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/20"
               >
-                <CheckCircle2 className="h-4 w-4" /> Approvals
+                <CalendarClock className="h-4 w-4" /> Schedule
               </Link>
               <Link
                 href="/coming-soon"
@@ -199,29 +199,23 @@ export default function HelpPage() {
                     attach several images at once.
                   </p>
                 </Step>
-                <Step n={3} title="Send for approval">
+                <Step n={3} title="Schedule or save">
                   <p>
-                    Click <strong>Save &amp; Send for Approval</strong> in the form. The status changes to{' '}
-                    <em>Pending Approval</em>.
+                    Pick a publish date and time (optional) and click <strong>Save Content</strong>. The post appears on
+                    the <Link href="/schedule" className="font-semibold text-brand-600 hover:underline">Schedule</Link>{' '}
+                    calendar, which shows day-wise upload counts. No approval is needed.
                   </p>
                 </Step>
-                <Step n={4} title="Approve and publish">
+                <Step n={4} title="Publish automatically">
                   <p>
-                    The owner approves it on the{' '}
-                    <Link href="/approvals" className="font-semibold text-brand-600 hover:underline">
-                      Approvals
-                    </Link>{' '}
-                    page, then publish it now or set a schedule from{' '}
-                    <Link href="/social" className="font-semibold text-brand-600 hover:underline">
-                      Social
-                    </Link>{' '}
-                    → <strong>Publish &amp; History</strong>.
+                    A scheduled post publishes automatically at its scheduled time to your own connected Facebook /
+                    Instagram account. You can also publish it immediately from Schedule → Publish.
                   </p>
                 </Step>
               </div>
               <Note>
-                Each user&apos;s social accounts are private. The owner can see everything; other users see only their
-                own accounts and their own content workflow.
+                Every account is private: each user (including the owner) sees only their own content, social accounts,
+                products, leads and business profile.
               </Note>
             </HelpCard>
 
@@ -269,47 +263,45 @@ export default function HelpPage() {
             </HelpCard>
 
             <HelpCard
-              id="approvals"
-              icon={CheckCircle2}
-              title="Approval & publishing flow"
-              subtitle="Nothing goes live without owner approval"
+              id="publishing"
+              icon={CalendarClock}
+              title="Schedule & auto-publish flow"
+              subtitle="Scheduled posts publish automatically — no approval step"
             >
               <div className="space-y-4">
                 <Step n={1} title="Understand the statuses">
                   <p>
-                    <strong>Draft</strong> → <strong>Pending Approval</strong> → <strong>Approved</strong> or{' '}
-                    <strong>Rejected</strong> → <strong>Published</strong>. On failure, a <strong>Failed</strong>{' '}
-                    status and the exact error message appear in the history.
+                    <strong>Draft</strong> → <strong>Scheduled</strong> → <strong>Published</strong>. On failure, a{' '}
+                    <strong>Failed</strong> status and the exact error message appear in the history. Legacy approved items
+                    are still published normally.
                   </p>
                 </Step>
-                <Step n={2} title="Editing means a new approval">
+                <Step n={2} title="Editing resets to DRAFT">
                   <p>
-                    Changing the text, media or platform before publishing clears the earlier approval. The update is
-                    saved as the latest version and the owner must approve it again.
+                    Changing the text, media, URL or platform saves a new latest version and resets the item to DRAFT.
+                    Set the schedule again (or publish it now) when the update is ready.
                   </p>
                 </Step>
-                <Step n={3} title="Publish &amp; schedule">
+                <Step n={3} title="Publish now or schedule">
                   <p>
-                    <Link href="/social" className="font-semibold text-brand-600 hover:underline">
-                      Social
-                    </Link>{' '}
-                    → <strong>Publish &amp; History</strong> lists approved items that are ready. Publish immediately,
-                    or let the system auto-publish a scheduled post when its time is due.
+                    <Link href="/schedule" className="font-semibold text-brand-600 hover:underline">Schedule</Link> shows
+                    a calendar with day-wise upload counts. Use <strong>Publish</strong> to post immediately, or set a
+                    schedule and the system auto-publishes at the due time using your own connected account.
                   </p>
                 </Step>
-                <Step n={4} title="Retry or cancel on failure">
+                <Step n={4} title="Retry on failure">
                   <p>
-                    The History section shows why a publish failed. Click Retry or cancel the schedule — a live post is
-                    never deleted; only a pending schedule is stopped.
+                    The History section shows why a publish failed. Fix the issue and publish again — a live post is
+                    never deleted.
                   </p>
                 </Step>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Link href="/approvals" className="btn-primary btn-sm">
-                  Open Approvals <ArrowRight className="h-3.5 w-3.5" />
+                <Link href="/schedule" className="btn-primary btn-sm">
+                  Open Schedule <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
-                <Link href="/schedule" className="btn-secondary btn-sm">
-                  <CalendarClock className="h-3.5 w-3.5" /> Schedule
+                <Link href="/schedule?tab=publish" className="btn-secondary btn-sm">
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Publish now
                 </Link>
               </div>
             </HelpCard>
@@ -414,7 +406,7 @@ export default function HelpPage() {
                 {[
                   { href: '/content', label: 'Content hub & library', icon: FileText },
                   { href: '/content/items/create', label: 'Create new content', icon: Sparkles },
-                  { href: '/approvals', label: 'Content approvals', icon: CheckCircle2 },
+                  { href: '/schedule', label: 'Schedule & auto-publish', icon: CalendarClock },
                   { href: '/products', label: 'Product Master', icon: Package },
                   { href: '/social', label: 'Facebook & Instagram publish', icon: Share2 },
                   { href: '/analytics', label: 'Live analytics', icon: ShieldCheck },

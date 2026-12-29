@@ -194,8 +194,8 @@ export default function HistoryPanel({ reloadKey = 0 }: { reloadKey?: number }) 
               {!loading && published.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-6 py-10 text-center text-sm text-slate-500">
-                    No publishing history yet. Approve content and publish it to your connected Facebook or Instagram
-                    account.
+                    No publishing history yet. Publish content to your connected Facebook or Instagram account — now or
+                    automatically at its scheduled time.
                   </td>
                 </tr>
               )}

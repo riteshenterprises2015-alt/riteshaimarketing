@@ -7,11 +7,6 @@ import { UserPlus, Mail, Lock, User, Phone, AlertCircle, Eye, EyeOff } from 'luc
 import { api } from '@/lib/api';
 import { setToken, setUser } from '@/lib/auth';
 
-const ROLE_OPTIONS = [
-  { value: 'marketer', label: 'Marketer — create content, manage own leads' },
-  { value: 'viewer', label: 'Viewer — read-only access' },
-];
-
 export default function RegisterPage() {
   const router = useRouter();
   const [fullName, setFullName] = useState('');
@@ -19,7 +14,6 @@ export default function RegisterPage() {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [role, setRole] = useState('marketer');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
@@ -54,7 +48,6 @@ export default function RegisterPage() {
         email: email.trim().toLowerCase(),
         phone: phone.trim() || undefined,
         password,
-        role,
       });
 
       if (data.accessToken && data.user) {
@@ -225,29 +218,6 @@ export default function RegisterPage() {
                 />
               </div>
             </div>
-          </div>
-
-          <div>
-            <label htmlFor="role" className="label">
-              Account type
-            </label>
-            <select
-              id="role"
-              name="role"
-              className="input"
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-            >
-              {ROLE_OPTIONS.map((r) => (
-                <option key={r.value} value={r.value}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-            <p className="text-xs text-slate-500 mt-1.5">
-              The very first account created becomes the business Owner. Owner/Admin roles after that can
-              only be granted by an existing Owner.
-            </p>
           </div>
 
           <button

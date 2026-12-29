@@ -47,7 +47,7 @@ beforeEach(() => {
 
 describe('PATCH /api/content/topics/:id', () => {
   it('updates editable topic fields and logs an audit entry', async () => {
-    dbMock.contentTopic.findUnique.mockResolvedValue({ id: TOPIC_ID, title: 'Old title' });
+    dbMock.contentTopic.findUnique.mockResolvedValue({ id: TOPIC_ID, title: 'Old title', createdBy: 'user-1' });
     dbMock.contentTopic.update.mockResolvedValue({
       id: TOPIC_ID,
       title: 'GST billing questions',
@@ -97,7 +97,7 @@ describe('PATCH /api/content/topics/:id', () => {
       .send({ title: 'Nope' });
     expect(missing.status).toBe(404);
 
-    dbMock.contentTopic.findUnique.mockResolvedValue({ id: TOPIC_ID, title: 'Old title' });
+    dbMock.contentTopic.findUnique.mockResolvedValue({ id: TOPIC_ID, title: 'Old title', createdBy: 'user-1' });
     const empty = await request(app)
       .patch(`/api/content/topics/${TOPIC_ID}`)
       .set('Authorization', `Bearer ${tokenFor()}`)
@@ -115,7 +115,7 @@ describe('PATCH /api/content/topics/:id', () => {
 
 describe('DELETE /api/content/topics/:id', () => {
   it('unlinks linked content to Standalone, deletes the topic and reports the count', async () => {
-    dbMock.contentTopic.findUnique.mockResolvedValue({ id: TOPIC_ID, title: 'GST billing' });
+    dbMock.contentTopic.findUnique.mockResolvedValue({ id: TOPIC_ID, title: 'GST billing', createdBy: 'user-1' });
 
     const res = await request(app)
       .delete(`/api/content/topics/${TOPIC_ID}`)
@@ -130,7 +130,7 @@ describe('DELETE /api/content/topics/:id', () => {
     expect(res.body.message).toContain('Standalone');
     expect(dbMock.$transaction).toHaveBeenCalledTimes(1);
     expect(dbMock.contentItem.updateMany).toHaveBeenCalledWith({
-      where: { topicId: TOPIC_ID },
+      where: { topicId: TOPIC_ID, createdBy: 'user-1' },
       data: { topicId: null },
     });
     expect(dbMock.contentTopic.delete).toHaveBeenCalledWith({ where: { id: TOPIC_ID } });

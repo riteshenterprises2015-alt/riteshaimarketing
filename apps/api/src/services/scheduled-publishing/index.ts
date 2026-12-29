@@ -1,32 +1,20 @@
 /**
  * Scheduled publishing runner (called by GET/POST /api/cron/scheduled-posts).
  *
- * Safety model:
- * 1. Expire stale PENDING WhatsApp approvals (they can never be approved later).
- * 2. For scheduled DRAFT items coming due within SCHEDULED_APPROVAL_LEAD_HOURS,
- *    send a fresh WhatsApp approval request (message + URL + media snapshot).
- * 3. Only for items that are APPROVED, due, and still pass the full approval
- *    check (approvedVersionId + unexpired APPROVED Approval row + snapshot match
- *    for caption/URL/media/platforms) publish to each targeted platform through
- *    an active connected account.
+ * Scheduled content publishes AUTOMATICALLY when it is due — there is no
+ * approval step. On every run, due DRAFT (and legacy APPROVED) items are
+ * published to each targeted social platform through the content creator's
+ * OWN active connected account, using the latest content version.
  *
- * Rejected / modification-requested / expired / unapproved / edited content is
- * never published. Each platform is published at most once per version; failed
- * platforms are retried on the next run (up to MAX_ATTEMPTS_PER_PLATFORM).
+ * Each platform is published at most once per version; failed platforms are
+ * retried on the next run (up to MAX_ATTEMPTS_PER_PLATFORM). Legacy PENDING
+ * approval rows are still expired for hygiene.
  */
 import { db } from '../../lib/db';
 import { env } from '../../config';
 import { logger } from '../../lib/logger';
 import { whatsAppService } from '../whatsapp';
-import { readWhatsAppApprovalMode } from '../integrations';
-import {
-  ApprovalFlowError,
-  invalidateContentApproval,
-  requestContentApproval,
-  socialPlatformsOf,
-  validateApprovalForPublish,
-  type SocialPlatformName,
-} from '../content-approval';
+import { ApprovalFlowError, socialPlatformsOf, type SocialPlatformName } from '../content-approval';
 import { socialPublishingService } from '../social-publishing';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -162,95 +150,19 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
     skipped: [],
   };
 
-  // 1) Expire unanswered / stale PENDING approvals.
+  // Legacy approval rows are still expired for hygiene; no approval requests
+  // are sent anymore because scheduled content publishes automatically.
   try {
     summary.expiredPendingApprovals = await whatsAppService.expireStaleApprovals();
   } catch (err: any) {
     logger.error({ error: err?.message }, 'Cron: expireStaleApprovals failed');
   }
 
-  // 2) Auto-request WhatsApp approval for scheduled drafts coming due.
-  // In Manual WhatsApp approval mode NO automatic request is created or sent:
-  // the owner requests approval from the content item and decides on the website.
-  let approvalMode: 'auto' | 'manual' = 'manual';
-  try {
-    approvalMode = await readWhatsAppApprovalMode();
-  } catch (err: any) {
-    logger.error({ error: err?.message }, 'Cron: could not read WhatsApp approval mode; skipping auto approval requests');
-    approvalMode = 'manual';
-  }
-  const leadMs = Math.max(1, leadHours) * HOUR_MS;
-  const dueForApproval = await db.contentItem.findMany({
+  // Publish every due scheduled item (DRAFT + legacy APPROVED) directly.
+  // No approval is requested or required at publish time.
+  const dueItems = await db.contentItem.findMany({
     where: {
-      status: 'DRAFT',
-      scheduledFor: {
-        not: null,
-        lte: new Date(now.getTime() + leadMs),
-        gte: new Date(now.getTime() - MAX_LATE_FOR_APPROVAL_MS),
-      },
-    },
-    include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
-    orderBy: { scheduledFor: 'asc' },
-    take: 25,
-  });
-
-  for (const item of dueForApproval) {
-    const base: CronApprovalRequestResult = {
-      contentItemId: item.id,
-      title: item.title,
-      scheduledFor: item.scheduledFor ? item.scheduledFor.toISOString() : null,
-      approvalRequested: false,
-    };
-
-    if (!item.versions[0]) {
-      summary.approvalRequests.push({
-        ...base,
-        skipped: 'No message/version exists for this content item yet.',
-      });
-      continue;
-    }
-
-    if (approvalMode === 'manual') {
-      summary.approvalRequests.push({
-        ...base,
-        skipped:
-          'Manual WhatsApp approval mode is active — no automatic approval request was sent. Request approval manually from the content item.',
-      });
-      continue;
-    }
-
-    try {
-      const result = await requestContentApproval({
-        contentItemId: item.id,
-        actorUserId: null,
-      });
-      summary.approvalRequests.push({
-        ...base,
-        approvalRequested: result.sendResult.success,
-        approvalId: result.approvalId,
-        expiresAt: result.expiresAt.toISOString(),
-        mock: result.mock,
-        provider: result.provider,
-        ...(result.sendResult.success
-          ? {}
-          : { error: result.sendResult.error || 'WhatsApp send failed' }),
-      });
-    } catch (err: any) {
-      if (err instanceof ApprovalFlowError && err.statusCode === 409) {
-        summary.approvalRequests.push({ ...base, skipped: err.message });
-      } else {
-        summary.approvalRequests.push({
-          ...base,
-          error: err?.message || 'Failed to request approval',
-        });
-      }
-    }
-  }
-
-  // 3) Publish scheduled items that are APPROVED and due — only with valid approval.
-  const dueApproved = await db.contentItem.findMany({
-    where: {
-      status: 'APPROVED',
+      status: { in: ['DRAFT', 'APPROVED'] },
       scheduledFor: { not: null, lte: now },
     },
     include: { versions: { orderBy: { versionNumber: 'desc' } } },
@@ -258,7 +170,7 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
     take: 25,
   });
 
-  for (const item of dueApproved) {
+  for (const item of dueItems) {
     const targetSocial = socialPlatformsOf(item.targetPlatforms);
     if (targetSocial.length === 0) {
       summary.skipped.push({
@@ -269,8 +181,8 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
       continue;
     }
 
-    const version =
-      item.versions.find((v) => v.id === item.approvedVersionId) || item.versions[0];
+    // Always publish the latest version (legacy approvedVersionId is ignored).
+    const version = item.versions[0];
     if (!version) {
       summary.skipped.push({
         contentItemId: item.id,
@@ -279,25 +191,6 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
       });
       continue;
     }
-
-    // Re-validate approval right before publishing (covers expiry + snapshot edits).
-    const check = await validateApprovalForPublish({ item, version, now });
-    if (!check.valid) {
-      const reason = check.reason || 'Owner approval is missing or invalid';
-      await invalidateContentApproval(item.id, `scheduled publish blocked: ${reason}`, null);
-      await db.auditLog.create({
-        data: {
-          action: 'scheduled_publish_blocked',
-          resourceType: 'content_item',
-          resourceId: item.id,
-          details: { reason, contentVersionId: version.id, scheduledFor: item.scheduledFor },
-        },
-      });
-      summary.skipped.push({ contentItemId: item.id, title: item.title, reason });
-      continue;
-    }
-
-    let approvalInvalidated = false;
 
     for (const platform of targetSocial) {
       const base: CronPublishResult = {
@@ -323,13 +216,13 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
         continue;
       }
 
+      // Attempt limit: count failed direct attempts for this exact version.
       const priorFailures = await db.publishedContent.count({
         where: {
           contentItemId: item.id,
           contentVersionId: version.id,
           platform,
           status: 'FAILED',
-          ...(check.approvalId ? { approvalId: check.approvalId } : {}),
         },
       });
       if (priorFailures >= MAX_ATTEMPTS_PER_PLATFORM) {
@@ -341,6 +234,7 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
         continue;
       }
 
+      // Only the creator's OWN active connected account is ever used.
       const account = await findPublishAccount(item.createdBy, platform);
       if (!account) {
         summary.skipped.push({
@@ -358,6 +252,7 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
           platform,
           socialAccountId: account.id,
           scheduledFor: item.scheduledFor ?? undefined,
+          skipApproval: true,
         });
 
         if (result.success) {
@@ -376,24 +271,6 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
           });
         }
       } catch (err: any) {
-        const statusCode = typeof err?.statusCode === 'number' ? err.statusCode : 500;
-        if (statusCode === 409) {
-          // Approval became invalid between validation and publish (e.g. expiry).
-          if (!approvalInvalidated) {
-            await invalidateContentApproval(
-              item.id,
-              `scheduled publish blocked: ${err?.message || 'approval invalid'}`,
-              null
-            );
-            approvalInvalidated = true;
-          }
-          summary.skipped.push({
-            contentItemId: item.id,
-            title: item.title,
-            reason: err?.message || 'Approval invalid at publish time',
-          });
-          break;
-        }
         summary.published.push({
           ...base,
           accountId: account.id,
@@ -420,26 +297,16 @@ async function runInternal(options: CronRunOptions): Promise<CronRunSummary> {
 }
 
 /**
- * Pick an active connected account for a platform. Prefer the content creator's
- * own account; fall back to an active owner account.
+ * Pick the content creator's OWN active connected account for a platform.
+ * Never falls back to another user's (e.g. owner's) account.
  */
 async function findPublishAccount(
   createdBy: string | null | undefined,
   platform: SocialPlatformName
 ) {
-  if (createdBy) {
-    const own = await db.socialAccount.findFirst({
-      where: { userId: createdBy, platform, isActive: true },
-      orderBy: { updatedAt: 'desc' },
-    });
-    if (own) return own;
-  }
+  if (!createdBy) return null;
   return db.socialAccount.findFirst({
-    where: {
-      platform,
-      isActive: true,
-      user: { role: 'OWNER', isActive: true, deletedAt: null },
-    },
+    where: { userId: createdBy, platform, isActive: true },
     orderBy: { updatedAt: 'desc' },
   });
 }

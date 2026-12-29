@@ -231,8 +231,8 @@ export default function AIGeneratorPage() {
                   <strong>Add a photo / video (optional):</strong> choose from the Media Library or upload from your computer.
                 </li>
                 <li>
-                  <strong>Publish after approval:</strong> send it for owner approval, then publish or schedule it from
-                  Schedule → Publish.
+                  <strong>Schedule or publish:</strong> set a publish time and it goes live automatically, or publish it
+                  now from Schedule → Publish.
                 </li>
               </ol>
             </div>
@@ -448,8 +448,8 @@ export default function AIGeneratorPage() {
           {queryItemId && (
             <div className="mb-5 p-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-900 text-sm">
               Studio output will be attached to content item{' '}
-              <span className="font-mono text-xs">{queryItemId}</span> (once READY). Any previous approval will be
-              cleared — then send it for approval again.
+              <span className="font-mono text-xs">{queryItemId}</span> (once READY). The item will be reset to DRAFT with the
+              new media attached.
             </div>
           )}
           <MediaStudio initialItemId={queryItemId} refreshSignal={refreshTick} />

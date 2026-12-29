@@ -76,6 +76,8 @@ export interface AIGenerateInput {
   tone?: string;
   language?: string;
   numVariations?: number;
+  /** Owner of the request: scopes the business profile context to this user. */
+  userId?: string;
 }
 
 export type AIProvider = 'gemini' | 'nemotron' | 'mock';
@@ -659,7 +661,7 @@ export class AIService {
 
   async generate(input: AIGenerateInput): Promise<AIGenerateOutput> {
     const resolved = await this.resolveProvider();
-    const { profile } = await getBusinessProfile();
+    const { profile } = await getBusinessProfile(input.userId);
     const contentType: ContentType = input.contentType || 'all';
     const documents = Array.isArray(input.documents) ? input.documents : [];
     const promptMode = !!(typeof input.prompt === 'string' && input.prompt.trim() && !input.contentType);

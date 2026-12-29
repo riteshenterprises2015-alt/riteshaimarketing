@@ -21,17 +21,17 @@ const LIVE_FEATURES = [
   {
     icon: Share2,
     title: 'Facebook & Instagram publishing',
-    desc: 'Every user publishes approved content to their connected Facebook Page and Instagram account.',
+    desc: 'Every user schedules and publishes content automatically to their own connected Facebook Page and Instagram account.',
   },
   {
     icon: ShieldCheck,
-    title: 'Owner approval before publishing',
-    desc: 'Nothing is published without the owner approving it first.',
+    title: 'Schedule & auto-publish',
+    desc: 'Set a date and time — posts publish automatically, with day-wise upload counts on the calendar.',
   },
   {
     icon: Users,
     title: 'Lead management',
-    desc: 'Capture leads and approve suggested replies — never auto-reply.',
+    desc: 'Capture leads and review suggested replies — never auto-reply.',
   },
   {
     icon: BarChart3,
@@ -40,8 +40,8 @@ const LIVE_FEATURES = [
   },
   {
     icon: ShieldCheck,
-    title: 'Secure setup',
-    desc: 'Integration keys are owner-only and stored encrypted.',
+    title: 'Private by account',
+    desc: 'Every user sees only their own data, and integration keys are stored encrypted.',
   },
 ];
 
@@ -104,15 +104,15 @@ export default function HomePage() {
               <Sparkles className="h-3.5 w-3.5" /> Marketing automation, simplified
             </span>
             <h1 className="mt-5 font-display text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl md:text-6xl">
-              From content to approval to{' '}
+              From content to schedule to{' '}
               <span className="bg-gradient-to-r from-indigo-300 via-violet-300 to-amber-200 bg-clip-text text-transparent">
                 publishing
               </span>{' '}
               — all on one platform.
             </h1>
             <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
-              A marketing workflow built for Ritesh Enterprises — the MargERP content library, owner approval and
-              Facebook / Instagram publishing. Every post goes live only after the owner approves it.
+              A marketing workflow built for Ritesh Enterprises — the MargERP content library, scheduling and
+              Facebook / Instagram publishing. Every scheduled post goes live automatically in your own account.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Link
@@ -137,7 +137,7 @@ export default function HomePage() {
 
             <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-xs font-medium text-slate-300">
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Owner approval first
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Auto-publish on schedule
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Facebook &amp; Instagram live
@@ -159,7 +159,7 @@ export default function HomePage() {
               <h2 className="mt-1.5 font-display text-2xl font-bold sm:text-3xl">What works today</h2>
             </div>
             <p className="max-w-md text-sm text-slate-400">
-              Simple workflow: create content, get owner approval, then publish to Facebook / Instagram.
+              Simple workflow: create content, set a schedule, and it publishes automatically to Facebook / Instagram.
             </p>
           </div>
 
@@ -233,7 +233,7 @@ export default function HomePage() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 text-xs text-slate-500">
           <p>Ritesh Enterprises · MargERP authorised reseller · India</p>
           <p className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" /> Owner-approved publishing only
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" /> Automatic scheduled publishing
           </p>
         </div>
       </footer>

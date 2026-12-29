@@ -35,6 +35,7 @@ interface AnalyticsSummary {
   totalContent: number;
   published: number;
   pending: number;
+  scheduled?: number;
   drafts: number;
   views: number;
   liveViews?: number;
@@ -486,8 +487,8 @@ export default function AnalyticsPage() {
                 color="bg-emerald-50 text-emerald-600 border-emerald-200"
               />
               <StatCard
-                title="Pending Approval"
-                value={formatNumber(summary.pending)}
+                title="Scheduled"
+                value={formatNumber(summary.scheduled ?? 0)}
                 icon={Clock}
                 color="bg-amber-50 text-amber-600 border-amber-200"
               />

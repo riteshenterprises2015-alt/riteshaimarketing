@@ -18,13 +18,10 @@ const router = Router();
 const DEFAULT_OWNER_WHATSAPP = '+919604919747';
 
 /**
- * Per-user lead visibility:
- *  - OWNER / ADMIN: see every lead in the business.
- *  - MARKETER / VIEWER: see only leads assigned to themselves.
+ * Per-user lead visibility (strict isolation for every role, including
+ * OWNER/ADMIN): a signed-in user only ever sees leads assigned to themselves.
  */
 function leadScope(user: { id: string; role: string }): Record<string, any> {
-  const role = String(user.role).toUpperCase();
-  if (role === 'OWNER' || role === 'ADMIN') return {};
   return { assignedTo: user.id };
 }
 
@@ -62,8 +59,13 @@ router.get(
     if (source) where.source = source;
     if (assignedTo) {
       // Non-admins can never widen scope by passing someone else's userId.
-      if (!scope.assignedTo || scope.assignedTo === assignedTo) {
-        where.assignedTo = assignedTo;
+      if (scope.assignedTo !== assignedTo) {
+        // Never widen scope: another user's lead filter simply matches nothing.
+        if (assignedTo === user.id) {
+          where.assignedTo = assignedTo;
+        } else {
+          where.id = '00000000-0000-0000-0000-000000000000';
+        }
       }
     }
     if (search) {
@@ -152,7 +154,7 @@ router.get(
       recent,
       conversions,
       period,
-      scope: String(user.role).toUpperCase() === 'OWNER' || String(user.role).toUpperCase() === 'ADMIN' ? 'all' : 'assigned',
+      scope: 'assigned',
     });
   }
 );
@@ -286,7 +288,9 @@ router.delete(
   authorize('owner', 'admin'),
   validateParams(z.object({ id: z.string().uuid() })),
   async (req: AuthenticatedRequest, res: Response) => {
-    const deleted = await db.lead.deleteMany({ where: { id: req.params.id } });
+    const deleted = await db.lead.deleteMany({
+      where: { id: req.params.id, ...leadScope(req.user!) },
+    });
     if (deleted.count === 0) return res.status(404).json({ error: 'Lead not found' });
     res.json({ success: true });
   }
@@ -412,7 +416,11 @@ router.post(
       where: { id: activityId },
       include: { lead: true },
     });
-    if (!activity || activity.leadId !== leadId) {
+    if (
+      !activity ||
+      activity.leadId !== leadId ||
+      activity.lead.assignedTo !== req.user!.id
+    ) {
       return res.status(404).json({ error: 'Activity not found' });
     }
     if (!activity.requiresApproval) {
