@@ -273,3 +273,88 @@
 .biz-shadow {
   box-shadow: 0 18px 40px -24px color-mix(in srgb, var(--bp-text) 45%, transparent);
 }
+
+/* ---------------------------------------------------------------------------
+   Public page layout variants (themes change colours, layouts change design)
+   --------------------------------------------------------------------------- */
+.biz-hero-editorial {
+  background: var(--bp-soft);
+  color: var(--bp-text);
+}
+
+/* Showcase: squared cards, bold top rule and underlined tabs. */
+.biz-layout-showcase .biz-card {
+  border-radius: 0.75rem;
+}
+.biz-layout-showcase .biz-tabs {
+  border-top: 3px solid var(--bp-primary);
+}
+.biz-layout-showcase .biz-tab {
+  border-radius: 0.5rem 0.5rem 0 0;
+  border-bottom: 2px solid transparent;
+}
+.biz-layout-showcase .biz-tab[data-active='true'] {
+  background: transparent;
+  color: var(--bp-primary);
+  border-bottom-color: var(--bp-primary);
+  box-shadow: none;
+}
+
+/* Spotlight: soft pill tabs and extra-rounded cards. */
+.biz-layout-spotlight .biz-card {
+  border-radius: 1.5rem;
+}
+.biz-layout-spotlight .biz-tabs > div {
+  justify-content: center;
+}
+.biz-layout-spotlight .biz-tab {
+  border-radius: 999px;
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+/* Editorial: serif headings, sharp corners and underlined tabs. */
+.biz-layout-editorial h1,
+.biz-layout-editorial h2,
+.biz-layout-editorial h3 {
+  font-family: Georgia, 'Times New Roman', serif;
+  letter-spacing: -0.01em;
+}
+.biz-layout-editorial .biz-card {
+  border-radius: 0.125rem;
+}
+.biz-layout-editorial .biz-tab {
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.biz-layout-editorial .biz-tab[data-active='true'] {
+  background: transparent;
+  color: var(--bp-primary);
+  border-bottom-color: var(--bp-primary);
+  box-shadow: none;
+}
+
+/* Sidebar Studio: sticky brand panel on desktop, compact tabs on the right. */
+.biz-layout-sidebar .biz-card {
+  border-radius: 0.75rem;
+}
+.biz-sidebar {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  height: 100vh;
+  overflow-y: auto;
+}
+@media (min-width: 1024px) {
+  .biz-layout-sidebar .biz-tabs {
+    display: none;
+  }
+}
+
+/* Compact Card: slim, mobile-first card page. */
+.biz-layout-compact .biz-card {
+  border-radius: 0.875rem;
+}
+.biz-layout-compact .biz-tab[data-active='true'] {
+  box-shadow: none;
+}

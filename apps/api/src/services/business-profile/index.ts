@@ -33,10 +33,38 @@ export interface BusinessItem {
   productUrl?: string;
 }
 
+/**
+ * Visual layout variants for the public business page. Kept additive inside
+ * the publicProfile JSON so existing rows without `layout` keep the classic
+ * design by default.
+ */
+export const BUSINESS_LAYOUT_IDS = [
+  'classic',
+  'showcase',
+  'spotlight',
+  'editorial',
+  'sidebar',
+  'compact',
+] as const;
+
+export type BusinessLayoutId = (typeof BUSINESS_LAYOUT_IDS)[number];
+
+export const DEFAULT_BUSINESS_LAYOUT: BusinessLayoutId = 'classic';
+
+/** Normalize a stored/submitted layout id; unknown values fall back to classic. */
+export function normalizeBusinessLayout(value: unknown): BusinessLayoutId {
+  const raw = asString(value).toLowerCase();
+  return (BUSINESS_LAYOUT_IDS as readonly string[]).includes(raw)
+    ? (raw as BusinessLayoutId)
+    : DEFAULT_BUSINESS_LAYOUT;
+}
+
 export interface BusinessPublicProfile {
   /** URL slug for the public business page (empty = auto-generated from business name). */
   slug: string;
   theme: string;
+  /** Page design/layout variant (classic, showcase, spotlight, editorial, sidebar, compact). */
+  layout: BusinessLayoutId;
   tagline: string;
   whatsapp: string;
   whatsappLink: string;
@@ -79,6 +107,7 @@ export interface BusinessPublicProfile {
 export const DEFAULT_PUBLIC_PROFILE: BusinessPublicProfile = {
   slug: '',
   theme: 'royal-indigo',
+  layout: DEFAULT_BUSINESS_LAYOUT,
   tagline: '',
   whatsapp: '',
   whatsappLink: '',
@@ -243,6 +272,7 @@ export function parsePublicProfile(value: unknown): BusinessPublicProfile {
   return {
     slug: asString(src.slug),
     theme: asString(src.theme) || DEFAULT_PUBLIC_PROFILE.theme,
+    layout: normalizeBusinessLayout(src.layout),
     tagline: asString(src.tagline),
     whatsapp: asString(src.whatsapp),
     whatsappLink: asString(src.whatsappLink),

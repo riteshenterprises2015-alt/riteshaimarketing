@@ -23,6 +23,7 @@ import {
   getEnvOAuthUrlParts,
   getMetaOAuthScopes,
   metaErrorMessage,
+  missingMetaScopes,
   resolveOAuthCredentials,
 } from './oauth-config';
 
@@ -39,6 +40,7 @@ export {
   getMetaRedirectUris,
   getOAuthConfigStatus,
   isMetaEnvManaged,
+  missingMetaScopes,
   resolveOAuthCredentials,
   verifyGoogleSetup,
   verifyLinkedInSetup,
@@ -118,7 +120,14 @@ export function getOAuthUrl(
   platform: SocialPlatform,
   state?: string,
   credentials?: OAuthCredentials | null,
-  options?: { includeInsights?: boolean }
+  options?: {
+    includeInsights?: boolean;
+    /**
+     * Meta only: pass `auth_type=rerequest` so the login dialog re-asks for
+     * permissions the owner previously declined or left unticked.
+     */
+    authType?: 'rerequest';
+  }
 ): string {
   const resolved = credentials === undefined ? getEnvOAuthUrlParts(platform) : credentials;
   const redirectUri = resolved?.redirectUri || '';
@@ -141,15 +150,21 @@ export function getOAuthUrl(
         stateParam;
 
     case 'facebook':
-    case 'instagram':
+    case 'instagram': {
       // Instagram Business publishing goes through Facebook Login (same Meta app + linked Page).
       // Default = minimal scopes; insights permissions are opt-in.
-      return `https://www.facebook.com/${META_GRAPH_VERSION}/dialog/oauth?` +
-        `client_id=${encodeURIComponent(clientId)}&` +
-        `redirect_uri=${encodeURIComponent(redirectUri)}&` +
-        `response_type=code&` +
-        `scope=${encodeURIComponent(getMetaOAuthScopes(Boolean(options?.includeInsights)).join(','))}&` +
-        stateParam;
+      // `auth_type=rerequest` makes Meta re-prompt for previously declined
+      // permissions (used by Advanced Permissions and the auto-retry).
+      const metaParams = [
+        `client_id=${encodeURIComponent(clientId)}`,
+        `redirect_uri=${encodeURIComponent(redirectUri)}`,
+        'response_type=code',
+        `scope=${encodeURIComponent(getMetaOAuthScopes(Boolean(options?.includeInsights)).join(','))}`,
+        ...(state ? [`state=${encodeURIComponent(state)}`] : []),
+        ...(options?.authType === 'rerequest' ? ['auth_type=rerequest'] : []),
+      ];
+      return `https://www.facebook.com/${META_GRAPH_VERSION}/dialog/oauth?${metaParams.join('&')}`;
+    }
 
     case 'linkedin':
       return `https://www.linkedin.com/oauth/v2/authorization?` +

@@ -10,6 +10,7 @@ import {
   getOAuthUrl,
   getOAuthConfigStatus,
   getMetaOAuthScopes,
+  missingMetaScopes,
   resolveOAuthCredentials,
   exchangeOAuthCode,
   socialPublishingService,
@@ -53,7 +54,7 @@ function safeOAuthDetail(message: unknown): string | null {
  * attempt failed even after Vercel runtime logs have rolled off.
  */
 async function logOAuthAudit(
-  action: 'social_oauth_started' | 'social_oauth_failed',
+  action: 'social_oauth_started' | 'social_oauth_failed' | 'social_oauth_retry',
   details: Record<string, unknown>,
   userId?: string | null
 ) {
@@ -78,12 +79,99 @@ interface OAuthStatePayload {
   platform: SocialPlatform;
   /** True when the owner opted into the extra Meta insights/feed permissions. */
   includeInsights?: boolean;
+  /**
+   * Advanced Permissions flow: request the full Meta scope set with
+   * `auth_type=rerequest` and automatically retry once for missing scopes.
+   */
+  advanced?: boolean;
+  /** Set on the single automatic retry so the callback can never loop. */
+  retry?: boolean;
+}
+
+function isMetaPlatform(platform: SocialPlatform): boolean {
+  return platform === 'facebook' || platform === 'instagram';
 }
 
 /** Requested OAuth scopes for a Meta platform (facebook/instagram). */
 function requestedMetaScopes(platform: SocialPlatform, includeInsights: boolean): string[] {
-  if (platform !== 'facebook' && platform !== 'instagram') return [];
+  if (!isMetaPlatform(platform)) return [];
   return getMetaOAuthScopes(includeInsights);
+}
+
+/**
+ * Permission outcome passed back to /social after a Meta callback so the UI
+ * can show exactly which permissions were granted or are still missing.
+ */
+function metaPermissionParams(
+  platform: SocialPlatform,
+  includeInsights: boolean,
+  grantedScopes: string[] | undefined,
+  retried: boolean
+): Record<string, string> {
+  if (!isMetaPlatform(platform)) return {};
+  const requested = requestedMetaScopes(platform, includeInsights);
+  // When Meta's debug_token lookup is unavailable we cannot verify the grant;
+  // treat the requested scopes as granted rather than showing false warnings.
+  const effectiveGranted = grantedScopes ?? requested;
+  const missing = missingMetaScopes(requested, effectiveGranted);
+  return {
+    permissions: missing.length === 0 ? 'complete' : 'incomplete',
+    granted_scopes: effectiveGranted.join(','),
+    ...(missing.length > 0 ? { missing_scopes: missing.join(',') } : {}),
+    ...(retried ? { retried: '1' } : {}),
+  };
+}
+
+/**
+ * Build the one automatic Meta re-request when a permission was unticked or
+ * declined. Returns null when nothing is missing, the flow is not an
+ * advanced/insights flow, or this callback is already the retry.
+ */
+async function buildMetaAutoRetryUrl(
+  platform: SocialPlatform,
+  userId: string,
+  statePayload: OAuthStatePayload,
+  grantedScopes: string[] | undefined
+): Promise<string | null> {
+  if (!isMetaPlatform(platform)) return null;
+  if (!(statePayload.advanced || statePayload.includeInsights)) return null;
+  if (statePayload.retry) return null;
+  const requested = requestedMetaScopes(platform, Boolean(statePayload.includeInsights));
+  // Without debug_token data we cannot know what is missing; do not loop.
+  if (!grantedScopes) return null;
+  const missing = missingMetaScopes(requested, grantedScopes);
+  if (missing.length === 0) return null;
+
+  const credentials = await resolveOAuthCredentials(platform);
+  if (!credentials) return null;
+
+  const retryState = jwt.sign(
+    {
+      typ: 'social_oauth',
+      userId,
+      platform,
+      includeInsights: Boolean(statePayload.includeInsights),
+      advanced: Boolean(statePayload.advanced),
+      retry: true,
+    } as OAuthStatePayload,
+    env.JWT_SECRET,
+    { expiresIn: '15m' }
+  );
+  const authUrl = getOAuthUrl(platform, retryState, credentials, {
+    includeInsights: Boolean(statePayload.includeInsights),
+    authType: 'rerequest',
+  });
+  await logOAuthAudit(
+    'social_oauth_retry',
+    {
+      platform,
+      missingScopes: missing,
+      grantedScopes,
+      advanced: Boolean(statePayload.advanced),
+    },
+    userId
+  );
+  return authUrl;
 }
 
 // ============================================================================
@@ -127,8 +215,15 @@ router.get(
     }
 
     // Opt-in extra Meta permissions (feed/insights). Default stays minimal.
-    const includeInsights =
-      req.query.insights === '1' || req.query.insights === 'true';
+    // `advanced=1` requests the full Meta permission set with auth_type=rerequest
+    // so previously declined permissions are asked again, and the callback
+    // automatically retries once if any permission is still missing.
+    const metaPlatform = isMetaPlatform(platform);
+    const insightsQuery = req.query.insights === '1' || req.query.insights === 'true';
+    const advancedQuery = req.query.advanced === '1' || req.query.advanced === 'true';
+    const advanced = metaPlatform && advancedQuery;
+    const includeInsights = metaPlatform && (insightsQuery || advanced);
+    const rerequest = metaPlatform && (advanced || insightsQuery);
 
     try {
       const state = jwt.sign(
@@ -137,19 +232,36 @@ router.get(
           userId: req.user!.id,
           platform,
           ...(includeInsights ? { includeInsights: true } : {}),
+          ...(advanced ? { advanced: true } : {}),
         } as OAuthStatePayload,
         env.JWT_SECRET,
         { expiresIn: '15m' }
       );
       const authUrl = getOAuthUrl(platform, state, credentials, {
-        includeInsights: includeInsights && (platform === 'facebook' || platform === 'instagram'),
+        includeInsights,
+        ...(rerequest ? { authType: 'rerequest' as const } : {}),
       });
       await logOAuthAudit(
         'social_oauth_started',
-        { platform, redirectUri: credentials.redirectUri, includeInsights: Boolean(includeInsights) },
+        {
+          platform,
+          redirectUri: credentials.redirectUri,
+          includeInsights: Boolean(includeInsights),
+          advanced: Boolean(advanced),
+          rerequest: Boolean(rerequest),
+        },
         req.user!.id
       );
-      res.json({ authUrl, platform });
+      res.json({
+        authUrl,
+        platform,
+        ...(metaPlatform
+          ? {
+              mode: advanced ? 'advanced' : includeInsights ? 'insights' : 'standard',
+              scopes: requestedMetaScopes(platform, includeInsights),
+            }
+          : {}),
+      });
     } catch (err: any) {
       await logOAuthAudit(
         'social_oauth_failed',
@@ -185,23 +297,47 @@ router.get(
       // a human-readable error_description that tells the owner what to fix.
       const detail = safeOAuthDetail(errorDescription);
       let stateUserId: string | null = null;
+      let errorState: OAuthStatePayload | null = null;
       if (state) {
         try {
           const decoded = jwt.verify(state, env.JWT_SECRET) as OAuthStatePayload;
-          if (decoded.typ === 'social_oauth' && decoded.platform === platform) stateUserId = decoded.userId;
+          if (decoded.typ === 'social_oauth' && decoded.platform === platform) {
+            errorState = decoded;
+            stateUserId = decoded.userId;
+          }
         } catch {
           /* state may be absent/invalid on provider errors */
         }
       }
+      const requested = errorState
+        ? requestedMetaScopes(platform, Boolean(errorState.includeInsights))
+        : [];
       await logOAuthAudit(
         'social_oauth_failed',
-        { platform, stage: 'provider_denied', error: String(error), detail },
+        {
+          platform,
+          stage: 'provider_denied',
+          error: String(error),
+          detail,
+          ...(errorState?.advanced ? { advanced: true } : {}),
+          ...(errorState?.retry ? { retry: true } : {}),
+        },
         stateUserId
       );
       return redirectToWeb(res, '/social', {
         error: `oauth_${error}`,
         platform,
         ...(detail ? { detail } : {}),
+        // For Meta, tell the UI which permissions are still missing so the help
+        // panel can list them and offer the Advanced Permissions retry.
+        ...(requested.length > 0
+          ? {
+              permissions: 'incomplete',
+              missing_scopes: requested.join(','),
+              ...(errorState?.advanced ? { advanced: '1' } : {}),
+              ...(errorState?.retry ? { retried: '1' } : {}),
+            }
+          : {}),
       });
     }
     if (!code) {
@@ -301,13 +437,27 @@ router.get(
               accountName: tokens.accountName,
               accountId: tokens.accountId,
               instagramAccounts: igAccounts.length,
+              ...(tokens.grantedScopes ? { grantedScopes: tokens.grantedScopes } : {}),
             },
           },
         });
 
+        // Advanced/insights flows: if Meta did not grant every requested
+        // permission, re-open Meta's dialog once automatically with
+        // auth_type=rerequest before reporting the final result.
+        const retryUrl = await buildMetaAutoRetryUrl(platform, userId, statePayload, tokens.grantedScopes);
+        if (retryUrl) return res.redirect(retryUrl);
+
+        const permissionParams = metaPermissionParams(
+          platform,
+          includeInsights,
+          tokens.grantedScopes,
+          Boolean(statePayload.retry)
+        );
         return redirectToWeb(res, '/social', {
           connected: 'facebook',
           instagram: igAccounts.length > 0 ? 'true' : 'false',
+          ...permissionParams,
         });
       }
 
@@ -330,10 +480,25 @@ router.get(
             action: 'social_oauth_connect',
             resourceType: 'social_account',
             resourceId: stored.id,
-            details: { platform, accountName: tokens.accountName, accountId: tokens.accountId },
+            details: {
+              platform,
+              accountName: tokens.accountName,
+              accountId: tokens.accountId,
+              ...(tokens.grantedScopes ? { grantedScopes: tokens.grantedScopes } : {}),
+            },
           },
         });
-        return redirectToWeb(res, '/social', { connected: 'instagram' });
+
+        const retryUrl = await buildMetaAutoRetryUrl(platform, userId, statePayload, tokens.grantedScopes);
+        if (retryUrl) return res.redirect(retryUrl);
+
+        const permissionParams = metaPermissionParams(
+          platform,
+          includeInsights,
+          tokens.grantedScopes,
+          Boolean(statePayload.retry)
+        );
+        return redirectToWeb(res, '/social', { connected: 'instagram', ...permissionParams });
       }
 
       const stored = await socialPublishingService.storeTokens(

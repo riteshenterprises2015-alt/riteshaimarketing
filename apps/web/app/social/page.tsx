@@ -8,17 +8,22 @@ import {
   AlertTriangle,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   Globe,
+  HelpCircle,
   Image as ImageIcon,
   KeyRound,
   Link as LinkIcon,
+  ListChecks,
   Lock,
   RefreshCw,
   Share2,
   ShieldCheck,
   Smartphone,
   Trash2,
+  Zap,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import type { MetaIntegration } from '@/components/setup/types';
@@ -39,6 +44,102 @@ const META_INSIGHTS_REQUIRED = [
     desc: 'Lets the platform read reach, views, saves and interactions for Instagram posts.',
   },
 ] as const;
+
+/** Core Meta permissions the platform asks for when connecting. */
+const META_REQUIRED_SCOPES = [
+  { key: 'pages_show_list', label: 'See the Facebook Pages you manage' },
+  { key: 'pages_read_engagement', label: 'Read Page info and engagement' },
+  { key: 'pages_manage_posts', label: 'Publish posts to your Facebook Page' },
+  { key: 'instagram_basic', label: 'Find the Instagram account linked to your Page' },
+  { key: 'instagram_content_publish', label: 'Publish posts and reels to Instagram' },
+  { key: 'business_management', label: 'Access Pages owned by a Meta Business Portfolio' },
+] as const;
+
+interface PermissionReport {
+  status: 'complete' | 'incomplete';
+  missing: string[];
+  granted: string[];
+  retried: boolean;
+  advanced: boolean;
+}
+
+interface MetaHelpStep {
+  n: number;
+  title: string;
+  where: string;
+  detail: string;
+  mock: 'basic' | 'redirect' | 'permissions' | 'connect';
+}
+
+const META_HELP_STEPS: MetaHelpStep[] = [
+  {
+    n: 1,
+    title: 'Open the right Meta App',
+    where: 'developers.facebook.com/apps → your app → App Settings → Basic',
+    detail:
+      'Confirm the App ID matches the one saved in Setup & Keys. If the app is in Development mode, add your Facebook account under App Roles → Roles (Admin/Tester), or switch the app to Live when you are ready.',
+    mock: 'basic',
+  },
+  {
+    n: 2,
+    title: 'Allow both redirect URLs',
+    where: 'Facebook Login → Settings → Client OAuth Settings',
+    detail:
+      'Paste the two callback URLs shown above into Valid OAuth Redirect URIs and save. A missing or different URL is the usual reason Meta shows "URL Blocked" or redirect_uri errors.',
+    mock: 'redirect',
+  },
+  {
+    n: 3,
+    title: 'Enable every permission used',
+    where: 'App Review → Permissions and Features',
+    detail:
+      'Enable the six connection permissions and both insights permissions: pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish, business_management, pages_read_user_content, instagram_manage_insights. If Meta rejects the dialog with "Invalid Scopes", the missing permission is not enabled here yet.',
+    mock: 'permissions',
+  },
+  {
+    n: 4,
+    title: 'Approve every permission once',
+    where: 'Social → Advanced Permissions → Meta approval screen',
+    detail:
+      'Tap Advanced Permissions. This page requests every permission and asks Meta to re-prompt any you skipped earlier. On Meta\'s approval screen keep every switch ON and tap Continue. When you return, the platform verifies what was granted and automatically retries once if something is still missing.',
+    mock: 'connect',
+  },
+];
+
+const META_ERROR_GUIDE: Array<{ error: string; fix: string }> = [
+  {
+    error: '"URL Blocked" / redirect_uri mismatch',
+    fix: 'Add the exact callback URLs from step 2 under Facebook Login → Settings → Valid OAuth Redirect URIs. They must match the API domain, including https:// and no trailing slash.',
+  },
+  {
+    error: '"Invalid Scopes" / permission rejected',
+    fix: 'One of the requested permissions is not enabled for the app. Enable it in App Review → Permissions and Features (step 3), then run Advanced Permissions again.',
+  },
+  {
+    error: '"App not active" / app unavailable',
+    fix: 'The Meta App is in Development mode and your Facebook account is not added as a tester. Add the account under App Roles → Roles, or switch the app to Live.',
+  },
+  {
+    error: 'Permissions left unticked / access denied',
+    fix: 'Meta shows its own approval screen and only the person logging in can tick the switches. Tap Advanced Permissions, keep every permission ON, and continue. The callback automatically re-asks once if a permission is still missing.',
+  },
+  {
+    error: 'No Facebook Page found',
+    fix: 'Log in with the Facebook account that has full control of the Page. For Pages owned by a Business Portfolio, keep business_management granted and make sure the Page is assigned to the app in Business Settings.',
+  },
+  {
+    error: 'Instagram account not connected',
+    fix: 'Instagram must be a Business or Creator account linked to the Facebook Page. Link it in Meta Business Suite, then run Advanced Permissions from the Facebook flow — the linked Instagram account is connected in the same pass.',
+  },
+  {
+    error: 'Login cancelled / session expired',
+    fix: 'Close the Meta window and start again from Advanced Permissions. Authorization codes can only be used once, so refresh the Social page before retrying.',
+  },
+  {
+    error: 'App ID or App Secret wrong',
+    fix: 'Open Setup & Keys → Meta App Setup, re-save the App ID and App Secret from App Settings → Basic, then click "Check Meta setup".',
+  },
+];
 
 function SetupCardSkeleton() {
   return (
@@ -157,6 +258,8 @@ export default function SocialPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [autoChecks, setAutoChecks] = useState<Record<string, AutoCheck>>({});
   const [autoCheckedAt, setAutoCheckedAt] = useState<string | null>(null);
+  const [permissionReport, setPermissionReport] = useState<PermissionReport | null>(null);
+  const [showHelp, setShowHelp] = useState(false);
 
   const autoCheckedRef = useRef<Set<string>>(new Set());
   const isOwner = String(me?.role || '').toUpperCase() === 'OWNER';
@@ -205,38 +308,79 @@ export default function SocialPage() {
       return;
     }
 
+    // Permission outcome passed back by the Meta callback (advanced flow).
+    const permissions = (params.get('permissions') || '').toLowerCase();
+    const missingScopes = (params.get('missing_scopes') || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const grantedScopes = (params.get('granted_scopes') || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const permRetried = params.get('retried') === '1';
+    const permAdvanced = params.get('advanced') === '1';
+    if (permissions === 'complete' || permissions === 'incomplete' || missingScopes.length > 0) {
+      setPermissionReport({
+        status: permissions === 'complete' && missingScopes.length === 0 ? 'complete' : 'incomplete',
+        missing: missingScopes,
+        granted: grantedScopes,
+        retried: permRetried,
+        advanced: permAdvanced,
+      });
+      if (missingScopes.length > 0) setShowHelp(true);
+    }
+
     if (connected) {
       const label = isSupportedPlatform(connected) ? PLATFORM_MAP[connected].label : platformLabel(connected);
       const ig = params.get('instagram');
-      setNotice(
-        `${label} connected successfully.` +
-          (connected === 'facebook' && ig === 'true' ? ' Linked Instagram account(s) were also connected.' : '')
-      );
+      const igSuffix = connected === 'facebook' && ig === 'true' ? ' Linked Instagram account(s) were also connected.' : '';
+      if (missingScopes.length > 0) {
+        setNotice(
+          `${label} connected, but Meta did not grant ${missingScopes.length} permission${
+            missingScopes.length === 1 ? '' : 's'
+          }.${igSuffix}`
+        );
+      } else {
+        setNotice(
+          `${label} connected successfully.` +
+            igSuffix +
+            (permRetried && permissions === 'complete' ? ' All requested permissions were granted on retry.' : '')
+        );
+      }
     }
     if (oauthError) {
+      setShowHelp(true);
       const setupHints: Record<string, string> = {
         facebook:
-          'Open Social → Setup & Keys → Meta App Setup, click "Check Meta setup", fix any red items, then click Connect Facebook again. The Help tab has the steps.',
+          'Open Social → Setup & Keys → Meta App Setup, click "Check Meta setup", fix any red items, then use Advanced Permissions. The visual guide below shows each step.',
         instagram:
-          'Open Social → Setup & Keys → Meta App Setup, click "Check Meta setup", fix any red items, then click Connect Instagram again. The Help tab has the steps.',
+          'Open Social → Setup & Keys → Meta App Setup, click "Check Meta setup", fix any red items, then use Advanced Permissions. The visual guide below shows each step.',
       };
       const label = isSupportedPlatform(errorPlatform) ? PLATFORM_MAP[errorPlatform].label : platformLabel(errorPlatform);
       const hint = isSupportedPlatform(errorPlatform)
         ? setupHints[errorPlatform]
         : 'Connect Facebook or Instagram. Other platforms are currently listed on the Coming Soon tab.';
-      if (oauthError === 'oauth_access_denied') {
+      const missingSuffix =
+        missingScopes.length > 0 ? ` Missing permissions: ${missingScopes.join(', ')}.` : '';
+      if (oauthError === 'oauth_access_denied' || oauthError === 'access_denied') {
         setError(
-          `${label} login was cancelled or the required permissions were not granted. Click Connect again and approve all requested permissions.` +
+          `${label} login was cancelled or some permissions were left unticked. Use Advanced Permissions to ask Meta again for every permission, and keep all switches ON in Meta's approval screen.${missingSuffix}` +
+            (errorDetail ? ` (${errorDetail})` : '')
+        );
+      } else if (oauthError === 'oauth_invalid_scope' || oauthError === 'invalid_scope') {
+        setError(
+          `${label} connection failed because Meta rejected a requested permission that is not enabled on your Meta App. Add it in Meta App Dashboard → App Review → Permissions and Features, then retry Advanced Permissions.${missingSuffix}` +
             (errorDetail ? ` (${errorDetail})` : '')
         );
       } else if (errorDetail) {
-        setError(`${label} connection failed (${oauthError}): ${errorDetail}. ${hint}`);
+        setError(`${label} connection failed (${oauthError}): ${errorDetail}.${missingSuffix} ${hint}`);
       } else {
-        setError(`${label} connection failed (${oauthError}). ${hint}`);
+        setError(`${label} connection failed (${oauthError}).${missingSuffix} ${hint}`);
       }
     }
     // Clear the query string so refresh doesn't repeat the notice.
-    if (connected || oauthError) {
+    if (connected || oauthError || permissions) {
       window.history.replaceState({}, '', cleanUrl);
     }
 
@@ -389,13 +533,18 @@ export default function SocialPage() {
     }
   };
 
-  const handleConnect = async (platform: SocialPlatform, options?: { includeInsights?: boolean }) => {
+  const handleConnect = async (
+    platform: SocialPlatform,
+    options?: { includeInsights?: boolean; advanced?: boolean }
+  ) => {
     setError('');
     setNotice('');
-    const busyKey = options?.includeInsights ? `${platform}:insights` : platform;
+    setPermissionReport(null);
+    const mode = options?.advanced ? 'advanced' : options?.includeInsights ? 'insights' : 'standard';
+    const busyKey = mode === 'standard' ? platform : `${platform}:${mode}`;
     setBusyPlatform(busyKey);
     try {
-      const qs = options?.includeInsights ? '?insights=1' : '';
+      const qs = mode === 'advanced' ? '?advanced=1' : mode === 'insights' ? '?insights=1' : '';
       const res = await api.get<{ authUrl: string }>(`/api/social/oauth/${platform}${qs}`);
       if (res.authUrl) {
         window.location.href = res.authUrl;
@@ -501,7 +650,15 @@ export default function SocialPage() {
   }
   const missingInsightsScopes = META_INSIGHTS_REQUIRED.filter((s) => !grantedScopeSet.has(s.key));
   const insightsAllGranted = anyScopesRecorded && missingInsightsScopes.length === 0;
-  const insightsBusy = busyPlatform === 'facebook:insights';
+  const missingRequiredScopes = META_REQUIRED_SCOPES.filter((s) => !grantedScopeSet.has(s.key));
+  const requiredAllGranted = anyScopesRecorded && missingRequiredScopes.length === 0;
+  const insightsBusy =
+    busyPlatform === 'facebook:insights' || busyPlatform === 'facebook:advanced' || busyPlatform === 'instagram:advanced';
+  const advancedBusy = busyPlatform === 'facebook:advanced' || busyPlatform === 'instagram:advanced';
+  // Advanced Permissions starts from Facebook so the linked Instagram account
+  // is discovered in the same pass; fall back to Instagram if required.
+  const advancedPlatform: SocialPlatform = configured.facebook || !configured.instagram ? 'facebook' : 'instagram';
+  const metaRedirectUris = integrations?.meta?.redirectUris;
 
   return (
     <div className="app-page">
@@ -590,9 +747,112 @@ export default function SocialPage() {
           </div>
         )}
         {error && (
-          <div role="alert" className="alert-error mb-4">
+          <div role="alert" className="alert-error mb-4" data-meta-error-alert>
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{error}</span>
+            <div className="min-w-0 flex-1">
+              <span>{error}</span>
+              {permissionReport && permissionReport.missing.length > 0 && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5" data-meta-missing-scopes>
+                  {permissionReport.missing.map((scope) => (
+                    <span
+                      key={scope}
+                      className="rounded-md border border-red-200 bg-white/70 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-red-800"
+                    >
+                      {scope}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowHelp(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-2.5 py-1 text-xs font-semibold text-red-800 transition hover:bg-red-50"
+                >
+                  <HelpCircle className="h-3.5 w-3.5" /> Connection help &amp; visual guide
+                </button>
+                {metaConfigured && (
+                  <button
+                    type="button"
+                    onClick={() => handleConnect(advancedPlatform, { advanced: true })}
+                    disabled={advancedBusy}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-700 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-red-800 disabled:opacity-50"
+                  >
+                    <Zap className="h-3.5 w-3.5" /> Retry with Advanced Permissions
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {permissionReport && permissionReport.status === 'incomplete' && (
+          <div
+            role="status"
+            data-meta-permission-report="incomplete"
+            className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">
+                  Meta did not grant {permissionReport.missing.length || 'all'} requested permission
+                  {permissionReport.missing.length === 1 ? '' : 's'}.
+                </p>
+                <p className="mt-0.5 text-xs leading-relaxed text-amber-900">
+                  {permissionReport.retried
+                    ? 'The automatic re-request already ran once. Check the visual guide below, then use Advanced Permissions again.'
+                    : 'Check the visual guide below, then use Advanced Permissions to re-ask Meta for every permission.'}
+                </p>
+                {permissionReport.missing.length > 0 && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5" data-meta-missing-scopes>
+                    <span className="text-xs font-semibold">Still missing:</span>
+                    {permissionReport.missing.map((scope) => (
+                      <span
+                        key={scope}
+                        className="rounded-md border border-amber-300 bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-900"
+                      >
+                        {scope}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {metaConfigured && (
+                    <button
+                      type="button"
+                      onClick={() => handleConnect(advancedPlatform, { advanced: true })}
+                      disabled={advancedBusy}
+                      data-meta-advanced-retry
+                      className="btn-primary btn-sm"
+                    >
+                      {advancedBusy ? (
+                        <RefreshCw className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Zap className="h-4 w-4" />
+                      )}
+                      {advancedBusy ? 'Opening Meta...' : 'Advanced Permissions'}
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setShowHelp(true)} className="btn-secondary btn-sm">
+                    <HelpCircle className="h-4 w-4" /> Show visual guide
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {permissionReport && permissionReport.status === 'complete' && permissionReport.retried && (
+          <div
+            role="status"
+            data-meta-permission-report="complete"
+            className="mb-4 flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-900"
+          >
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              Automatic permission retry succeeded — Meta granted every requested permission for this connection.
+            </span>
           </div>
         )}
 
@@ -705,6 +965,20 @@ export default function SocialPage() {
                                   ? `Reconnect ${p.short}`
                                   : `Connect ${p.short}`}
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => handleConnect(p.key, { advanced: true })}
+                              disabled={busyPlatform === `${p.key}:advanced`}
+                              data-meta-advanced-platform={p.key}
+                              className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-800 transition hover:bg-brand-100 disabled:opacity-50"
+                            >
+                              {busyPlatform === `${p.key}:advanced` ? (
+                                <RefreshCw className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <Zap className="h-4 w-4" />
+                              )}
+                              {busyPlatform === `${p.key}:advanced` ? 'Opening Meta...' : 'Advanced Permissions'}
+                            </button>
                             {isOwner && (
                               <button
                                 type="button"
@@ -742,7 +1016,7 @@ export default function SocialPage() {
               </div>
             </section>
 
-            {/* Meta insights & feed permissions (opt-in extra scopes) */}
+            {/* Meta permissions, insights & advanced one-click reconnect */}
             <section className="mb-9" data-meta-insights-card>
               <div className="card card-pad">
                 <div className="flex flex-wrap items-start justify-between gap-4">
@@ -751,10 +1025,11 @@ export default function SocialPage() {
                       <ShieldCheck className="h-5 w-5" />
                     </div>
                     <div>
-                      <h2 className="section-title">Meta Insights &amp; Feed Permissions</h2>
+                      <h2 className="section-title">Meta Permissions &amp; Insights</h2>
                       <p className="mt-0.5 max-w-2xl text-sm text-slate-600">
-                        Reading your Facebook Page feed and Instagram post insights needs two extra Meta permissions.
-                        They are optional and only requested when you reconnect with the button below.
+                        Check which Meta permissions your connection has. Reading your Facebook Page feed and
+                        Instagram post insights needs two extra optional permissions, requested with the reconnect
+                        buttons below.
                       </p>
                     </div>
                   </div>
@@ -780,6 +1055,65 @@ export default function SocialPage() {
                     </span>
                   ) : (
                     <span className="badge border-slate-200 bg-slate-50 text-slate-600">Not recorded yet</span>
+                  )}
+                </div>
+
+                {/* Required connecting permissions */}
+                <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5" data-meta-required-card>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-600">
+                      <ListChecks className="h-3.5 w-3.5" /> Required connection permissions
+                    </p>
+                    {anyScopesRecorded && (
+                      <span
+                        data-meta-required-status={requiredAllGranted ? 'granted' : 'missing'}
+                        className={`badge ${
+                          requiredAllGranted
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : 'border-amber-200 bg-amber-50 text-amber-800'
+                        }`}
+                      >
+                        {requiredAllGranted ? (
+                          <>
+                            <CheckCircle2 className="h-3 w-3" /> All {META_REQUIRED_SCOPES.length} granted
+                          </>
+                        ) : (
+                          <>
+                            <AlertTriangle className="h-3 w-3" /> {missingRequiredScopes.length} missing
+                          </>
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2.5 grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-2">
+                    {META_REQUIRED_SCOPES.map((scope) => {
+                      const granted = grantedScopeSet.has(scope.key);
+                      return (
+                        <div
+                          key={scope.key}
+                          data-meta-required-scope={scope.key}
+                          data-meta-required-granted={granted ? 'true' : 'false'}
+                          className="flex items-start gap-2 text-xs"
+                        >
+                          {granted ? (
+                            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                          ) : (
+                            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                          )}
+                          <span className="min-w-0">
+                            <span className="font-medium text-slate-800">{scope.label}</span>{' '}
+                            <span className="font-mono text-[10px] text-slate-400">{scope.key}</span>
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {!anyScopesRecorded && (
+                    <p className="mt-2 text-[11px] text-slate-500">
+                      {activeMetaAccounts.length > 0
+                        ? 'Granted permissions were not recorded for the existing connection. Run Advanced Permissions once to check and record them.'
+                        : 'Connect Facebook or Instagram to see which permissions Meta granted.'}
+                    </p>
                   )}
                 </div>
 
@@ -819,36 +1153,232 @@ export default function SocialPage() {
                   </p>
                 )}
 
-                <div className="mt-4 flex flex-wrap items-center gap-3">
-                  {metaConfigured ? (
-                    <button
-                      type="button"
-                      onClick={() => handleConnect('facebook', { includeInsights: true })}
-                      disabled={insightsBusy}
-                      data-meta-insights-reconnect
-                      className="btn-primary btn-sm"
-                    >
-                      {insightsBusy ? (
-                        <RefreshCw className="h-4 w-4 animate-spin" />
+                <div className="mt-4 rounded-xl border border-brand-100 bg-gradient-to-br from-brand-50/70 via-white to-amber-50/60 p-3.5 sm:p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 max-w-2xl">
+                      <p className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                        <Zap className="h-4 w-4 text-brand-600" /> Advanced Permissions
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                        One click requests every required permission plus the two insights permissions, and asks Meta
+                        to re-prompt any permission you skipped before. The callback connects your Facebook Page and
+                        linked Instagram account together, checks what Meta actually granted, and automatically
+                        re-asks once if any permission is still missing. In Meta&apos;s own approval screen, keep every
+                        permission switch ON and tap Continue.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {metaConfigured ? (
+                        <button
+                          type="button"
+                          onClick={() => handleConnect(advancedPlatform, { advanced: true })}
+                          disabled={advancedBusy || insightsBusy}
+                          data-meta-advanced-btn
+                          className="btn-primary btn-sm"
+                        >
+                          {advancedBusy ? (
+                            <RefreshCw className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Zap className="h-4 w-4" />
+                          )}
+                          {advancedBusy ? 'Opening Meta...' : 'Advanced Permissions'}
+                        </button>
                       ) : (
-                        <LinkIcon className="h-4 w-4" />
+                        <button
+                          type="button"
+                          onClick={() => openSetupCard('meta-app-card')}
+                          className="btn-dark btn-sm"
+                        >
+                          <KeyRound className="h-4 w-4" /> Save Meta keys first
+                        </button>
                       )}
-                      {insightsBusy ? 'Opening Facebook...' : 'Reconnect with insights permissions'}
-                    </button>
-                  ) : (
-                    <p className="text-xs text-amber-800">
-                      Save the Meta App ID &amp; App Secret first (Setup &amp; Keys), then reconnect with insights
-                      permissions.
+                      <button
+                        type="button"
+                        onClick={() => setShowHelp(true)}
+                        data-meta-help-open
+                        className="btn-secondary btn-sm"
+                      >
+                        <HelpCircle className="h-4 w-4" /> Visual guide
+                      </button>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-brand-100 pt-3">
+                    {metaConfigured ? (
+                      <button
+                        type="button"
+                        onClick={() => handleConnect('facebook', { includeInsights: true })}
+                        disabled={insightsBusy}
+                        data-meta-insights-reconnect
+                        className="btn-secondary btn-sm"
+                      >
+                        {insightsBusy ? (
+                          <RefreshCw className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <LinkIcon className="h-4 w-4" />
+                        )}
+                        {insightsBusy ? 'Opening Facebook...' : 'Reconnect with insights permissions'}
+                      </button>
+                    ) : (
+                      <p className="text-xs text-amber-800">
+                        Save the Meta App ID &amp; App Secret first (Setup &amp; Keys), then reconnect with insights
+                        permissions.
+                      </p>
+                    )}
+                    <p className="max-w-2xl text-xs text-slate-500">
+                      In the Meta App dashboard, enable <span className="font-mono">pages_read_user_content</span> and{' '}
+                      <span className="font-mono">instagram_manage_insights</span> on your app first. If Meta rejects
+                      the request, the connect flow reports the exact error here. Without these permissions,
+                      Facebook feed and Instagram insights requests fail with Graph error{' '}
+                      <span className="font-mono">(#10)</span>, and unsupported Facebook insight metrics return{' '}
+                      <span className="font-mono">(#100)</span>.
                     </p>
-                  )}
-                  <p className="max-w-xl text-xs text-slate-500">
-                    In the Meta App dashboard, enable <span className="font-mono">pages_read_user_content</span> and{' '}
-                    <span className="font-mono">instagram_manage_insights</span> on your app first. If Meta rejects
-                    the request, the connect flow reports the exact error here. Without these permissions,
-                    Facebook feed and Instagram insights requests fail with Graph error <span className="font-mono">(#10)</span>
-                    , and unsupported Facebook insight metrics return <span className="font-mono">(#100)</span>.
-                  </p>
+                  </div>
                 </div>
+              </div>
+            </section>
+
+            {/* Visual connection help */}
+            <section id="meta-connection-help" className="mb-9 scroll-mt-24" data-meta-help-panel>
+              <div className="card card-pad">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-700">
+                      <HelpCircle className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h2 className="section-title">Meta Connection Help &amp; Visual Guide</h2>
+                      <p className="mt-0.5 max-w-2xl text-sm text-slate-600">
+                        Common Facebook and Instagram connection errors, with a screenshot-style walkthrough of the
+                        Meta App Dashboard steps an owner needs to check.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowHelp((v) => !v)}
+                    data-meta-help-toggle
+                    aria-expanded={showHelp}
+                    aria-controls="meta-help-content"
+                    className="btn-secondary btn-sm"
+                  >
+                    {showHelp ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                    {showHelp ? 'Hide guide' : 'Show guide'}
+                  </button>
+                </div>
+
+                {showHelp && (
+                  <div id="meta-help-content" className="mt-5 space-y-5" data-meta-help-content>
+                    <div className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs leading-relaxed text-slate-600">
+                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                      <span>
+                        The panels below are simplified <strong>illustrations</strong> of Meta&apos;s screens to show
+                        where each setting lives — they are not actual Meta screenshots. Meta occasionally renames or
+                        moves menu items; if a label differs, search for the same setting name in the Meta App
+                        Dashboard.
+                      </span>
+                    </div>
+
+                    {/* Redirect URLs */}
+                    <div className="rounded-xl border border-slate-200 bg-white p-3.5" data-meta-redirect-guide>
+                      <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-600">
+                        <LinkIcon className="h-3.5 w-3.5" /> OAuth redirect URLs to allow in Meta
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Meta App Dashboard → Facebook Login → Settings → Client OAuth Settings → Valid OAuth Redirect
+                        URIs. Add both URLs exactly (no trailing slash):
+                      </p>
+                      <div className="mt-2 space-y-1.5">
+                        {(metaRedirectUris
+                          ? [metaRedirectUris.facebook, metaRedirectUris.instagram]
+                          : [
+                              'https://<your-api-domain>/api/social/oauth/facebook/callback',
+                              'https://<your-api-domain>/api/social/oauth/instagram/callback',
+                            ]
+                        ).map((uri, i) => (
+                          <code
+                            key={`${uri}-${i}`}
+                            data-meta-redirect-uri
+                            className="block break-all rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 font-mono text-[11px] text-slate-700"
+                          >
+                            {uri}
+                          </code>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Illustrated steps */}
+                    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                      {META_HELP_STEPS.map((step) => (
+                        <div
+                          key={step.n}
+                          data-meta-help-step={step.n}
+                          className="rounded-xl border border-slate-200 bg-white p-3.5"
+                        >
+                          <div className="flex items-start gap-2.5">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-gradient text-xs font-bold text-white shadow-brand">
+                              {step.n}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-900">{step.title}</p>
+                              <p className="mt-0.5 text-[11px] font-medium text-brand-700">{step.where}</p>
+                            </div>
+                          </div>
+                          <MetaStepMock kind={step.mock} redirectUris={metaRedirectUris} />
+                          <p className="mt-2.5 text-xs leading-relaxed text-slate-600">{step.detail}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Error decoder */}
+                    <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                      <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-600">
+                        <AlertTriangle className="h-3.5 w-3.5" /> Common connection errors and fixes
+                      </p>
+                      <div className="mt-2.5 divide-y divide-slate-100">
+                        {META_ERROR_GUIDE.map((item) => (
+                          <div
+                            key={item.error}
+                            data-meta-error-guide={item.error}
+                            className="grid grid-cols-1 gap-1 py-2.5 text-xs sm:grid-cols-[200px_1fr] sm:gap-4"
+                          >
+                            <p className="font-semibold text-slate-800">{item.error}</p>
+                            <p className="leading-relaxed text-slate-600">{item.fix}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-100 bg-brand-50/60 px-3.5 py-3">
+                      <p className="text-xs leading-relaxed text-slate-700">
+                        After fixing the item in Meta&apos;s dashboard, run the one-click permission flow again.
+                      </p>
+                      {metaConfigured ? (
+                        <button
+                          type="button"
+                          onClick={() => handleConnect(advancedPlatform, { advanced: true })}
+                          disabled={advancedBusy}
+                          data-meta-help-advanced
+                          className="btn-primary btn-sm"
+                        >
+                          {advancedBusy ? (
+                            <RefreshCw className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Zap className="h-4 w-4" />
+                          )}
+                          {advancedBusy ? 'Opening Meta...' : 'Advanced Permissions'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openSetupCard('meta-app-card')}
+                          className="btn-dark btn-sm"
+                        >
+                          <KeyRound className="h-4 w-4" /> Open Setup &amp; Keys
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </section>
 
@@ -1058,6 +1588,161 @@ export default function SocialPage() {
               </Link>
             </p>
           </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Simplified, clearly-labelled illustration of where each setting lives in Meta's dashboard. */
+function MetaStepMock({
+  kind,
+  redirectUris,
+}: {
+  kind: MetaHelpStep['mock'];
+  redirectUris?: { facebook: string; instagram: string } | null;
+}) {
+  const fbUrl = redirectUris?.facebook || 'https://<api-domain>/api/social/oauth/facebook/callback';
+  const igUrl = redirectUris?.instagram || 'https://<api-domain>/api/social/oauth/instagram/callback';
+  const address: Record<MetaHelpStep['mock'], string> = {
+    basic: 'developers.facebook.com / apps / App Settings / Basic',
+    redirect: 'developers.facebook.com / apps / Facebook Login / Settings',
+    permissions: 'developers.facebook.com / apps / App Review / Permissions',
+    connect: 'Social page → Advanced Permissions → Meta approval screen',
+  };
+  return (
+    <div
+      role="img"
+      aria-label={`Illustration of Meta setup step: ${kind}`}
+      data-meta-help-illustration={kind}
+      className="mt-3 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"
+    >
+      {/* Browser chrome */}
+      <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-100 px-2.5 py-1.5">
+        <span className="flex gap-1">
+          <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+        </span>
+        <span className="min-w-0 flex-1 truncate rounded bg-white px-2 py-0.5 font-mono text-[9px] text-slate-500 ring-1 ring-slate-200">
+          {address[kind]}
+        </span>
+        <span className="shrink-0 rounded bg-slate-200 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-slate-500">
+          Illustration
+        </span>
+      </div>
+
+      {/* Mock content */}
+      <div className="bg-slate-50/70 p-2.5 text-[10px] leading-tight text-slate-700">
+        {kind === 'basic' && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-slate-800">App settings · Basic</span>
+              <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                App ID matches
+              </span>
+            </div>
+            {[
+              ['App ID', '23846••••••••367'],
+              ['App Secret', '••••••••••••••••'],
+              ['App Domains', 'riteshe-api.vercel.app'],
+            ].map(([label, value]) => (
+              <div key={label} className="flex items-center justify-between gap-2 rounded border border-slate-200 bg-white px-2 py-1">
+                <span className="text-slate-500">{label}</span>
+                <span className="font-mono text-[9px] text-slate-700">{value}</span>
+              </div>
+            ))}
+            <div className="flex items-center gap-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-amber-800">
+              <AlertTriangle className="h-3 w-3 shrink-0" />
+              Development mode? Add your account in App Roles.
+            </div>
+          </div>
+        )}
+
+        {kind === 'redirect' && (
+          <div className="space-y-1.5">
+            <span className="font-bold text-slate-800">Client OAuth Settings</span>
+            <p className="text-slate-500">Valid OAuth Redirect URIs</p>
+            {[fbUrl, igUrl].map((url, i) => (
+              <div
+                key={i}
+                className="flex items-center gap-1.5 rounded border border-emerald-200 bg-emerald-50/70 px-2 py-1"
+              >
+                <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-600" />
+                <span className="truncate font-mono text-[8.5px] text-emerald-900">{url}</span>
+              </div>
+            ))}
+            <div className="flex justify-end pt-0.5">
+              <span className="rounded-md bg-blue-600 px-2.5 py-1 text-[9px] font-bold text-white">
+                Save changes
+              </span>
+            </div>
+          </div>
+        )}
+
+        {kind === 'permissions' && (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-slate-800">Permissions and Features</span>
+              <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[8px] font-bold uppercase text-emerald-700">
+                All ON
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+              {[
+                'pages_show_list',
+                'pages_read_engagement',
+                'pages_manage_posts',
+                'instagram_basic',
+                'instagram_content_publish',
+                'business_management',
+                'pages_read_user_content',
+                'instagram_manage_insights',
+              ].map((scope) => (
+                <div
+                  key={scope}
+                  className="flex items-center justify-between gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5"
+                >
+                  <span className="truncate font-mono text-[8px] text-slate-700">{scope}</span>
+                  <span className="relative h-3 w-6 shrink-0 rounded-full bg-emerald-500">
+                    <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-white" />
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {kind === 'connect' && (
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_auto_1.25fr] sm:items-center">
+            <div className="rounded-lg border border-brand-200 bg-white p-2 text-center">
+              <span className="mx-auto inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2 py-1 text-[9px] font-bold text-white">
+                <Zap className="h-2.5 w-2.5" /> Advanced Permissions
+              </span>
+              <p className="mt-1 text-[8.5px] text-slate-500">Requests all scopes + re-prompts</p>
+            </div>
+            <span className="hidden text-center text-[11px] font-bold text-slate-400 sm:block">→</span>
+            <div className="rounded-lg border border-blue-200 bg-white p-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-800">Meta approval screen</span>
+                <span className="rounded bg-blue-50 px-1 text-[8px] font-semibold text-blue-700">Illustration</span>
+              </div>
+              <div className="mt-1 space-y-0.5">
+                {['Page & publishing access', 'Instagram access', 'Insights & feed access'].map((label) => (
+                  <div key={label} className="flex items-center gap-1">
+                    <span className="flex h-2.5 w-2.5 items-center justify-center rounded-sm bg-blue-600 text-[7px] font-bold text-white">
+                      ✓
+                    </span>
+                    <span className="text-[9px] text-slate-700">{label}</span>
+                    <span className="ml-auto text-[8px] font-semibold text-emerald-600">ON</span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-1.5 flex justify-end">
+                <span className="rounded-md bg-blue-600 px-2 py-0.5 text-[9px] font-bold text-white">Continue</span>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

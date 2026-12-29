@@ -244,6 +244,7 @@ describe('PUT /api/settings/business-profile', () => {
         publicProfile: {
           slug: 'Shree Traders!!',
           theme: 'Emerald-Gold',
+          layout: 'Showcase',
           tagline: 'Trusted since 2005',
           whatsapp: '+91 98765 43210',
           whatsappLink: 'https://chat.whatsapp.com/abc',
@@ -259,6 +260,7 @@ describe('PUT /api/settings/business-profile', () => {
     expect(updateArg.data.publicProfile).toMatchObject({
       slug: 'shree-traders',
       theme: 'emerald-gold',
+      layout: 'showcase',
       tagline: 'Trusted since 2005',
       whatsappLink: 'https://chat.whatsapp.com/abc',
       social: { facebook: 'https://facebook.com/shreetraders', instagram: '' },
@@ -268,8 +270,30 @@ describe('PUT /api/settings/business-profile', () => {
     expect(updateArg.data.publicProfile.licenses.otherLicenses).toHaveLength(1);
     expect(res.body.publicSlug).toBe('shree-traders');
     expect(res.body.profile.publicProfile.theme).toBe('emerald-gold');
+    expect(res.body.profile.publicProfile.layout).toBe('showcase');
     // The old payload without publicProfile must still save cleanly.
     dbMock.businessProfile.update.mockClear();
+  });
+
+  it('falls back to the classic layout for unknown values and keeps classic when layout is omitted', async () => {
+    dbMock.businessProfile.findFirst.mockResolvedValue(makeRow({ id: 'bp-existing' }));
+
+    const unknown = await request(app)
+      .put('/api/settings/business-profile')
+      .set('Authorization', `Bearer ${tokenFor('OWNER')}`)
+      .send({ ...FULL_PAYLOAD, publicProfile: { slug: 'shree-traders', theme: 'royal-indigo', layout: 'neon-grid' } });
+    expect(unknown.status).toBe(200);
+    expect(dbMock.businessProfile.update.mock.calls[0][0].data.publicProfile.layout).toBe('classic');
+    expect(unknown.body.profile.publicProfile.layout).toBe('classic');
+
+    // Older payloads that do not send layout at all still save as classic.
+    dbMock.businessProfile.update.mockClear();
+    const omitted = await request(app)
+      .put('/api/settings/business-profile')
+      .set('Authorization', `Bearer ${tokenFor('OWNER')}`)
+      .send({ ...FULL_PAYLOAD, publicProfile: { slug: 'shree-traders', theme: 'royal-indigo' } });
+    expect(omitted.status).toBe(200);
+    expect(dbMock.businessProfile.update.mock.calls[0][0].data.publicProfile.layout).toBe('classic');
   });
 
   it('updates the existing row by id and preserves location when address is blank', async () => {
@@ -400,11 +424,12 @@ describe('Product Master endpoints', () => {
             productUrl: 'https://example.com/margerp',
           },
         ],
-        publicProfile: { slug: 'shree-traders', theme: 'royal-indigo' },
+        publicProfile: { slug: 'shree-traders', theme: 'royal-indigo', layout: 'sidebar' },
       })
     );
 
     const res = await request(app).get('/api/public/business-profile/shree-traders');
+    expect(res.body.business.publicProfile.layout).toBe('sidebar');
     expect(res.status).toBe(200);
     expect(res.body.business.items[0]).toMatchObject({
       name: 'MargERP 9+',
@@ -442,6 +467,8 @@ describe('Public business profile endpoint', () => {
     expect(res.body.business.items).toHaveLength(1);
     expect(res.body.business.publicProfile.payment.upiId).toBe('shree@upi');
     expect(res.body.business.publicProfile.licenses.gstin).toBe('23ABCDE1234F1Z5');
+    // Stored rows without a layout still expose the classic default.
+    expect(res.body.business.publicProfile.layout).toBe('classic');
     // Internal AI-only fields are not part of the public projection.
     expect(res.body.business.brandVoice).toBeUndefined();
     expect(res.body.business.ctaText).toBe('Call now for dealership enquiry');

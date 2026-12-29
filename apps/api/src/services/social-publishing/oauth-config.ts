@@ -63,6 +63,16 @@ export function getMetaOAuthScopes(includeInsights = false): string[] {
     : [...META_OAUTH_SCOPES];
 }
 
+/**
+ * Requested scopes that Meta did not actually grant (case-insensitive), in the
+ * same order as `requested`. Used after token exchange to detect permissions
+ * the owner unticked or declined on Meta's login screen.
+ */
+export function missingMetaScopes(requested: string[], granted: string[] | null | undefined): string[] {
+  const have = new Set((granted || []).map((scope) => String(scope).toLowerCase()));
+  return requested.filter((scope) => !have.has(scope.toLowerCase()));
+}
+
 /** Extract Meta's own error message from a Graph API JSON error response (safe to show). */
 export function metaErrorMessage(data: unknown, fallback: string): string {
   const err = (data as { error?: { message?: unknown } } | null)?.error;

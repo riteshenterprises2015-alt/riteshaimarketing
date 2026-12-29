@@ -135,6 +135,85 @@ function toTheme(raw: RawTheme): BusinessTheme {
   };
 }
 
+/* ---------------------------------------------------------------------------
+   Public page design layouts.
+   Themes change colours; layouts change structure, spacing and typography.
+   Both are stored in publicProfile and combined on the public business page.
+   --------------------------------------------------------------------------- */
+export type BusinessLayoutId = 'classic' | 'showcase' | 'spotlight' | 'editorial' | 'sidebar' | 'compact';
+
+export interface BusinessLayoutDefinition {
+  id: BusinessLayoutId;
+  name: string;
+  tagline: string;
+  description: string;
+  bestFor: string;
+}
+
+export const BUSINESS_LAYOUTS: BusinessLayoutDefinition[] = [
+  {
+    id: 'classic',
+    name: 'Classic',
+    tagline: 'Balanced hero + card sections',
+    description:
+      'A colourful hero with a two-column overview, pill tabs and a three-column product grid. The original layout.',
+    bestFor: 'Most local businesses',
+  },
+  {
+    id: 'showcase',
+    name: 'Showcase',
+    tagline: 'Wide, product-first display',
+    description:
+      'A full-width banner with a large three-column catalog grid, a dense photo gallery and underlined tabs.',
+    bestFor: 'Retail shops & product catalogs',
+  },
+  {
+    id: 'spotlight',
+    name: 'Spotlight',
+    tagline: 'Centered hero + floating highlights',
+    description:
+      'A bold centered brand hero with a floating summary card, generously rounded cards and a spacious product grid.',
+    bestFor: 'Service brands, studios & consultants',
+  },
+  {
+    id: 'editorial',
+    name: 'Editorial',
+    tagline: 'Magazine-style split layout',
+    description:
+      'A split hero, serif headings, sharp-cornered cards, underlined section tabs and horizontal product rows.',
+    bestFor: 'Premium services & B2B firms',
+  },
+  {
+    id: 'sidebar',
+    name: 'Sidebar Studio',
+    tagline: 'Sticky brand panel + content',
+    description:
+      'Keeps your logo, contact buttons and quick facts in a sticky left panel on desktop while visitors browse the content on the right.',
+    bestFor: 'Businesses with lots of information',
+  },
+  {
+    id: 'compact',
+    name: 'Compact Card',
+    tagline: 'Narrow, clean single column',
+    description:
+      'A slim header and narrow single-column page with stacked cards — like a digital business card that is easy to share.',
+    bestFor: 'WhatsApp & mobile-first sharing',
+  },
+];
+
+const LAYOUT_IDS = new Set<string>(BUSINESS_LAYOUTS.map((layout) => layout.id));
+
+/** Normalize any stored layout id; unknown or missing values fall back to classic. */
+export function normalizeBusinessLayout(value?: string | null): BusinessLayoutId {
+  const raw = String(value || '').trim().toLowerCase();
+  return (LAYOUT_IDS.has(raw) ? raw : 'classic') as BusinessLayoutId;
+}
+
+export function getBusinessLayout(id?: string | null): BusinessLayoutDefinition {
+  const key = normalizeBusinessLayout(id);
+  return BUSINESS_LAYOUTS.find((layout) => layout.id === key) || BUSINESS_LAYOUTS[0];
+}
+
 export const BUSINESS_THEMES: BusinessTheme[] = RAW_THEMES.map(toTheme);
 
 const THEME_MAP = new Map(BUSINESS_THEMES.map((theme) => [theme.id, theme]));

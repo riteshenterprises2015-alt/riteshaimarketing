@@ -19,6 +19,7 @@ import { db } from '../../lib/db';
 import { env } from '../../config';
 import {
   getBusinessProfile,
+  normalizeBusinessLayout,
   parsePublicProfile,
   resolvePublicSlug,
   serializeBusinessProfile,
@@ -133,6 +134,7 @@ const PublicProfileSchema = z
   .object({
     slug: trimmed(80),
     theme: trimmed(80),
+    layout: trimmed(40),
     tagline: trimmed(300),
     whatsapp: trimmed(60),
     whatsappLink: trimmed(500),
@@ -226,6 +228,7 @@ function normalizePublicProfileInput(input: z.infer<typeof PublicProfileSchema>)
   // Keep the owner-defined slug URL-safe; empty means auto-derive from business name.
   parsed.slug = slugifyBusinessName(parsed.slug);
   if (parsed.theme) parsed.theme = parsed.theme.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 80) || 'royal-indigo';
+  parsed.layout = normalizeBusinessLayout(parsed.layout);
   return parsed;
 }
 

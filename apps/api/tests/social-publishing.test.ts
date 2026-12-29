@@ -20,6 +20,7 @@ vi.mock('../src/config', () => ({
 
 import {
   getOAuthUrl,
+  missingMetaScopes,
   facebookPublishMediaKind,
   instagramUnsupportedMediaReason,
   waitForInstagramContainer,
@@ -82,6 +83,46 @@ describe('Social Publishing OAuth URLs', () => {
     const defaultScope = decodeURIComponent(getOAuthUrl('facebook').split('scope=')[1].split('&')[0]);
     expect(defaultScope).not.toContain('pages_read_user_content');
     expect(defaultScope).not.toContain('instagram_manage_insights');
+  });
+
+  it('adds auth_type=rerequest only for explicit re-requests on Meta platforms', () => {
+    const advancedFb = getOAuthUrl('facebook', 'signed-state', undefined, {
+      includeInsights: true,
+      authType: 'rerequest',
+    });
+    expect(advancedFb).toContain('auth_type=rerequest');
+    expect(advancedFb).toContain('state=signed-state');
+    expect(decodeURIComponent(advancedFb)).toContain('pages_read_user_content');
+    expect(decodeURIComponent(advancedFb)).toContain('instagram_manage_insights');
+
+    const advancedIg = getOAuthUrl('instagram', 'signed-state', undefined, {
+      includeInsights: true,
+      authType: 'rerequest',
+    });
+    expect(advancedIg).toContain('auth_type=rerequest');
+    expect(decodeURIComponent(advancedIg)).toContain('instagram_content_publish');
+
+    // The default flow never forces a re-request prompt.
+    expect(getOAuthUrl('facebook')).not.toContain('auth_type');
+    expect(getOAuthUrl('facebook', undefined, undefined, { includeInsights: true })).not.toContain(
+      'auth_type'
+    );
+    // authType is a Meta-only option; it never leaks into other providers.
+    expect(getOAuthUrl('youtube', undefined, undefined, { authType: 'rerequest' })).not.toContain(
+      'auth_type'
+    );
+  });
+
+  it('detects missing Meta permissions from debug_token scopes (case-insensitive)', () => {
+    expect(
+      missingMetaScopes(
+        ['pages_show_list', 'pages_manage_posts', 'instagram_manage_insights'],
+        ['PAGES_SHOW_LIST', 'pages_manage_posts']
+      )
+    ).toEqual(['instagram_manage_insights']);
+    expect(missingMetaScopes(['pages_show_list'], ['pages_show_list'])).toEqual([]);
+    expect(missingMetaScopes(['pages_show_list'], null)).toEqual(['pages_show_list']);
+    expect(missingMetaScopes(['pages_show_list'], [])).toEqual(['pages_show_list']);
   });
 
   it('generates LinkedIn OAuth URL', () => {

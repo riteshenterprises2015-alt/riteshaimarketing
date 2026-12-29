@@ -1,3 +1,5 @@
+import { normalizeBusinessLayout, type BusinessLayoutId } from './business-themes';
+
 export interface BusinessSocialLinks {
   facebook: string;
   instagram: string;
@@ -41,6 +43,7 @@ export interface BusinessLicenses {
 export interface BusinessPublicProfile {
   slug: string;
   theme: string;
+  layout: BusinessLayoutId;
   tagline: string;
   whatsapp: string;
   whatsappLink: string;
@@ -112,6 +115,7 @@ export interface PublicBusinessPageData {
 export const EMPTY_PUBLIC_PROFILE: BusinessPublicProfile = {
   slug: '',
   theme: 'royal-indigo',
+  layout: 'classic',
   tagline: '',
   whatsapp: '',
   whatsappLink: '',
@@ -166,6 +170,7 @@ export function normalizePublicProfile(raw: any): BusinessPublicProfile {
   return {
     slug: str(src.slug),
     theme: str(src.theme) || 'royal-indigo',
+    layout: normalizeBusinessLayout(src.layout),
     tagline: str(src.tagline),
     whatsapp: str(src.whatsapp),
     whatsappLink: str(src.whatsappLink),

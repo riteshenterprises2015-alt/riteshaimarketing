@@ -16,6 +16,7 @@ import {
   Globe,
   HelpCircle,
   Image as ImageIcon,
+  LayoutGrid,
   Lock,
   Mail,
   MapPin,
@@ -42,7 +43,16 @@ import {
   slugifyBusinessSlug,
   type BusinessPublicProfile,
 } from '@/lib/business-profile';
-import { BUSINESS_THEMES, THEME_CATEGORIES, getBusinessTheme, type ThemeCategory } from '@/lib/business-themes';
+import {
+  BUSINESS_LAYOUTS,
+  BUSINESS_THEMES,
+  THEME_CATEGORIES,
+  getBusinessLayout,
+  getBusinessTheme,
+  type BusinessLayoutId,
+  type BusinessTheme,
+  type ThemeCategory,
+} from '@/lib/business-themes';
 
 interface FaqItem {
   question: string;
@@ -122,31 +132,163 @@ function normalizeLoaded(profile: any): ProfileForm {
   };
 }
 
+const FIELD_BASE =
+  'w-full border border-slate-300 bg-white text-slate-900 text-sm placeholder:text-slate-400 focus:ring-2 focus:ring-brand-500/60 focus:border-brand-500 outline-none transition disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed';
+
 function smallInput(extra = '') {
-  return `w-full h-10 px-3 border border-slate-300 rounded-lg bg-white text-slate-900 text-sm placeholder:text-slate-400 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none transition disabled:bg-slate-50 disabled:text-slate-500 ${extra}`;
+  return `h-10 px-3 rounded-lg ${FIELD_BASE} ${extra}`;
 }
 
 function smallTextarea(extra = '') {
-  return `w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 text-sm placeholder:text-slate-400 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none transition disabled:bg-slate-50 disabled:text-slate-500 ${extra}`;
+  return `px-3 py-2 rounded-lg min-h-[84px] ${FIELD_BASE} ${extra}`;
+}
+
+function sectionCardClass() {
+  return 'rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4';
 }
 
 function sectionTitle(icon: React.ReactNode, title: string, subtitle?: string) {
   return (
-    <div className="mb-4">
-      <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-        {icon} {title}
+    <div>
+      <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+          {icon}
+        </span>
+        {title}
       </h3>
-      {subtitle ? <p className="text-xs text-slate-500 mt-1 leading-relaxed">{subtitle}</p> : null}
+      {subtitle ? <p className="mt-1.5 text-xs leading-relaxed text-slate-500">{subtitle}</p> : null}
     </div>
   );
 }
 
 function FieldLabel({ htmlFor, children, required }: { htmlFor?: string; children: React.ReactNode; required?: boolean }) {
   return (
-    <label htmlFor={htmlFor} className="block text-xs font-medium text-slate-600 mb-1.5 leading-none">
+    <label htmlFor={htmlFor} className="mb-1.5 block text-xs font-semibold text-slate-700">
       {children}
-      {required ? <span className="text-red-500 ml-0.5">*</span> : null}
+      {required ? <span className="ml-0.5 text-red-500">*</span> : null}
     </label>
+  );
+}
+
+/**
+ * Small CSS wireframe that shows how each layout arranges the public page.
+ * Uses the selected theme colours so owners preview both choices together.
+ */
+function LayoutPreview({ layout, theme }: { layout: BusinessLayoutId; theme: BusinessTheme }) {
+  const bg = theme.vars['--bp-bg'];
+  const surface = theme.vars['--bp-surface'];
+  const hero = theme.vars['--bp-hero'];
+  const primary = theme.vars['--bp-primary'];
+  const line = theme.vars['--bp-line'];
+  const bar = (w: string, color = line) => (
+    <span className="block h-1.5 rounded-full" style={{ width: w, backgroundColor: color }} />
+  );
+
+  if (layout === 'sidebar') {
+    return (
+      <div className="flex h-20 overflow-hidden rounded-md" style={{ backgroundColor: bg }}>
+        <div className="flex w-1/3 flex-col gap-1.5 p-1.5" style={{ background: hero }}>
+          {bar('60%', 'rgba(255,255,255,0.7)')}
+          {bar('90%', 'rgba(255,255,255,0.35)')}
+          {bar('75%', 'rgba(255,255,255,0.35)')}
+          <span className="mt-auto h-2.5 w-full rounded-sm bg-white/25" />
+        </div>
+        <div className="flex flex-1 flex-col gap-1.5 p-1.5">
+          <span className="h-2 w-1/2 rounded-full" style={{ backgroundColor: primary }} />
+          <div className="grid grid-cols-2 gap-1.5">
+            <span className="h-7 rounded" style={{ backgroundColor: surface, border: `1px solid ${line}` }} />
+            <span className="h-7 rounded" style={{ backgroundColor: surface, border: `1px solid ${line}` }} />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (layout === 'compact') {
+    return (
+      <div className="flex h-20 flex-col items-center gap-1.5 overflow-hidden rounded-md p-1.5" style={{ backgroundColor: bg }}>
+        <div className="flex w-4/5 flex-col gap-1 rounded p-1.5" style={{ background: hero }}>
+          {bar('45%', 'rgba(255,255,255,0.75)')}
+          {bar('70%', 'rgba(255,255,255,0.35)')}
+        </div>
+        <span className="h-6 w-4/5 rounded" style={{ backgroundColor: surface, border: `1px solid ${line}` }} />
+      </div>
+    );
+  }
+
+  if (layout === 'editorial') {
+    return (
+      <div className="flex h-20 flex-col overflow-hidden rounded-md" style={{ backgroundColor: bg }}>
+        <div className="flex items-center gap-1.5 border-b px-1.5 py-1.5" style={{ background: surface, borderColor: line }}>
+          <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: primary }} />
+          {bar('30%')}
+        </div>
+        <div className="grid flex-1 grid-cols-2 gap-1.5 p-1.5">
+          <div className="flex flex-col gap-1.5">
+            <span className="h-2 w-5/6" style={{ backgroundColor: theme.vars['--bp-text'] }} />
+            <span className="h-1.5 w-2/3" style={{ backgroundColor: primary }} />
+            {bar('80%')}
+          </div>
+          <span className="rounded-sm" style={{ backgroundColor: theme.vars['--bp-soft'], border: `1px solid ${line}` }} />
+        </div>
+      </div>
+    );
+  }
+
+  if (layout === 'spotlight') {
+    return (
+      <div className="flex h-20 flex-col items-center gap-1.5 overflow-hidden rounded-md p-1.5" style={{ background: hero }}>
+        <span className="h-4 w-4 rounded-full bg-white/30" />
+        {bar('55%', 'rgba(255,255,255,0.85)')}
+        {bar('40%', 'rgba(255,255,255,0.4)')}
+        <div className="mt-auto flex w-full -translate-y-0 gap-1 rounded-md p-1" style={{ backgroundColor: surface }}>
+          <span className="h-3 flex-1 rounded-sm" style={{ backgroundColor: bg }} />
+          <span className="h-3 flex-1 rounded-sm" style={{ backgroundColor: bg }} />
+          <span className="h-3 flex-1 rounded-sm" style={{ backgroundColor: bg }} />
+        </div>
+      </div>
+    );
+  }
+
+  if (layout === 'showcase') {
+    return (
+      <div className="flex h-20 flex-col overflow-hidden rounded-md" style={{ backgroundColor: bg }}>
+        <div className="grid grid-cols-3 gap-1.5 p-1.5" style={{ background: hero }}>
+          <div className="col-span-2 flex flex-col gap-1.5">
+            {bar('65%', 'rgba(255,255,255,0.85)')}
+            {bar('45%', 'rgba(255,255,255,0.4)')}
+          </div>
+          <span className="rounded bg-white/20" />
+        </div>
+        <div className="grid flex-1 grid-cols-4 gap-1.5 p-1.5">
+          {[0, 1, 2, 3].map((i) => (
+            <span key={i} className="rounded-sm" style={{ backgroundColor: surface, border: `1px solid ${line}` }} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // Classic
+  return (
+    <div className="flex h-20 flex-col overflow-hidden rounded-md" style={{ backgroundColor: bg }}>
+      <div className="flex items-center gap-1.5 p-1.5" style={{ background: hero }}>
+        <span className="h-4 w-4 rounded-md bg-white/30" />
+        <div className="flex flex-1 flex-col gap-1">
+          {bar('50%', 'rgba(255,255,255,0.85)')}
+          {bar('35%', 'rgba(255,255,255,0.4)')}
+        </div>
+      </div>
+      <div className="flex gap-1 px-1.5 py-1">
+        <span className="h-2 w-1/4 rounded-full" style={{ backgroundColor: primary }} />
+        <span className="h-2 w-1/4 rounded-full" style={{ backgroundColor: line }} />
+        <span className="h-2 w-1/4 rounded-full" style={{ backgroundColor: line }} />
+      </div>
+      <div className="grid flex-1 grid-cols-3 gap-1 px-1.5 pb-1.5">
+        <span className="col-span-2 rounded-sm" style={{ backgroundColor: surface, border: `1px solid ${line}` }} />
+        <span className="rounded-sm" style={{ backgroundColor: surface, border: `1px solid ${line}` }} />
+      </div>
+    </div>
   );
 }
 
@@ -445,6 +587,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
   const readOnly = !isOwner;
   const segmentSuggestions = SEGMENTS.map((s) => s.value).filter((v) => !form.businessSegments.includes(v));
   const selectedTheme = getBusinessTheme(form.publicProfile.theme);
+  const selectedLayout = getBusinessLayout(form.publicProfile.layout);
 
   return (
     <div id="business-profile" className="bg-white rounded-xl border border-slate-200 shadow-sm scroll-mt-24">
@@ -488,7 +631,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
           )}
         </div>
 
-        <div className="p-6 space-y-8">
+        <div className="bg-slate-50/60 p-4 sm:p-6 space-y-5">
           {err && (
             <div role="alert" className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2">
               <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /> <span>{err}</span>
@@ -500,10 +643,10 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
             </div>
           )}
 
-          <fieldset disabled={readOnly || saving} className="space-y-8 min-w-0">
+          <fieldset disabled={readOnly || saving} className="space-y-5 min-w-0">
             {/* 1. Basic info */}
-            <section className="space-y-4">
-              {sectionTitle(<Building2 className="w-4 h-4 text-slate-500" />, 'Business Information')}
+            <section className={sectionCardClass()} data-bp-section="business-info">
+              {sectionTitle(<Building2 className="w-4 h-4" />, 'Business Information')}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-4">
                 <div>
                   <FieldLabel htmlFor="bp-business-name" required>
@@ -608,8 +751,8 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
             </section>
 
             {/* 2. Brand voice & CTA */}
-            <section className="space-y-4 border-t border-slate-100 pt-6">
-              {sectionTitle(<Sparkles className="w-4 h-4 text-slate-500" />, 'Brand Voice & Call-to-Action')}
+            <section className={sectionCardClass()} data-bp-section="brand-voice">
+              {sectionTitle(<Sparkles className="w-4 h-4" />, 'Brand Voice & Call-to-Action')}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-4">
                 <div>
                   <FieldLabel htmlFor="bp-brand-voice">Brand voice</FieldLabel>
@@ -659,8 +802,8 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
             </section>
 
             {/* 3. Logo + profile photo */}
-            <section className="space-y-4 border-t border-slate-100 pt-6">
-              {sectionTitle(<Camera className="w-4 h-4 text-slate-500" />, 'Logo & Profile Photo')}
+            <section className={sectionCardClass()} data-bp-section="media">
+              {sectionTitle(<Camera className="w-4 h-4" />, 'Logo & Profile Photo')}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {[
                   {
@@ -739,9 +882,9 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
             </section>
 
             {/* 4. Business segments */}
-            <section className="space-y-3 border-t border-slate-100 pt-6">
+            <section className={sectionCardClass()} data-bp-section="segments">
               {sectionTitle(
-                <Tags className="w-4 h-4 text-slate-500" />,
+                <Tags className="w-4 h-4" />,
                 'Business Segments',
                 'Which customer segments does the business serve (e.g. FMCG, Medical, Retail Trader, Wholesaler)?'
               )}
@@ -812,9 +955,9 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
             </section>
 
             {/* 5. Topics */}
-            <section className="space-y-3 border-t border-slate-100 pt-6">
+            <section className={sectionCardClass()} data-bp-section="topics">
               {sectionTitle(
-                <Sparkles className="w-4 h-4 text-slate-500" />,
+                <Sparkles className="w-4 h-4" />,
                 'Topics (for content planning)',
                 'Topics to create content around — products, features, offers, seasons and customer problems.'
               )}
@@ -877,11 +1020,14 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
             </section>
 
             {/* 6. FAQs */}
-            <section className="space-y-3 border-t border-slate-100 pt-6">
-              <div className="flex items-start justify-between gap-2 flex-wrap mb-1">
+            <section className={sectionCardClass()} data-bp-section="faqs">
+              <div className="flex items-start justify-between gap-2 flex-wrap">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                    <HelpCircle className="w-4 h-4 text-slate-500" /> FAQs (customer answers)
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+                      <HelpCircle className="w-4 h-4" />
+                    </span>
+                    FAQs (customer answers)
                   </h3>
                   <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                     Common customer questions and accurate answers — shown on your public business page and used by
@@ -950,11 +1096,14 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
             </section>
 
             {/* 7. Photo gallery */}
-            <section className="space-y-3 border-t border-slate-100 pt-6">
-              <div className="flex items-start justify-between gap-2 flex-wrap mb-1">
+            <section className={sectionCardClass()} data-bp-section="gallery">
+              <div className="flex items-start justify-between gap-2 flex-wrap">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                    <ImageIcon className="w-4 h-4 text-slate-500" /> Business Photos (gallery)
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+                      <ImageIcon className="w-4 h-4" />
+                    </span>
+                    Business Photos (gallery)
                   </h3>
                   <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                     Photos of your shop, office, team, products or warehouse — displayed in the gallery on your public
@@ -1024,7 +1173,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
             </section>
 
             {/* 8. Public business page */}
-            <section className="space-y-5 border-t border-slate-200 pt-6">
+            <section className="space-y-5" data-bp-section="public-page">
               <div className="rounded-xl border border-brand-100 bg-gradient-to-br from-brand-50 via-white to-amber-50 p-4 sm:p-5">
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div className="min-w-0">
@@ -1033,19 +1182,29 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                     </h3>
                     <p className="text-xs text-slate-600 mt-1 leading-relaxed max-w-2xl">
                       Your shareable single-page business website — business info, location, social links, Product
-                      Master catalog, payment details and licences, all in one place with your chosen theme.
+                      Master catalog, payment details and licences, all in one place. Pick a layout for structure and
+                      a theme for colours.
                     </p>
                   </div>
-                  <span
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border"
-                    style={{
-                      backgroundColor: selectedTheme.vars['--bp-soft'],
-                      borderColor: selectedTheme.vars['--bp-line'],
-                      color: selectedTheme.vars['--bp-text'],
-                    }}
-                  >
-                    <Palette className="w-3 h-3" /> {selectedTheme.name}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      data-bp-selected-layout
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-white border-slate-200 text-slate-700"
+                    >
+                      <LayoutGrid className="w-3 h-3" /> {selectedLayout.name}
+                    </span>
+                    <span
+                      data-bp-selected-theme
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border"
+                      style={{
+                        backgroundColor: selectedTheme.vars['--bp-soft'],
+                        borderColor: selectedTheme.vars['--bp-line'],
+                        color: selectedTheme.vars['--bp-text'],
+                      }}
+                    >
+                      <Palette className="w-3 h-3" /> {selectedTheme.name}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="mt-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1102,16 +1261,66 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
                 </div>
               </div>
 
-              {/* Theme picker */}
-              <div className="rounded-xl border border-slate-200 p-4 sm:p-5 space-y-4">
+              {/* Layout picker */}
+              <div
+                className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4"
+                data-bp-layout-picker
+              >
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div>
                     <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                      <Palette className="w-4 h-4 text-slate-500" /> Theme
+                      <LayoutGrid className="w-4 h-4 text-slate-500" /> Page Design
+                      <span className="text-[11px] font-medium text-slate-500">({BUSINESS_LAYOUTS.length} layouts)</span>
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Each design changes the structure of your public page — hero, tabs, product cards and sections —
+                      and works with every colour theme.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {BUSINESS_LAYOUTS.map((layout) => {
+                    const active = form.publicProfile.layout === layout.id;
+                    return (
+                      <button
+                        key={layout.id}
+                        type="button"
+                        data-bp-layout={layout.id}
+                        onClick={() => patchPublic({ layout: layout.id })}
+                        aria-pressed={active}
+                        className={`rounded-xl border p-3 text-left transition-all ${
+                          active
+                            ? 'border-brand-500 ring-2 ring-brand-500/30 bg-brand-50/40'
+                            : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm'
+                        }`}
+                      >
+                        <LayoutPreview layout={layout.id} theme={selectedTheme} />
+                        <div className="mt-2.5 flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-slate-900">{layout.name}</span>
+                          {active && <Check className="w-4 h-4 shrink-0 text-brand-600" />}
+                        </div>
+                        <p className="mt-0.5 text-[11px] font-medium text-brand-700">{layout.tagline}</p>
+                        <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{layout.description}</p>
+                        <p className="mt-1.5 text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                          Best for: {layout.bestFor}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Theme picker */}
+              <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                      <Palette className="w-4 h-4 text-slate-500" /> Colour Theme
                       <span className="text-[11px] font-medium text-slate-500">({BUSINESS_THEMES.length} themes)</span>
                     </h4>
                     <p className="text-xs text-slate-500 mt-1">
-                      Pick a look for your public page. Tabs, cards and contact buttons adapt to the theme.
+                      Pick colours for your public page. The selected page design stays the same while colours, chips
+                      and buttons adapt.
                     </p>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -1191,7 +1400,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
               </div>
 
               {/* Public page content */}
-              <div className="rounded-xl border border-slate-200 p-4 sm:p-5 space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
                 <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-slate-500" /> Public Page Content
                 </h4>
@@ -1272,7 +1481,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
               </div>
 
               {/* Social links */}
-              <div className="rounded-xl border border-slate-200 p-4 sm:p-5 space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
                 <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
                   <Share2 className="w-4 h-4 text-slate-500" /> Social Accounts
                 </h4>
@@ -1303,7 +1512,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
               </div>
 
               {/* Payment details */}
-              <div className="rounded-xl border border-slate-200 p-4 sm:p-5 space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
                 <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
                   <Banknote className="w-4 h-4 text-slate-500" /> Payment & UPI Details
                 </h4>
@@ -1433,7 +1642,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
               </div>
 
               {/* Licences */}
-              <div className="rounded-xl border border-slate-200 p-4 sm:p-5 space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
                 <div className="flex items-start justify-between gap-2 flex-wrap">
                   <div>
                     <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
@@ -1560,7 +1769,7 @@ export default function BusinessProfileCard({ isOwner }: { isOwner: boolean }) {
         </div>
 
         {/* Footer save bar */}
-        <div className="p-4 sm:px-6 border-t border-slate-200 bg-slate-50 rounded-b-xl flex items-center justify-between gap-3 flex-wrap">
+        <div className="sticky bottom-0 z-20 p-4 sm:px-6 border-t border-slate-200 bg-white/95 backdrop-blur rounded-b-xl shadow-[0_-8px_24px_-18px_rgba(15,23,42,0.35)] flex items-center justify-between gap-3 flex-wrap">
           <p className="text-xs text-slate-500 flex items-center gap-1.5">
             <UserIcon className="w-3.5 h-3.5" />
             {readOnly
