@@ -14,8 +14,8 @@
  * Every run updates one persistent heartbeat row (action
  * `scheduled_publish_heartbeat`, fixed id) so the admin dashboard can show
  * when auto-publishing last ran, what it did and any honest error. Runs that
- * actually had due items also append a bounded history row
- * (`scheduled_publish_run`).
+ * actually published, failed, repaired a version or errored also append a
+ * bounded history row (`scheduled_publish_run`).
  */
 import { randomUUID } from 'crypto';
 import { db } from '../../lib/db';
@@ -181,7 +181,7 @@ function buildRunDetails(summary: CronRunSummary, error: string | null) {
   };
 }
 
-/** Persist the latest run heartbeat (single row) + a short history row when something was due. */
+/** Persist the latest run heartbeat (single row) + a short history row when work happened. */
 async function persistRunHeartbeat(summary: CronRunSummary, error: string | null): Promise<void> {
   const details = buildRunDetails(summary, error);
   const finishedAt = new Date(details.finishedAt);
@@ -202,7 +202,16 @@ async function persistRunHeartbeat(summary: CronRunSummary, error: string | null
         createdAt: finishedAt,
       },
     });
-    if (summary.due > 0 || error) {
+    // History only records runs that actually did something (published, failed,
+    // repaired a missing version) or errored. A due item that is permanently
+    // blocked/stopped would otherwise append a row on every poll; the latest
+    // counts for those runs are still visible in the heartbeat above.
+    const didWork =
+      !!error ||
+      details.counts.published > 0 ||
+      details.counts.failed > 0 ||
+      summary.repairedVersions > 0;
+    if (didWork) {
       await db.auditLog.create({
         data: {
           action: SCHEDULED_PUBLISH_RUN_ACTION,

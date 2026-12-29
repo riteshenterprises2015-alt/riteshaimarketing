@@ -231,7 +231,7 @@ describe('runScheduledPublishing — direct auto-publish (no approval)', () => {
     ]);
   });
 
-  it('persists a heartbeat with trigger and counts, and only adds history rows when something was due or failed', async () => {
+  it('persists a heartbeat with trigger and counts, and only adds history rows when a run did work or failed', async () => {
     const quiet = await runScheduledPublishing({ now: NOW, leadHours: 24, trigger: 'cron' });
     expect(quiet.trigger).toBe('cron');
 
@@ -262,5 +262,21 @@ describe('runScheduledPublishing — direct auto-publish (no approval)', () => {
     });
     const lastUpsert = dbMock.auditLog.upsert.mock.calls[dbMock.auditLog.upsert.mock.calls.length - 1][0];
     expect(lastUpsert.update.details.trigger).toBe('app');
+
+    // A due item that is only skipped (e.g. permanently blocked) updates the
+    // heartbeat but must not append a history row on every poll.
+    dbMock.contentItem.findMany.mockResolvedValue([dueItem({ versions: [], targetUrl: null })]);
+    dbMock.generatedMedia.count.mockResolvedValue(0);
+    await runScheduledPublishing({ now: NOW, leadHours: 24, trigger: 'app' });
+    const historyAfterSkip = dbMock.auditLog.create.mock.calls.filter(
+      (c: any[]) => c[0]?.data?.action === 'scheduled_publish_run'
+    );
+    expect(historyAfterSkip).toHaveLength(1);
+    const upsertAfterSkip =
+      dbMock.auditLog.upsert.mock.calls[dbMock.auditLog.upsert.mock.calls.length - 1][0];
+    expect(upsertAfterSkip.update.details).toMatchObject({
+      due: 1,
+      counts: { published: 0, failed: 0, skipped: 1 },
+    });
   });
 });
