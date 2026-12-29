@@ -22,7 +22,10 @@ export function authenticate(
   res: Response,
   next: NextFunction
 ) {
-  const path = req.path;
+  // Use the original URL (without query string) instead of req.path: when this
+  // middleware is mounted on a sub-path (e.g. router.use('/orders', authenticate))
+  // Express rewrites req.path to '/', which would falsely match the exempt '/'.
+  const path = String(req.originalUrl || req.url || req.path || '').split('?')[0];
 
   // Allow exempt paths
   if (EXEMPT_PATHS.includes(path)) {

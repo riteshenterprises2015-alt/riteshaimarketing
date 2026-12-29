@@ -13,7 +13,9 @@ import { db } from '../../lib/db';
 
 const router = Router();
 
-router.use(authenticate);
+// Scoped to /activity* so this router (mounted at /api) never intercepts other
+// routes such as /api/cron/scheduled-posts.
+router.use('/activity', authenticate);
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
 const LOGIN_ACTION = 'user_login';

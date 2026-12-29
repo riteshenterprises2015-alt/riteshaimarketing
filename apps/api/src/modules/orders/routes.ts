@@ -27,7 +27,10 @@ import {
 
 const router = Router();
 
-router.use(authenticate);
+// Scope auth to this router's own paths: an unscoped router.use(authenticate)
+// on a router mounted at /api would also intercept unrelated later routes
+// (e.g. /api/cron/scheduled-posts) and reject their non-JWT credentials.
+router.use('/orders', authenticate);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IST_OFFSET_MS = 330 * 60 * 1000;
