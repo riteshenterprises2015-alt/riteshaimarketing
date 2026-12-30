@@ -160,7 +160,7 @@ app.use('/api', dealsMastersRoutes);
 app.use('/api', outletsRoutes);
 app.use('/api', dealsRoutes);
 app.use('/api', stockRoutes);
-app.use('/api', staffPortalRoutes);
+app.use('/api/staff-portal', staffPortalRoutes);
 app.use('/api', publishControlRoutes);
 app.use('/api', leadsRoutes);
 app.use('/api/admin', adminRoutes);
