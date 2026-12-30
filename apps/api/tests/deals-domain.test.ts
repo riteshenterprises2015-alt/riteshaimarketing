@@ -23,9 +23,13 @@ describe('deals domain helpers', () => {
     expect(normalizeDealType('EXPIRY')).toBe('EXPIRY');
     expect(normalizeDealType('highlight_point')).toBe('HIGHLIGHT');
     expect(normalizeDealType('HighlightPoint')).toBe('HIGHLIGHT');
+    expect(normalizeDealType('quote')).toBe('QUOTATION');
+    expect(normalizeDealType('QUOTATION')).toBe('QUOTATION');
     expect(normalizeDealType('something')).toBeNull();
     expect(normalizeDealType('')).toBeNull();
-    expect(DEAL_TYPES).toHaveLength(7);
+    expect(DEAL_TYPES).toHaveLength(8);
+    expect(DEAL_STATUSES.QUOTATION).toContain('DRAFT');
+    expect(DEAL_STATUSES.QUOTATION).toContain('ACCEPTED');
   });
 
   it('validates statuses per deal type', () => {

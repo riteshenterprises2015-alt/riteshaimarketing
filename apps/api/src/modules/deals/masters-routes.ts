@@ -10,9 +10,13 @@
  */
 import { Router, Response } from 'express';
 import { z } from 'zod';
+import bcrypt from 'bcryptjs';
 import { db } from '../../lib/db';
 import { authenticate, type AuthenticatedRequest } from '../../middleware/auth';
-import { DEAL_PRIORITIES } from '../../services/deals';
+import {
+  DEAL_PRIORITIES,
+  normalizeStaffPermissions,
+} from '../../services/deals';
 
 const router = Router();
 
@@ -51,6 +55,9 @@ const StaffCreateSchema = z.object({
   employeeCode: z.string().trim().max(40, 'Employee code is too long.').optional().nullable(),
   area: z.string().trim().max(120, 'Area is too long.').optional().nullable(),
   route: z.string().trim().max(120, 'Route is too long.').optional().nullable(),
+  loginId: z.string().trim().max(60, 'User ID is too long.').optional().nullable(),
+  password: z.string().max(120, 'Password is too long.').optional().nullable(),
+  permissions: z.record(z.string(), z.unknown()).optional().nullable(),
   isActive: isActiveSchema,
 });
 const StaffUpdateSchema = StaffCreateSchema.partial();
@@ -60,6 +67,7 @@ const TaskMasterCreateSchema = z.object({
   category: z.string().trim().max(80, 'Category is too long.').optional().nullable(),
   defaultPriority: prioritySchema.optional(),
   description: z.string().trim().max(2000, 'Description is too long.').optional().nullable(),
+  defaultStaffId: z.string().trim().optional().nullable(),
   isActive: isActiveSchema,
 });
 const TaskMasterUpdateSchema = TaskMasterCreateSchema.partial();
@@ -105,11 +113,25 @@ function serializeStaff(row: any, outletCount = 0) {
     employeeCode: row.employeeCode || '',
     area: row.area || '',
     route: row.route || '',
+    loginId: row.loginId || '',
+    hasPassword: !!row.passwordHash,
+    portalEnabled: !!(row.loginId && row.passwordHash),
+    permissions: normalizeStaffPermissions(row.permissions),
+    lastLoginAt: iso(row.lastLoginAt),
     isActive: row.isActive !== false,
     outletCount,
     createdAt: iso(row.createdAt),
     updatedAt: iso(row.updatedAt),
   };
+}
+
+function normalizeLoginId(value: unknown): string | null {
+  const raw = String(value ?? '').trim().toLowerCase();
+  return raw ? raw.slice(0, 60) : null;
+}
+
+async function hashStaffPassword(password: string): Promise<string> {
+  return bcrypt.hash(password, Number(process.env.BCRYPT_SALT_ROUNDS) || 10);
 }
 
 function serializeTaskMaster(row: any) {
@@ -119,6 +141,8 @@ function serializeTaskMaster(row: any) {
     category: row.category || '',
     defaultPriority: row.defaultPriority || 'MEDIUM',
     description: row.description || '',
+    defaultStaffId: row.defaultStaffId || null,
+    defaultStaff: row.defaultStaff ? { id: row.defaultStaff.id, name: row.defaultStaff.name } : null,
     isActive: row.isActive !== false,
     createdAt: iso(row.createdAt),
     updatedAt: iso(row.updatedAt),
@@ -174,6 +198,16 @@ router.post('/staff', async (req: AuthenticatedRequest, res: Response) => {
   const parsed = StaffCreateSchema.safeParse(req.body || {});
   if (!parsed.success) return res.status(400).json({ error: issueMessage(parsed.error) });
   const input = parsed.data;
+  const loginId = normalizeLoginId(input.loginId);
+  const rawPassword = input.password === undefined || input.password === null ? '' : String(input.password);
+  if (loginId && rawPassword.trim().length < 4) {
+    return res.status(400).json({ error: 'Password must be at least 4 characters when a User ID is set.' });
+  }
+  if (!loginId && rawPassword.trim()) {
+    return res.status(400).json({ error: 'Enter a User ID along with the password.' });
+  }
+  const passwordHash = loginId ? await hashStaffPassword(rawPassword) : null;
+  const permissions = input.permissions ? normalizeStaffPermissions(input.permissions) : normalizeStaffPermissions(null);
   try {
     const created = await db.staff.create({
       data: {
@@ -185,6 +219,9 @@ router.post('/staff', async (req: AuthenticatedRequest, res: Response) => {
         employeeCode: cleanOrNull(input.employeeCode, 40),
         area: cleanOrNull(input.area, 120),
         route: cleanOrNull(input.route, 120),
+        loginId,
+        passwordHash,
+        permissions,
         isActive: input.isActive !== false,
       },
     });
@@ -198,7 +235,7 @@ router.post('/staff', async (req: AuthenticatedRequest, res: Response) => {
     res.status(201).json({ message: 'Staff member added.', staff: serializeStaff(created, 0) });
   } catch (err: any) {
     if (err?.code === 'P2002') {
-      return res.status(409).json({ error: 'A staff member with these details already exists.' });
+      return res.status(409).json({ error: 'This User ID is already used by another staff member. Choose a different User ID.' });
     }
     throw err;
   }
@@ -222,10 +259,47 @@ router.patch('/staff/:id', async (req: AuthenticatedRequest, res: Response) => {
   if (input.area !== undefined) data.area = cleanOrNull(input.area, 120);
   if (input.route !== undefined) data.route = cleanOrNull(input.route, 120);
   if (input.isActive !== undefined) data.isActive = input.isActive;
+  if (input.permissions !== undefined && input.permissions !== null) {
+    data.permissions = normalizeStaffPermissions(input.permissions);
+  }
+  const rawPassword = input.password === undefined || input.password === null ? '' : String(input.password);
+  if (input.loginId !== undefined) {
+    const nextLogin = normalizeLoginId(input.loginId);
+    if (!nextLogin) {
+      data.loginId = null;
+      data.passwordHash = null;
+    } else {
+      data.loginId = nextLogin;
+      if (rawPassword.trim()) {
+        if (rawPassword.trim().length < 4) {
+          return res.status(400).json({ error: 'Password must be at least 4 characters.' });
+        }
+        data.passwordHash = await hashStaffPassword(rawPassword);
+      } else if (!existing.passwordHash) {
+        return res.status(400).json({ error: 'Set a password (at least 4 characters) for this User ID.' });
+      }
+    }
+  } else if (rawPassword.trim()) {
+    if (!existing.loginId) {
+      return res.status(400).json({ error: 'Enter a User ID before setting a password.' });
+    }
+    if (rawPassword.trim().length < 4) {
+      return res.status(400).json({ error: 'Password must be at least 4 characters.' });
+    }
+    data.passwordHash = await hashStaffPassword(rawPassword);
+  }
   if (Object.keys(data).length === 0) {
     return res.status(400).json({ error: 'No changes were provided.' });
   }
-  const updated = await db.staff.update({ where: { id: existing.id }, data });
+  let updated: any;
+  try {
+    updated = await db.staff.update({ where: { id: existing.id }, data });
+  } catch (err: any) {
+    if (err?.code === 'P2002') {
+      return res.status(409).json({ error: 'This User ID is already used by another staff member. Choose a different User ID.' });
+    }
+    throw err;
+  }
   await audit({
     userId: user.id,
     action: 'staff_updated',
@@ -234,6 +308,83 @@ router.patch('/staff/:id', async (req: AuthenticatedRequest, res: Response) => {
     details: { name: updated.name, fields: Object.keys(data) },
   });
   res.json({ message: 'Staff member updated.', staff: serializeStaff(updated) });
+});
+
+// GET /api/staff/:id/dashboard — owner view of one staff member's assigned work.
+router.get('/staff/:id/dashboard', async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const id = String(req.params.id || '');
+  if (!UUID_RE.test(id)) return res.status(404).json({ error: 'Staff member not found.' });
+  const staff = await db.staff.findFirst({ where: { id, ownerId: user.id } });
+  if (!staff) return res.status(404).json({ error: 'Staff member not found.' });
+  const [outlets, deals, stockCounts, stockUpdates] = await Promise.all([
+    db.outlet.findMany({
+      where: { ownerId: user.id, salesmanId: id },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, outletCode: true, area: true, route: true, city: true, phone: true, color: true },
+    }),
+    db.outletDeal.findMany({
+      where: { ownerId: user.id, assignedToId: id, deletedAt: null },
+      orderBy: { createdAt: 'desc' },
+      take: 300,
+      include: {
+        outlet: { select: { id: true, name: true, outletCode: true, area: true, route: true, color: true } },
+      },
+    }),
+    db.stockCount.findMany({
+      where: { ownerId: user.id, createdByStaffId: id },
+      orderBy: { countDate: 'desc' },
+      take: 20,
+      select: { id: true, countDate: true, title: true, status: true },
+    }),
+    db.stockCountItem.findMany({
+      where: { updatedByStaffId: id, stockCount: { ownerId: user.id } },
+      orderBy: { updatedAt: 'desc' },
+      take: 50,
+      include: { stockCount: { select: { id: true, countDate: true, title: true } } },
+    }),
+  ]);
+  const byType: Record<string, number> = {};
+  const byStatus: Record<string, number> = {};
+  for (const d of deals as any[]) {
+    byType[d.type] = (byType[d.type] || 0) + 1;
+    byStatus[d.status] = (byStatus[d.status] || 0) + 1;
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    staff: serializeStaff(staff, outlets.length),
+    outlets,
+    deals: (deals as any[]).map((d) => ({
+      id: d.id,
+      type: d.type,
+      title: d.title,
+      description: d.description || '',
+      status: d.status,
+      priority: d.priority || null,
+      amount: d.amount ?? null,
+      paidAmount: d.paidAmount ?? null,
+      dueDate: iso(d.dueDate),
+      createdAt: iso(d.createdAt),
+      updatedAt: iso(d.updatedAt),
+      outlet: d.outlet || null,
+    })),
+    summary: { totalDeals: deals.length, totalOutlets: outlets.length, byType, byStatus },
+    stockCounts,
+    stockUpdates: (stockUpdates as any[]).map((it) => ({
+      id: it.id,
+      stockCountId: it.stockCountId,
+      name: it.name,
+      itemCode: it.itemCode || '',
+      barcode: it.barcode || '',
+      batchNo: it.batchNo || '',
+      physicalStock: it.physicalStock ?? null,
+      computerStock: it.computerStock ?? 0,
+      difference: it.difference ?? null,
+      approvalStatus: it.approvalStatus,
+      updatedAt: iso(it.updatedAt),
+      countDate: iso(it.stockCount?.countDate),
+    })),
+  });
 });
 
 router.delete('/staff/:id', async (req: AuthenticatedRequest, res: Response) => {
@@ -283,6 +434,7 @@ router.get('/task-masters', async (req: AuthenticatedRequest, res: Response) => 
   const rows = await db.taskMaster.findMany({
     where,
     orderBy: [{ isActive: 'desc' }, { title: 'asc' }],
+    include: { defaultStaff: { select: { id: true, name: true } } },
   });
   res.setHeader('Cache-Control', 'no-store');
   res.json({ taskMasters: (rows || []).map(serializeTaskMaster), total: (rows || []).length });
@@ -293,6 +445,13 @@ router.post('/task-masters', async (req: AuthenticatedRequest, res: Response) =>
   const parsed = TaskMasterCreateSchema.safeParse(req.body || {});
   if (!parsed.success) return res.status(400).json({ error: issueMessage(parsed.error) });
   const input = parsed.data;
+  let defaultStaffId: string | null = null;
+  if (input.defaultStaffId) {
+    if (!UUID_RE.test(input.defaultStaffId)) return res.status(400).json({ error: 'The selected staff member was not found.' });
+    const staff = await db.staff.findFirst({ where: { id: input.defaultStaffId, ownerId: user.id }, select: { id: true } });
+    if (!staff) return res.status(400).json({ error: 'The selected staff member was not found in your Staff Master.' });
+    defaultStaffId = staff.id;
+  }
   const created = await db.taskMaster.create({
     data: {
       ownerId: user.id,
@@ -300,8 +459,10 @@ router.post('/task-masters', async (req: AuthenticatedRequest, res: Response) =>
       category: cleanOrNull(input.category, 80),
       defaultPriority: input.defaultPriority || 'MEDIUM',
       description: cleanOrNull(input.description, 2000),
+      defaultStaffId,
       isActive: input.isActive !== false,
     },
+    include: { defaultStaff: { select: { id: true, name: true } } },
   });
   await audit({
     userId: user.id,
@@ -327,9 +488,22 @@ router.patch('/task-masters/:id', async (req: AuthenticatedRequest, res: Respons
   if (input.category !== undefined) data.category = cleanOrNull(input.category, 80);
   if (input.defaultPriority !== undefined) data.defaultPriority = input.defaultPriority;
   if (input.description !== undefined) data.description = cleanOrNull(input.description, 2000);
+  if (input.defaultStaffId !== undefined) {
+    if (!input.defaultStaffId) data.defaultStaffId = null;
+    else {
+      if (!UUID_RE.test(input.defaultStaffId)) return res.status(400).json({ error: 'The selected staff member was not found.' });
+      const staff = await db.staff.findFirst({ where: { id: input.defaultStaffId, ownerId: user.id }, select: { id: true } });
+      if (!staff) return res.status(400).json({ error: 'The selected staff member was not found in your Staff Master.' });
+      data.defaultStaffId = staff.id;
+    }
+  }
   if (input.isActive !== undefined) data.isActive = input.isActive;
   if (Object.keys(data).length === 0) return res.status(400).json({ error: 'No changes were provided.' });
-  const updated = await db.taskMaster.update({ where: { id: existing.id }, data });
+  const updated = await db.taskMaster.update({
+    where: { id: existing.id },
+    data,
+    include: { defaultStaff: { select: { id: true, name: true } } },
+  });
   await audit({
     userId: user.id,
     action: 'task_master_updated',

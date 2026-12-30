@@ -126,6 +126,7 @@ model User {
   taskMasters       TaskMaster[] @relation("TaskMasterCreator")
   complaintMasters  ComplaintMaster[] @relation("ComplaintMasterCreator")
   outletDeals       OutletDeal[] @relation("OutletDealOwner")
+  stockCounts       StockCount[] @relation("StockCountOwner")
 }
 
 model BusinessProfile {
@@ -595,6 +596,15 @@ model OrderItem {
   mrpLabel     String?
   unitPrice    Float?
   quantity     Int
+  freeQty      Int       @default(0)
+  discountPercent Float?
+  gstRate      Float?
+  hsn          String?
+  itemCode     String?
+  taxableValue Float?
+  gstAmount    Float?
+  batchNo      String?
+  expiryDate   DateTime?
   lineTotal    Float?
   photoUrl     String?
   createdAt    DateTime @default(now())
@@ -733,6 +743,10 @@ model Staff {
   employeeCode String?
   area         String?
   route        String?
+  loginId      String?  @unique
+  passwordHash String?
+  permissions  Json?
+  lastLoginAt  DateTime?
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -740,6 +754,10 @@ model Staff {
   owner     User         @relation("StaffOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   outlets   Outlet[]     @relation("OutletSalesman")
   deals     OutletDeal[] @relation("OutletDealAssignee")
+  taskMasters TaskMaster[] @relation("TaskMasterDefaultStaff")
+  stockCountsCreated StockCount[] @relation("StockCountCreatedByStaff")
+  stockItemsUpdated StockCountItem[] @relation("StockItemUpdatedByStaff")
+  stockItemsApproved StockCountItem[] @relation("StockItemApprovedByStaff")
 
   @@index([ownerId, name])
   @@index([ownerId, isActive])
@@ -766,6 +784,7 @@ model Outlet {
   longitude     Float?
   creditLimit   Float?
   notes         String?
+  color         String?
   isActive      Boolean  @default(true)
   source        String   @default("MANUAL")
   salesmanId    String?  @db.Uuid
@@ -792,11 +811,13 @@ model TaskMaster {
   category        String?
   defaultPriority String   @default("MEDIUM")
   description     String?
+  defaultStaffId  String?  @db.Uuid
   isActive        Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
   owner User @relation("TaskMasterCreator", fields: [ownerId], references: [id], onDelete: Cascade)
+  defaultStaff Staff? @relation("TaskMasterDefaultStaff", fields: [defaultStaffId], references: [id], onDelete: SetNull)
 
   @@index([ownerId, title])
   @@map("task_masters")
@@ -837,6 +858,10 @@ model OutletDeal {
   batchNo      String?
   dueDate      DateTime?
   expiryDate   DateTime?
+  billNo       String?
+  billDate     DateTime?
+  remark       String?
+  deletedAt    DateTime?
   orderId      String?   @unique @db.Uuid
   assignedToId String?   @db.Uuid
   createdBy    String?   @db.Uuid
@@ -854,5 +879,76 @@ model OutletDeal {
   @@index([ownerId, outletId])
   @@index([ownerId, dueDate])
   @@index([ownerId, createdAt])
+  @@index([ownerId, type, deletedAt])
   @@map("outlet_deals")
+}
+
+// ============================================================================
+// Physical Stock Count — dated stock verification sessions against bulk items.
+// Each session stores a snapshot of computer stock and the physical stock
+// entered/updated by staff, with approval and comparison history.
+// ============================================================================
+
+model StockCount {
+  id               String    @id() @default(uuid()) @db.Uuid
+  ownerId          String    @db.Uuid
+  countDate        DateTime
+  title            String?
+  notes            String?
+  options          Json?
+  status           String    @default("OPEN")
+  createdByStaffId String?   @db.Uuid
+  approvedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  owner          User            @relation("StockCountOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  createdByStaff Staff?          @relation("StockCountCreatedByStaff", fields: [createdByStaffId], references: [id], onDelete: SetNull)
+  items          StockCountItem[]
+
+  @@index([ownerId, countDate])
+  @@map("stock_counts")
+}
+
+model StockCountItem {
+  id               String    @id() @default(uuid()) @db.Uuid
+  stockCountId     String    @db.Uuid
+  itemIndex        Int?
+  itemCode         String?
+  barcode          String?
+  name             String
+  company          String?
+  category         String?
+  groupName        String?
+  rackNo           String?
+  unit1            String?
+  unit2            String?
+  mrp              Float?
+  rate             Float?
+  gstRate          Float?
+  hsn              String?
+  batchNo          String?
+  expiryDate       DateTime?
+  computerStock    Float     @default(0)
+  physicalStock    Float?
+  difference       Float?
+  approvalStatus   String    @default("PENDING")
+  approvedAt       DateTime?
+  approvedByUserId String?   @db.Uuid
+  approvedByStaffId String?  @db.Uuid
+  updatedByStaffId String?   @db.Uuid
+  updatedByUserId  String?   @db.Uuid
+  remark           String?
+  source           String    @default("IMPORT")
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  stockCount       StockCount @relation(fields: [stockCountId], references: [id], onDelete: Cascade)
+  updatedByStaff   Staff?     @relation("StockItemUpdatedByStaff", fields: [updatedByStaffId], references: [id], onDelete: SetNull)
+  approvedByStaff  Staff?     @relation("StockItemApprovedByStaff", fields: [approvedByStaffId], references: [id], onDelete: SetNull)
+
+  @@index([stockCountId])
+  @@index([itemCode])
+  @@index([barcode])
+  @@map("stock_count_items")
 }

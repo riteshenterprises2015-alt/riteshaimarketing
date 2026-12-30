@@ -174,6 +174,68 @@ router.post('/login', loginLimiter, validateBody(LoginSchema), async (req, res) 
 });
 
 /**
+ * POST /api/auth/staff-login
+ * Separate sign-in for Staff Master portal users (User ID + password stored on
+ * the Staff row). Returns a restricted STAFF token that can only call
+ * /api/staff-portal/* and never exposes the owner's general APIs.
+ */
+router.post('/staff-login', loginLimiter, async (req, res) => {
+  const loginId = String((req.body || {}).userId ?? (req.body || {}).loginId ?? '').trim().toLowerCase();
+  const password = String((req.body || {}).password ?? '');
+  if (!loginId || !password) {
+    return res.status(400).json({ error: 'User ID and password are required.' });
+  }
+  const staff = await db.staff.findUnique({ where: { loginId } });
+  if (!staff || !staff.isActive || !staff.passwordHash) {
+    return res.status(401).json({ error: 'Invalid user ID or password.' });
+  }
+  const valid = await bcrypt.compare(password, staff.passwordHash);
+  if (!valid) {
+    return res.status(401).json({ error: 'Invalid user ID or password.' });
+  }
+  const accessToken = generateAccessToken({
+    userId: staff.id,
+    email: staff.loginId || loginId,
+    role: 'STAFF',
+    staffId: staff.id,
+    ownerId: staff.ownerId,
+  });
+  try {
+    await db.staff.update({ where: { id: staff.id }, data: { lastLoginAt: new Date() } });
+    await db.auditLog.create({
+      data: {
+        userId: staff.ownerId,
+        action: 'staff_login',
+        resourceType: 'staff',
+        resourceId: staff.id,
+        details: { staffId: staff.id, name: staff.name, loginId: staff.loginId },
+        ipAddress: String(req.ip || req.socket?.remoteAddress || '').trim().slice(0, 100) || null,
+      },
+    });
+  } catch {
+    /* login must not fail because of logging */
+  }
+  res.json({
+    accessToken,
+    staff: {
+      id: staff.id,
+      name: staff.name,
+      loginId: staff.loginId,
+      ownerId: staff.ownerId,
+      role: 'STAFF',
+    },
+  });
+});
+
+/**
+ * POST /api/auth/staff-logout
+ * Staff tokens are stateless; this endpoint acknowledges sign-out.
+ */
+router.post('/staff-logout', async (_req, res) => {
+  res.json({ ok: true });
+});
+
+/**
  * POST /api/auth/register
  * The first registered user becomes OWNER.
  * Every later self-registered account is always a MARKETER (the old

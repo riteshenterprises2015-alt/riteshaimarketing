@@ -37,6 +37,9 @@ interface ProductOption {
   index: number;
   name: string;
   company: string;
+  category: string;
+  mrp: string;
+  gst: string;
   price: string;
 }
 
@@ -45,7 +48,10 @@ interface OrderDraftItem {
   productIndex: string; // '' = custom item
   name: string;
   quantity: string;
+  freeQty: string;
   unitPrice: string;
+  discountPercent: string;
+  gstRate: string;
 }
 
 interface FormState {
@@ -63,6 +69,10 @@ interface FormState {
   batchNo: string;
   expiryDate: string;
   remark: string;
+  billNo: string;
+  billDate: string;
+  highlightedBy: string;
+  highlightColor: string;
 }
 
 const EMPTY_FORM: FormState = {
@@ -80,6 +90,10 @@ const EMPTY_FORM: FormState = {
   batchNo: '',
   expiryDate: '',
   remark: '',
+  billNo: '',
+  billDate: '',
+  highlightedBy: '',
+  highlightColor: '',
 };
 
 function makeItemKey() {
@@ -93,7 +107,10 @@ function orderItemToDraft(item: DealOrderItem, index: number): OrderDraftItem {
     productIndex: hasCatalogIndex ? String(item.productIndex) : '',
     name: item.name || '',
     quantity: String(item.quantity ?? 1),
+    freeQty: item.freeQty ? String(item.freeQty) : '',
     unitPrice: item.unitPrice !== null && item.unitPrice !== undefined ? String(item.unitPrice) : '',
+    discountPercent: item.discountPercent !== null && item.discountPercent !== undefined ? String(item.discountPercent) : '',
+    gstRate: item.gstRate !== null && item.gstRate !== undefined ? String(item.gstRate) : '',
   };
 }
 
@@ -112,7 +129,11 @@ function formFromDeal(deal: DealRow): FormState {
     productName: deal.productName || '',
     batchNo: deal.batchNo || '',
     expiryDate: toDateInput(deal.expiryDate),
-    remark: '',
+    remark: deal.remark || '',
+    billNo: deal.billNo || '',
+    billDate: toDateInput(deal.billDate),
+    highlightedBy: deal.highlightedBy || '',
+    highlightColor: deal.outlet?.color || '',
   };
 }
 
@@ -186,7 +207,7 @@ export default function DealFormModal({
         status: '',
         priority: 'MEDIUM',
       });
-      setItems(type === 'ORDER' ? [{ key: makeItemKey(), productIndex: '', name: '', quantity: '1', unitPrice: '' }] : []);
+      setItems(type === 'ORDER' ? [{ key: makeItemKey(), productIndex: '', name: '', quantity: '1', freeQty: '', unitPrice: '', discountPercent: '', gstRate: '' }] : []);
     }
   }, [open, mode, type, deal, fixedOutletId, isOrder]);
 
@@ -223,6 +244,9 @@ export default function DealFormModal({
               index: idx,
               name: String(p?.name || ''),
               company: String(p?.company || ''),
+              category: String(p?.category || ''),
+              mrp: String(p?.mrp || ''),
+              gst: String(p?.gst || ''),
               price: String(p?.price || ''),
             }))
             .filter((p: ProductOption) => !!p.name)
@@ -238,21 +262,32 @@ export default function DealFormModal({
 
   const set = (patch: Partial<FormState>) => setForm((prev) => ({ ...prev, ...patch }));
 
+  const lineCalc = (item: OrderDraftItem) => {
+    const qty = Number(item.quantity);
+    let price: number | null = null;
+    if (item.productIndex !== '') {
+      const product = products.find((p) => p.index === Number(item.productIndex));
+      const match = product ? String(product.price).replace(/,/g, '').match(/\d+(?:\.\d+)?/) : null;
+      if (match) price = Number(match[0]);
+    }
+    if (item.unitPrice.trim() !== '' && Number.isFinite(Number(item.unitPrice))) price = Number(item.unitPrice);
+    if (price === null || !Number.isFinite(price) || !Number.isFinite(qty) || qty <= 0) return null;
+    const gross = price * qty;
+    const disc = Math.max(0, Math.min(100, Number(item.discountPercent) || 0));
+    const gst = Math.max(0, Number(item.gstRate) || 0);
+    const taxable = gross - (gross * disc) / 100;
+    const gstAmt = (taxable * gst) / 100;
+    return { gross, taxable, gstAmt, total: taxable + gstAmt };
+  };
+
   const orderSubtotal = useMemo(() => {
     if (!isOrder) return null;
     let total = 0;
     let priced = 0;
     for (const item of items) {
-      const qty = Number(item.quantity);
-      let price: number | null = null;
-      if (item.productIndex !== '') {
-        const product = products.find((p) => p.index === Number(item.productIndex));
-        const match = product ? String(product.price).replace(/,/g, '').match(/\d+(?:\.\d+)?/) : null;
-        if (match) price = Number(match[0]);
-      }
-      if (item.unitPrice.trim() !== '' && Number.isFinite(Number(item.unitPrice))) price = Number(item.unitPrice);
-      if (price !== null && Number.isFinite(price) && Number.isFinite(qty) && qty > 0) {
-        total += price * qty;
+      const calc = lineCalc(item);
+      if (calc) {
+        total += calc.total;
         priced += 1;
       }
     }
@@ -261,7 +296,10 @@ export default function DealFormModal({
 
   const applyComplaintMaster = (id: string) => {
     const master = complaintMasters.find((c) => c.id === id);
-    if (!master) return;
+    if (!master) {
+      setForm((prev) => ({ ...prev, title: '' }));
+      return;
+    }
     setForm((prev) => ({
       ...prev,
       title: master.name,
@@ -271,18 +309,31 @@ export default function DealFormModal({
   };
 
   const applyTaskMaster = (id: string) => {
-    const master = taskMasters.find((t) => t.id === id);
-    if (!master) return;
+    const master = taskMasters.find((t) => t.id === id) as (TaskMasterRow & { defaultStaffId?: string | null }) | undefined;
+    if (!master) {
+      setForm((prev) => ({ ...prev, title: '' }));
+      return;
+    }
     setForm((prev) => ({
       ...prev,
       title: master.title,
       priority: master.defaultPriority || prev.priority || 'MEDIUM',
       description: prev.description || master.description || '',
+      assignedToId: master.defaultStaffId || prev.assignedToId,
     }));
   };
 
   const updateItem = (key: string, patch: Partial<OrderDraftItem>) => {
     setItems((prev) => prev.map((it) => (it.key === key ? { ...it, ...patch } : it)));
+  };
+
+  const saveOutletColor = async (outletId: string) => {
+    if (!outletId) return;
+    try {
+      await api.patch(`/api/outlets/${outletId}`, { color: form.highlightColor || null });
+    } catch {
+      /* colour is a convenience; the highlight itself is already saved */
+    }
   };
 
   const submit = async (e?: React.FormEvent) => {
@@ -329,7 +380,7 @@ export default function DealFormModal({
       const amountNum = Number(form.amount);
       const paidNum = form.paidAmount.trim() === '' ? 0 : Number(form.paidAmount);
       if (form.amount.trim() === '' || !Number.isFinite(amountNum) || amountNum <= 0) {
-        setError('Outstanding amount must be greater than 0.');
+        setError('Bill value must be greater than 0.');
         return;
       }
       if (!Number.isFinite(paidNum) || paidNum < 0) {
@@ -337,7 +388,7 @@ export default function DealFormModal({
         return;
       }
       if (paidNum > amountNum) {
-        setError('Paid amount cannot be more than the outstanding amount.');
+        setError('Received amount cannot be more than the bill value.');
         return;
       }
     }
@@ -381,6 +432,9 @@ export default function DealFormModal({
         if (type === 'OUTSTANDING') {
           payload.amount = form.amount;
           payload.paidAmount = form.paidAmount || '0';
+          payload.billNo = form.billNo.trim();
+          payload.billDate = form.billDate || null;
+          payload.remark = form.remark.trim();
         } else {
           if (form.status && form.status !== deal.status) payload.status = form.status;
           if (form.amount !== '') payload.amount = form.amount;
@@ -391,8 +445,10 @@ export default function DealFormModal({
             payload.batchNo = form.batchNo.trim();
             payload.expiryDate = form.expiryDate || null;
           }
+          if (type === 'HIGHLIGHT') payload.highlightedBy = form.highlightedBy.trim();
         }
         const res = await api.patch<{ deal: DealRow; message: string }>(`/api/deals/${deal.id}`, payload);
+        if (type === 'HIGHLIGHT') await saveOutletColor(deal.outletId);
         onSaved(res.deal, res.message || `${typeLabel} updated.`, 'edit');
         return;
       }
@@ -413,6 +469,9 @@ export default function DealFormModal({
           if (it.productIndex !== '') base.productIndex = Number(it.productIndex);
           else base.name = it.name.trim();
           if (it.unitPrice.trim() !== '') base.unitPrice = it.unitPrice.trim();
+          if (it.freeQty.trim() !== '' && Number(it.freeQty) > 0) base.freeQty = Number(it.freeQty);
+          if (it.discountPercent.trim() !== '' && Number(it.discountPercent) > 0) base.discountPercent = Number(it.discountPercent);
+          if (it.gstRate.trim() !== '') base.gstRate = Number(it.gstRate);
           return base;
         });
       } else {
@@ -425,8 +484,17 @@ export default function DealFormModal({
           payload.batchNo = form.batchNo.trim();
           payload.expiryDate = form.expiryDate || undefined;
         }
+        if (type === 'OUTSTANDING') {
+          payload.billNo = form.billNo.trim() || undefined;
+          payload.billDate = form.billDate || undefined;
+          payload.remark = form.remark.trim() || undefined;
+        }
+        if (type === 'HIGHLIGHT') {
+          payload.highlightedBy = form.highlightedBy.trim() || undefined;
+        }
       }
       const res = await api.post<{ deal: DealRow; message: string }>('/api/deals', payload);
+      if (type === 'HIGHLIGHT') await saveOutletColor(outletId);
       onSaved(res.deal, res.message || `${typeLabel} added.`, 'create');
     } catch (err: any) {
       setError(err?.message || `Could not save this ${typeLabel.toLowerCase()}.`);
@@ -449,6 +517,7 @@ export default function DealFormModal({
   const activeComplaintId =
     complaintMasters.find((c) => c.name.toLowerCase() === form.title.trim().toLowerCase())?.id || '';
   const activeTaskId = taskMasters.find((t) => t.title.toLowerCase() === form.title.trim().toLowerCase())?.id || '';
+  const hideTitleForPicker = !isEdit && ((type === 'COMPLAINT' && !!activeComplaintId) || (type === 'TASK' && !!activeTaskId));
 
   const balance =
     type === 'OUTSTANDING' ? outstandingBalance(Number(form.amount) || 0, Number(form.paidAmount) || 0) : null;
@@ -519,7 +588,7 @@ export default function DealFormModal({
               <span className="label !mb-0">Order Items</span>
               <button
                 type="button"
-                onClick={() => setItems((prev) => [...prev, { key: makeItemKey(), productIndex: '', name: '', quantity: '1', unitPrice: '' }])}
+                onClick={() => setItems((prev) => [...prev, { key: makeItemKey(), productIndex: '', name: '', quantity: '1', freeQty: '', unitPrice: '', discountPercent: '', gstRate: '' }])}
                 className="btn-secondary btn-sm h-8"
                 data-order-add-item
               >
@@ -535,14 +604,28 @@ export default function DealFormModal({
               <div key={it.key} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3" data-order-item-row>
                 <div className="flex items-start gap-2">
                   <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-12">
-                    <div className="sm:col-span-6">
+                    <div className="sm:col-span-4">
                       <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                         Product
                       </label>
                       <select
                         className={selectCls}
                         value={it.productIndex}
-                        onChange={(e) => updateItem(it.key, { productIndex: e.target.value })}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          const prod = v !== '' ? products.find((p) => p.index === Number(v)) : null;
+                          if (prod) {
+                            const match = String(prod.price).replace(/,/g, '').match(/\d+(?:\.\d+)?/);
+                            const gstMatch = String(prod.gst).replace(/%/g, '').match(/\d+(?:\.\d+)?/);
+                            updateItem(it.key, {
+                              productIndex: v,
+                              unitPrice: it.unitPrice || (match ? match[0] : ''),
+                              gstRate: it.gstRate || (gstMatch ? gstMatch[0] : ''),
+                            });
+                          } else {
+                            updateItem(it.key, { productIndex: v });
+                          }
+                        }}
                         aria-label={`Item ${idx + 1} product`}
                       >
                         <option value="">Custom item (type name below)</option>
@@ -580,18 +663,78 @@ export default function DealFormModal({
                         aria-label={`Item ${idx + 1} quantity`}
                       />
                     </div>
-                    <div className="sm:col-span-4">
+                    <div className="sm:col-span-2">
                       <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                        Unit Price (optional)
+                        Free Qty
+                      </label>
+                      <input
+                        className={inputCls}
+                        type="number"
+                        min={0}
+                        step={1}
+                        value={it.freeQty}
+                        onChange={(e) => updateItem(it.key, { freeQty: e.target.value })}
+                        aria-label={`Item ${idx + 1} free qty`}
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        Rate
                       </label>
                       <input
                         className={inputCls}
                         inputMode="decimal"
-                        placeholder="From Product Master"
+                        placeholder="From master"
                         value={it.unitPrice}
                         onChange={(e) => updateItem(it.key, { unitPrice: e.target.value })}
                         aria-label={`Item ${idx + 1} unit price`}
                       />
+                    </div>
+                    <div className="sm:col-span-1">
+                      <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        Disc %
+                      </label>
+                      <input
+                        className={inputCls}
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.01"
+                        value={it.discountPercent}
+                        onChange={(e) => updateItem(it.key, { discountPercent: e.target.value })}
+                        aria-label={`Item ${idx + 1} discount percent`}
+                      />
+                    </div>
+                    <div className="sm:col-span-1">
+                      <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        GST %
+                      </label>
+                      <input
+                        className={inputCls}
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.01"
+                        value={it.gstRate}
+                        onChange={(e) => updateItem(it.key, { gstRate: e.target.value })}
+                        aria-label={`Item ${idx + 1} GST percent`}
+                      />
+                    </div>
+                    <div className="sm:col-span-12 flex items-center justify-between rounded-lg bg-white px-3 py-1.5 text-[11px] text-slate-600 ring-1 ring-slate-200">
+                      <span>
+                        {(() => {
+                          const c = lineCalc(it);
+                          return c
+                            ? `Taxable ₹${c.taxable.toFixed(2)} · GST ₹${c.gstAmt.toFixed(2)}`
+                            : 'Enter quantity and rate to see the line total';
+                        })()}
+                      </span>
+                      <span className="font-bold text-slate-900">
+                        {(() => {
+                          const c = lineCalc(it);
+                          return c ? `₹${c.total.toFixed(2)}` : '—';
+                        })()}
+                      </span>
                     </div>
                   </div>
                   <button
@@ -607,7 +750,7 @@ export default function DealFormModal({
               </div>
             ))}
             <div className="flex items-center justify-between rounded-xl bg-slate-900 px-4 py-2.5 text-sm text-white">
-              <span className="font-medium text-slate-300">Estimated order value</span>
+              <span className="font-medium text-slate-300">Estimated order value (incl. GST)</span>
               <span className="font-bold" data-order-estimate>
                 {orderSubtotal === null ? 'To be confirmed' : `₹${orderSubtotal.toLocaleString('en-IN')}`}
               </span>
@@ -718,6 +861,7 @@ export default function DealFormModal({
                     <option key={t.id} value={t.id}>
                       {t.title}
                       {t.category ? ` — ${t.category}` : ''}
+                      {(t as any).defaultStaff?.name ? ` (Staff: ${(t as any).defaultStaff.name})` : ''}
                     </option>
                   ))}
                 </select>
@@ -803,8 +947,33 @@ export default function DealFormModal({
             {type === 'OUTSTANDING' ? (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
+                  <label className="label" htmlFor="deal-bill-no">
+                    Bill No
+                  </label>
+                  <input
+                    id="deal-bill-no"
+                    className={inputCls}
+                    placeholder="e.g. SC03304"
+                    value={form.billNo}
+                    onChange={(e) => set({ billNo: e.target.value })}
+                    maxLength={80}
+                  />
+                </div>
+                <div>
+                  <label className="label" htmlFor="deal-bill-date">
+                    Bill Date
+                  </label>
+                  <input
+                    id="deal-bill-date"
+                    type="date"
+                    className={inputCls}
+                    value={form.billDate}
+                    onChange={(e) => set({ billDate: e.target.value })}
+                  />
+                </div>
+                <div>
                   <label className="label" htmlFor="deal-amount">
-                    Outstanding Amount (₹) <span className="text-red-500">*</span>
+                    Bill Value (₹) <span className="text-red-500">*</span>
                   </label>
                   <input
                     id="deal-amount"
@@ -817,7 +986,7 @@ export default function DealFormModal({
                 </div>
                 <div>
                   <label className="label" htmlFor="deal-paid">
-                    Received Amount (₹)
+                    Received (₹)
                   </label>
                   <input
                     id="deal-paid"
@@ -828,15 +997,41 @@ export default function DealFormModal({
                     onChange={(e) => set({ paidAmount: e.target.value })}
                   />
                 </div>
+                <div>
+                  <label className="label" htmlFor="deal-due-amount">
+                    Due (₹)
+                  </label>
+                  <input
+                    id="deal-due-amount"
+                    readOnly
+                    className={inputCls}
+                    value={balance !== null && form.amount.trim() !== '' ? String(balance) : ''}
+                    placeholder="Bill Value minus Received"
+                  />
+                </div>
+                <div>
+                  <label className="label" htmlFor="deal-remark">
+                    Remark
+                  </label>
+                  <input
+                    id="deal-remark"
+                    className={inputCls}
+                    placeholder="Payment remark"
+                    value={form.remark}
+                    onChange={(e) => set({ remark: e.target.value })}
+                    maxLength={500}
+                  />
+                </div>
                 {balance !== null ? (
                   <div className="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-sm text-amber-900">
-                    Balance pending: <span className="font-bold">₹{balance.toLocaleString('en-IN')}</span>
+                    Due amount: <span className="font-bold">₹{balance.toLocaleString('en-IN')}</span>
                     <span className="ml-2 text-xs text-amber-700">(status is set automatically on save)</span>
                   </div>
                 ) : null}
               </div>
             ) : null}
 
+            {!hideTitleForPicker ? (
             <div>
               <label className="label" htmlFor="deal-title">
                 {type === 'HIGHLIGHT'
@@ -875,6 +1070,61 @@ export default function DealFormModal({
                 />
               )}
             </div>
+            ) : (
+              <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                {type === 'COMPLAINT'
+                  ? 'Complaint type selected. The complaint title is taken from Complaint Master.'
+                  : 'Task type selected. The task title is taken from Task Master and the default staff is auto-selected.'}
+              </p>
+            )}
+
+            {type === 'HIGHLIGHT' ? (
+              <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+                <div>
+                  <label className="label" htmlFor="deal-highlighted-by">
+                    Highlighted By
+                  </label>
+                  <input
+                    id="deal-highlighted-by"
+                    className={inputCls}
+                    placeholder="Staff name or email (defaults to you)"
+                    value={form.highlightedBy}
+                    onChange={(e) => set({ highlightedBy: e.target.value })}
+                    maxLength={120}
+                  />
+                </div>
+                <div>
+                  <span className="label">Outlet Colour</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {['', '#ef4444', '#f59e0b', '#10b981', '#0ea5e9', '#6366f1', '#a855f7', '#ec4899'].map((c) => (
+                      <button
+                        key={c || 'none'}
+                        type="button"
+                        onClick={() => set({ highlightColor: c })}
+                        title={c || 'No colour'}
+                        aria-label={c ? `Set outlet colour ${c}` : 'Remove outlet colour'}
+                        className={`h-7 w-7 rounded-full border-2 transition ${
+                          form.highlightColor === c ? 'scale-110 border-slate-900' : 'border-white shadow'
+                        }`}
+                        style={{ backgroundColor: c || '#ffffff' }}
+                      >
+                        {c === '' ? <span className="block text-[10px] font-bold text-slate-400">/</span> : null}
+                      </button>
+                    ))}
+                    <input
+                      type="color"
+                      aria-label="Custom outlet colour"
+                      className="h-7 w-9 cursor-pointer rounded border border-slate-200 bg-white p-0.5"
+                      value={form.highlightColor || '#6366f1'}
+                      onChange={(e) => set({ highlightColor: e.target.value })}
+                    />
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    This colour highlights the party everywhere it appears in Highlight Points.
+                  </p>
+                </div>
+              </div>
+            ) : null}
 
             {type !== 'HIGHLIGHT' ? (
               <div>

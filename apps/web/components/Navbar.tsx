@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ClipboardList,
   Database,
+  FileText,
   Handshake,
   HelpCircle,
   History,
@@ -22,11 +23,13 @@ import {
   MoreHorizontal,
   Package,
   Rocket,
+  ScanLine,
   Settings,
   Share2,
   Shield,
   ShoppingBag,
   Sparkles,
+  Star,
   Store,
   UserCheck,
   Users,
@@ -57,17 +60,17 @@ type NavEntry =
 
 /**
  * Top navigation. Field-sales modules are grouped as requested:
- *  Digital Karke -> Social, Content, Schedule, Analytics
+ *  Digital Karo  -> Social, Content, Schedule, Analytics
  *  Master        -> Product, Outlet, Staff, Task, Complaint
- *  Deal          -> Order, Complaint, Task, Lead, Outstanding, Expiry
+ *  Deal          -> Order, Catalog Order, Quotation, Stock Count, Complaint, Task, Lead, Outstanding, Expiry, Highlight
  * Existing standalone pages stay one click away (Dashboard, Activity, Settings, More).
  */
 const NAV_ENTRIES: NavEntry[] = [
   { kind: 'link', name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   {
     kind: 'group',
-    id: 'digital-karke',
-    label: 'Digital Karke',
+    id: 'digital-karo',
+    label: 'Digital Karo',
     icon: Sparkles,
     items: [
       { name: 'Social', href: '/social', icon: Share2, description: 'Connected accounts and publishing' },
@@ -95,12 +98,16 @@ const NAV_ENTRIES: NavEntry[] = [
     label: 'Deal',
     icon: Handshake,
     items: [
-      { name: 'Order', href: '/orders', icon: ShoppingBag, description: 'Orders placed for outlets' },
+      { name: 'Order', href: '/deal/orders', icon: ShoppingBag, description: 'Create orders with search, free qty, discount and GST' },
+      { name: 'Catalog Order', href: '/orders', icon: Package, description: 'Existing catalog orders for outlets' },
+      { name: 'Quotation', href: '/deal/quotations', icon: FileText, description: 'Create single or bulk quotations and print them' },
+      { name: 'Stock Count', href: '/deal/stock-count', icon: ScanLine, description: 'Physical stock count, approval and comparison report' },
       { name: 'Complaint', href: '/deal/complaints', icon: AlertCircle, description: 'Outlet complaints' },
       { name: 'Task', href: '/deal/tasks', icon: ClipboardList, description: 'Outlet tasks' },
       { name: 'Lead', href: '/leads', icon: Users, description: 'Leads and follow-ups' },
       { name: 'Outstanding', href: '/deal/outstanding', icon: IndianRupee, description: 'Pending payments to recover' },
       { name: 'Expiry', href: '/deal/expiry', icon: CalendarX2, description: 'Expired stock claims' },
+      { name: 'Highlight', href: '/deal/highlights', icon: Star, description: 'Highlight points with outlet colours' },
     ],
   },
   { kind: 'link', name: 'Activity', href: '/activity', icon: History },
@@ -201,6 +208,10 @@ export default function Navbar() {
     if (href === '/deal/tasks') return pathname === '/deal/tasks' || pathname.startsWith('/deal/tasks/');
     if (href === '/deal/outstanding') return pathname === '/deal/outstanding' || pathname.startsWith('/deal/outstanding/');
     if (href === '/deal/expiry') return pathname === '/deal/expiry' || pathname.startsWith('/deal/expiry/');
+    if (href === '/deal/highlights') return pathname === '/deal/highlights' || pathname.startsWith('/deal/highlights/');
+    if (href === '/deal/quotations') return pathname === '/deal/quotations' || pathname.startsWith('/deal/quotations/');
+    if (href === '/deal/stock-count') return pathname === '/deal/stock-count' || pathname.startsWith('/deal/stock-count/');
+    if (href === '/orders') return pathname === '/orders' || pathname.startsWith('/orders/');
     return pathname === href || pathname.startsWith(`${href}/`);
   };
 

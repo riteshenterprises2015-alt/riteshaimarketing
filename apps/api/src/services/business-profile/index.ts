@@ -33,7 +33,41 @@ export interface BusinessItem {
   photos?: string[];
   /** Optional product detail / buy link. */
   productUrl?: string;
+  // ---- Extended Product Master fields (bulk item import, stock, billing) ----
+  itemCode?: string;
+  barcode?: string;
+  partNo?: string;
+  group?: string;
+  rackNo?: string;
+  /** Wholesale rate. */
+  wholeRate?: string;
+  /** Purchase rate. */
+  purchaseRate?: string;
+  hsn?: string;
+  /** GST percentage, e.g. "18". */
+  gst?: string;
+  unit1?: string;
+  unit2?: string;
+  /** Current stock quantity (numeric string). */
+  stock?: string;
+  remark?: string;
 }
+
+const EXTRA_ITEM_STRING_FIELDS = [
+  'itemCode',
+  'barcode',
+  'partNo',
+  'group',
+  'rackNo',
+  'wholeRate',
+  'purchaseRate',
+  'hsn',
+  'gst',
+  'unit1',
+  'unit2',
+  'stock',
+  'remark',
+] as const;
 
 /**
  * Visual layout variants for the public business page. Kept additive inside
@@ -306,6 +340,11 @@ function parseItems(value: unknown): BusinessItem[] {
     const mrp = asString((entry as any).mrp);
     const productUrl = asString((entry as any).productUrl);
     const legacyPhoto = asString((entry as any).photoUrl);
+    const extras: Record<string, string> = {};
+    for (const key of EXTRA_ITEM_STRING_FIELDS) {
+      const v = asString((entry as any)[key]);
+      if (v) extras[key] = v;
+    }
     // Photos keep their order; the legacy single photoUrl is folded in as the
     // primary photo so older saved products render the same gallery.
     const photos = Array.from(
@@ -322,6 +361,7 @@ function parseItems(value: unknown): BusinessItem[] {
       ...(photoUrl ? { photoUrl } : {}),
       ...(photos.length ? { photos } : {}),
       ...(productUrl ? { productUrl } : {}),
+      ...extras,
     });
   }
   return out;

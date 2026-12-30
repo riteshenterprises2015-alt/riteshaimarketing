@@ -396,9 +396,9 @@ export default function OrdersPage() {
         {/* Header */}
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <span className="eyebrow">Storefront</span>
+            <span className="eyebrow">Deal · Catalog Order</span>
             <h1 className="page-title mt-1 flex items-center gap-2">
-              <ShoppingBag className="h-7 w-7 text-brand-600" /> Orders
+              <ShoppingBag className="h-7 w-7 text-brand-600" /> Catalog Order
             </h1>
             <p className="page-subtitle max-w-2xl">
               Orders placed on your public catalog storefront. Only orders that belong to your account are shown

@@ -14,9 +14,10 @@ import {
 
 describe('web deal helpers', () => {
   it('covers every deal type with labels and non-empty status lists', () => {
-    expect(DEAL_TYPES).toEqual(['ORDER', 'COMPLAINT', 'TASK', 'LEAD', 'OUTSTANDING', 'EXPIRY', 'HIGHLIGHT']);
+    expect(DEAL_TYPES).toEqual(['ORDER', 'COMPLAINT', 'TASK', 'LEAD', 'OUTSTANDING', 'EXPIRY', 'HIGHLIGHT', 'QUOTATION']);
     expect(dealTypeLabel('EXPIRY')).toBe('Expiry');
     expect(dealTypeLabel('HIGHLIGHT')).toBe('Highlight Point');
+    expect(dealTypeLabel('QUOTATION')).toBe('Quotation');
     for (const type of DEAL_TYPES) {
       expect(DEAL_STATUSES[type].length).toBeGreaterThan(0);
       const options = statusOptionsFor(type);

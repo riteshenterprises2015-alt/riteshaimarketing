@@ -72,6 +72,7 @@ const OutletCreateSchema = z.object({
   longitude: z.any().optional(),
   creditLimit: z.any().optional(),
   notes: z.string().trim().max(2000, 'Notes are too long.').optional().nullable(),
+  color: z.string().trim().max(20, 'Colour is too long.').optional().nullable(),
   salesmanId: z.string().trim().optional().nullable(),
   isActive: z.any().optional(),
 });
@@ -147,6 +148,7 @@ function serializeOutlet(row: any, extra: Record<string, any> = {}) {
     longitude: typeof row.longitude === 'number' ? row.longitude : null,
     creditLimit: typeof row.creditLimit === 'number' ? row.creditLimit : null,
     notes: row.notes || '',
+    color: row.color || '',
     isActive: row.isActive !== false,
     source: row.source || 'MANUAL',
     salesmanId: row.salesmanId || null,
@@ -179,6 +181,7 @@ function parseOutletBody(body: Record<string, any>, mode: 'create' | 'update'):
     ['category', 80],
     ['gstin', 30],
     ['notes', 2000],
+    ['color', 20],
   ];
   for (const [key, max] of textFields) {
     if (input[key] !== undefined) data[key] = cleanOrNull(input[key], max);
@@ -270,12 +273,12 @@ async function buildOutletSummaries(userId: string, outletIds: string[]): Promis
   const [grouped, highlights] = await Promise.all([
     outletDeal.groupBy({
       by: ['outletId', 'type', 'status'],
-      where: { ownerId: userId, outletId: { in: outletIds } },
+      where: { ownerId: userId, outletId: { in: outletIds }, deletedAt: null },
       _count: { _all: true },
       _sum: { amount: true, paidAmount: true },
     }),
     outletDeal.findMany({
-      where: { ownerId: userId, outletId: { in: outletIds }, type: 'HIGHLIGHT', status: 'ACTIVE' },
+      where: { ownerId: userId, outletId: { in: outletIds }, type: 'HIGHLIGHT', status: 'ACTIVE', deletedAt: null },
       orderBy: { createdAt: 'desc' },
       take: 500,
       select: { id: true, outletId: true, title: true, createdAt: true },
@@ -379,6 +382,7 @@ router.get('/outlets/options', async (req: AuthenticatedRequest, res: Response) 
       route: true,
       city: true,
       phone: true,
+      color: true,
       salesman: { select: { id: true, name: true } },
     },
   });
@@ -392,6 +396,7 @@ router.get('/outlets/options', async (req: AuthenticatedRequest, res: Response) 
       route: o.route || '',
       city: o.city || '',
       phone: o.phone || '',
+      color: o.color || '',
       salesman: o.salesman ? { id: o.salesman.id, name: o.salesman.name } : null,
     })),
   });

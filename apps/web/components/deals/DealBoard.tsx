@@ -13,8 +13,10 @@ import {
   Plus,
   RefreshCw,
   Search,
+  RotateCcw,
   Star,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -22,6 +24,7 @@ import { api } from '@/lib/api';
 import Pagination from '@/components/ui/Pagination';
 import Modal from '@/components/ui/Modal';
 import DealFormModal from '@/components/deals/DealFormModal';
+import OutstandingImportModal from '@/components/deals/OutstandingImportModal';
 import {
   DEAL_PRIORITIES,
   DEAL_PRIORITY_LABELS,
@@ -43,7 +46,7 @@ import {
   type StaffRow,
 } from '@/lib/deals';
 
-export type BoardType = Exclude<DealType, 'ORDER'>;
+export type BoardType = Exclude<DealType, 'ORDER' | 'QUOTATION'>;
 
 const PAGE_SIZE = 20;
 
@@ -137,6 +140,11 @@ export default function DealBoard({ type }: { type: BoardType }) {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [deletedView, setDeletedView] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [importOpen, setImportOpen] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkConfirm, setBulkConfirm] = useState<'delete' | 'restore' | null>(null);
 
   const requestSeq = useRef(0);
   const hasDataRef = useRef(false);
@@ -156,7 +164,15 @@ export default function DealBoard({ type }: { type: BoardType }) {
     setNotice('');
     setFormState(null);
     setDeleteTarget(null);
+    setDeletedView(false);
+    setSelected(new Set());
+    setImportOpen(false);
+    setBulkConfirm(null);
   }, [type]);
+
+  useEffect(() => {
+    setSelected(new Set());
+  }, [deletedView, page, status, q, reloadTick]);
 
   // Reference data for filters / form helpers.
   useEffect(() => {
@@ -191,6 +207,7 @@ export default function DealBoard({ type }: { type: BoardType }) {
       if (assignedToId) params.set('assignedToId', assignedToId);
       if (outletId) params.set('outletId', outletId);
       if (q.trim()) params.set('q', q.trim());
+      if (type === 'OUTSTANDING' && deletedView) params.set('deleted', 'true');
       const res = await api.get<DealListResponse>(`/api/deals?${params.toString()}`);
       if (seq !== requestSeq.current) return;
       // If the current page became empty (e.g. after delete/filter), jump to the last valid page.
@@ -208,7 +225,7 @@ export default function DealBoard({ type }: { type: BoardType }) {
         setRefreshing(false);
       }
     }
-  }, [type, page, status, priority, assignedToId, outletId, q, typeLabel]);
+  }, [type, page, status, priority, assignedToId, outletId, q, typeLabel, deletedView]);
 
   useEffect(() => {
     void load();
@@ -282,12 +299,62 @@ export default function DealBoard({ type }: { type: BoardType }) {
     }
   };
 
+  const visibleDeals = (data?.deals || []).filter((d) => (deletedView ? !!d.deletedAt : !d.deletedAt));
+  const toggleSelected = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const toggleSelectAll = () => {
+    setSelected((prev) => {
+      if (prev.size >= visibleDeals.length && visibleDeals.length > 0) return new Set();
+      return new Set(visibleDeals.map((d) => d.id));
+    });
+  };
+  const runBulkAction = async () => {
+    if (!bulkConfirm) return;
+    const ids = Array.from(selected);
+    if (ids.length === 0) return;
+    setBulkBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const path = bulkConfirm === 'delete' ? '/api/deals/outstanding/bulk-delete' : '/api/deals/outstanding/restore';
+      const res = await api.post<{ message: string }>(path, { ids });
+      setNotice(res.message || 'Done.');
+      setBulkConfirm(null);
+      setSelected(new Set());
+      setReloadTick((n) => n + 1);
+    } catch (err: any) {
+      setError(err?.message || 'Could not complete the bulk action.');
+      setBulkConfirm(null);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+  const restoreOne = async (deal: DealRow) => {
+    setBusyId(deal.id);
+    setError('');
+    try {
+      const res = await api.post<{ message: string }>('/api/deals/outstanding/restore', { ids: [deal.id] });
+      setNotice(res.message || 'Outstanding record restored.');
+      setReloadTick((n) => n + 1);
+    } catch (err: any) {
+      setError(err?.message || 'Could not restore this record.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const statusTabs = useMemo(
     () => [{ value: 'ALL', label: 'All' }, ...statusOptionsFor(type)],
     [type]
   );
   const byStatus = data?.summary?.byStatus || {};
-  const totalForType = data?.summary?.total ?? 0;
+  const totalForType = deletedView ? data?.total ?? 0 : data?.summary?.total ?? 0;
   const outstandingTotal = data?.summary?.outstandingAmount ?? 0;
 
   const deletingOrderDeal = deleteTarget?.type === 'ORDER';
@@ -302,7 +369,34 @@ export default function DealBoard({ type }: { type: BoardType }) {
             <h1 className="page-title mt-1">{config.title}</h1>
             <p className="page-subtitle max-w-3xl">{DEAL_TYPE_DESCRIPTIONS[type] || ''}</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {type === 'OUTSTANDING' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeletedView((v) => !v);
+                    setStatus('ALL');
+                    setPage(1);
+                    setSelected(new Set());
+                  }}
+                  className={deletedView ? 'btn-primary h-10' : 'btn-secondary h-10'}
+                  data-outstanding-deleted-toggle
+                >
+                  {deletedView ? 'Back to Outstanding' : 'Deleted Records'}
+                </button>
+                {!deletedView ? (
+                  <button
+                    type="button"
+                    onClick={() => setImportOpen(true)}
+                    className="btn-secondary h-10"
+                    data-outstanding-import-open
+                  >
+                    <Upload className="h-4 w-4" /> Import Excel
+                  </button>
+                ) : null}
+              </>
+            ) : null}
             <button
               type="button"
               onClick={() => setReloadTick((n) => n + 1)}
@@ -358,7 +452,9 @@ export default function DealBoard({ type }: { type: BoardType }) {
         {/* Summary strip */}
         <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
           <div className="card px-3.5 py-3">
-            <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Total {typeLabel}</p>
+            <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              {deletedView ? 'Deleted Records' : `Total ${typeLabel}`}
+            </p>
             <p className="mt-0.5 text-2xl font-extrabold text-slate-900" data-deal-total>
               {data ? totalForType : '—'}
             </p>
@@ -543,6 +639,32 @@ export default function DealBoard({ type }: { type: BoardType }) {
           </form>
         </div>
 
+        {type === 'OUTSTANDING' && deletedView ? (
+          <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+            Deleted outstanding records are kept here. They are hidden from Outstanding totals and lists. Restore a record to bring it back.
+          </div>
+        ) : null}
+
+        {type === 'OUTSTANDING' && selected.size > 0 ? (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm shadow-sm">
+            <span className="font-semibold text-slate-800">{selected.size} selected</span>
+            <div className="flex items-center gap-2">
+              <button type="button" className="btn-ghost h-9 text-xs" onClick={() => setSelected(new Set())}>
+                Clear selection
+              </button>
+              {deletedView ? (
+                <button type="button" className="btn-primary h-9" onClick={() => setBulkConfirm('restore')} data-outstanding-bulk-restore>
+                  <RotateCcw className="h-4 w-4" /> Restore Selected
+                </button>
+              ) : (
+                <button type="button" className="btn-danger h-9" onClick={() => setBulkConfirm('delete')} data-outstanding-bulk-delete>
+                  <Trash2 className="h-4 w-4" /> Delete Selected
+                </button>
+              )}
+            </div>
+          </div>
+        ) : null}
+
         {/* List */}
         {loading && !data ? (
           <div className="card flex items-center justify-center gap-2 p-10 text-sm text-slate-500">
@@ -586,12 +708,24 @@ export default function DealBoard({ type }: { type: BoardType }) {
               <table className="min-w-full divide-y divide-slate-200">
                 <thead className="bg-slate-50">
                   <tr>
+                    {type === 'OUTSTANDING' ? (
+                      <th className="th w-8">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all outstanding records on this page"
+                          checked={visibleDeals.length > 0 && selected.size >= visibleDeals.length}
+                          onChange={toggleSelectAll}
+                        />
+                      </th>
+                    ) : null}
                     <th className="th">Outlet</th>
-                    <th className="th">{type === 'EXPIRY' ? 'Product & Details' : 'Title & Details'}</th>
+                    <th className="th">
+                      {type === 'OUTSTANDING' ? 'Bill No, Date & Remark' : type === 'EXPIRY' ? 'Product & Details' : 'Title & Details'}
+                    </th>
                     <th className="th">Status</th>
                     <th className="th">
                       {type === 'OUTSTANDING'
-                        ? 'Amount & Balance'
+                        ? 'Bill Value / Recd / Due'
                         : type === 'EXPIRY'
                           ? 'Stock & Expiry'
                           : 'Due & Priority'}
@@ -601,14 +735,38 @@ export default function DealBoard({ type }: { type: BoardType }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
-                  {data.deals.map((deal) => {
+                  {visibleDeals.map((deal) => {
                     const busy = busyId === deal.id;
                     const balance = type === 'OUTSTANDING' ? outstandingBalance(deal.amount, deal.paidAmount) : null;
                     const expired = type === 'EXPIRY' && isExpiredDate(deal.expiryDate);
                     return (
-                      <tr key={deal.id} className="align-top hover:bg-slate-50/60" data-deal-row={deal.id}>
+                      <tr
+                        key={deal.id}
+                        className={`align-top hover:bg-slate-50/60 ${type === 'HIGHLIGHT' && deal.outlet?.color ? 'bg-amber-50/30' : ''}`}
+                        style={type === 'HIGHLIGHT' && deal.outlet?.color ? { boxShadow: `inset 4px 0 0 ${deal.outlet.color}` } : undefined}
+                        data-deal-row={deal.id}
+                      >
+                        {type === 'OUTSTANDING' ? (
+                          <td className="td">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${deal.billNo ? 'bill ' + deal.billNo : deal.title}`}
+                              checked={selected.has(deal.id)}
+                              onChange={() => toggleSelected(deal.id)}
+                            />
+                          </td>
+                        ) : null}
                         <td className="td">
-                          <p className="font-semibold text-slate-900">{deal.outlet?.name || '—'}</p>
+                          <p className="flex items-center gap-1.5 font-semibold text-slate-900">
+                            {type === 'HIGHLIGHT' && deal.outlet?.color ? (
+                              <span
+                                className="inline-block h-3 w-3 shrink-0 rounded-full ring-1 ring-black/10"
+                                style={{ backgroundColor: deal.outlet.color }}
+                                title="Outlet colour"
+                              />
+                            ) : null}
+                            {deal.outlet?.name || '—'}
+                          </p>
                           <p className="mt-0.5 text-[11px] text-slate-500">
                             {[deal.outlet?.outletCode, deal.outlet?.area, deal.outlet?.route]
                               .filter(Boolean)
@@ -616,11 +774,32 @@ export default function DealBoard({ type }: { type: BoardType }) {
                           </p>
                         </td>
                         <td className="td max-w-[300px]">
-                          {type === 'HIGHLIGHT' ? (
-                            <p className="flex items-start gap-1.5 text-sm font-semibold text-slate-900">
-                              <Star className="mt-0.5 h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-500" />
-                              <span className="break-words">{deal.title}</span>
-                            </p>
+                          {type === 'OUTSTANDING' ? (
+                            <>
+                              <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900">
+                                <span>{deal.billNo || '—'}</span>
+                                {deal.deletedAt ? (
+                                  <span className="badge border-red-200 bg-red-50 text-red-700">Deleted</span>
+                                ) : null}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-slate-500">Bill date: {formatDate(deal.billDate)}</p>
+                              {deal.remark ? (
+                                <p className="mt-0.5 break-words text-xs text-slate-600">{deal.remark}</p>
+                              ) : (
+                                <p className="mt-0.5 text-[11px] text-slate-400">No remark</p>
+                              )}
+                            </>
+                          ) : type === 'HIGHLIGHT' ? (
+                            <>
+                              <p className="flex items-start gap-1.5 text-sm font-semibold text-slate-900">
+                                <Star className="mt-0.5 h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-500" />
+                                <span className="break-words">{deal.title}</span>
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-slate-500">
+                                Highlighted by <span className="font-semibold text-slate-700">{deal.highlightedBy || '—'}</span>
+                                {deal.highlightedAt ? ` · ${formatDate(deal.highlightedAt)}` : ''}
+                              </p>
+                            </>
                           ) : (
                             <p className="break-words text-sm font-semibold text-slate-900">{deal.title}</p>
                           )}
@@ -670,13 +849,13 @@ export default function DealBoard({ type }: { type: BoardType }) {
                           {type === 'OUTSTANDING' ? (
                             <div className="space-y-0.5 text-xs">
                               <p className="text-slate-600">
-                                Amount: <span className="font-semibold text-slate-900">{formatINR(deal.amount)}</span>
+                                Bill Value: <span className="font-semibold text-slate-900">{formatINR(deal.billValue ?? deal.amount)}</span>
                               </p>
                               <p className="text-slate-600">
-                                Received: <span className="font-semibold text-slate-900">{formatINR(deal.paidAmount || 0)}</span>
+                                Recd: <span className="font-semibold text-slate-900">{formatINR(deal.recd ?? deal.paidAmount ?? 0)}</span>
                               </p>
                               <p className="text-slate-600">
-                                Balance: <span className="font-bold text-amber-700">{formatINR(balance)}</span>
+                                Due: <span className="font-bold text-amber-700">{formatINR(deal.due ?? balance)}</span>
                               </p>
                               {deal.dueDate ? (
                                 <p className="text-[11px] text-slate-500">Due {formatDate(deal.dueDate)}</p>
@@ -728,27 +907,42 @@ export default function DealBoard({ type }: { type: BoardType }) {
                         </td>
                         <td className="td">
                           <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setFormState({ mode: 'edit', deal })}
-                              className="btn-secondary btn-sm h-8"
-                              aria-label={`Edit ${deal.title}`}
-                              data-deal-edit={deal.id}
-                            >
-                              <Pencil className="h-3.5 w-3.5" /> Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDeleteError('');
-                                setDeleteTarget(deal);
-                              }}
-                              className="btn-ghost btn-sm h-8 px-2.5 text-slate-500 hover:text-red-700"
-                              aria-label={`Delete ${deal.title}`}
-                              data-deal-delete={deal.id}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            {deletedView ? (
+                              <button
+                                type="button"
+                                onClick={() => void restoreOne(deal)}
+                                disabled={busyId === deal.id}
+                                className="btn-secondary btn-sm h-8"
+                                data-deal-restore={deal.id}
+                              >
+                                {busyId === deal.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
+                                Restore
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setFormState({ mode: 'edit', deal })}
+                                  className="btn-secondary btn-sm h-8"
+                                  aria-label={`Edit ${deal.title}`}
+                                  data-deal-edit={deal.id}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" /> Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDeleteError('');
+                                    setDeleteTarget(deal);
+                                  }}
+                                  className="btn-ghost btn-sm h-8 px-2.5 text-slate-500 hover:text-red-700"
+                                  aria-label={`Delete ${deal.title}`}
+                                  data-deal-delete={deal.id}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -831,7 +1025,57 @@ export default function DealBoard({ type }: { type: BoardType }) {
           <p className="text-sm leading-relaxed text-slate-600">
             {deletingOrderDeal
               ? 'This removes the deal entry linked to the order. The order itself stays in Orders.'
-              : `This permanently removes this ${typeLabel.toLowerCase()} from Deal → ${typeLabel}. This action cannot be undone.`}
+              : type === 'OUTSTANDING'
+                ? 'This moves the outstanding record to Deleted Records. It is hidden from Outstanding and totals, and you can restore it any time.'
+                : `This permanently removes this ${typeLabel.toLowerCase()} from Deal → ${typeLabel}. This action cannot be undone.`}
+          </p>
+        </Modal>
+
+        {type === 'OUTSTANDING' ? (
+          <OutstandingImportModal
+            open={importOpen}
+            onClose={() => setImportOpen(false)}
+            onImported={(message) => {
+              setNotice(message);
+              setImportOpen(false);
+              setDeletedView(false);
+              setPage(1);
+              setReloadTick((n) => n + 1);
+            }}
+          />
+        ) : null}
+
+        <Modal
+          open={!!bulkConfirm}
+          onClose={() => {
+            if (!bulkBusy) setBulkConfirm(null);
+          }}
+          title={bulkConfirm === 'restore' ? 'Restore outstanding records?' : 'Delete outstanding records?'}
+          icon={bulkConfirm === 'restore' ? <RotateCcw className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
+          size="sm"
+          testId="outstanding-bulk-modal"
+          footer={
+            <div className="flex items-center justify-end gap-2">
+              <button type="button" className="btn-secondary h-10" onClick={() => setBulkConfirm(null)} disabled={bulkBusy}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={bulkConfirm === 'restore' ? 'btn-primary h-10' : 'btn-danger h-10'}
+                onClick={() => void runBulkAction()}
+                disabled={bulkBusy}
+                data-outstanding-bulk-confirm
+              >
+                {bulkBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : bulkConfirm === 'restore' ? <RotateCcw className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
+                {bulkConfirm === 'restore' ? 'Restore' : 'Delete'} {selected.size} record{selected.size === 1 ? '' : 's'}
+              </button>
+            </div>
+          }
+        >
+          <p className="text-sm leading-relaxed text-slate-600">
+            {bulkConfirm === 'restore'
+              ? `${selected.size} deleted outstanding record(s) will be restored to Outstanding.`
+              : `${selected.size} outstanding record(s) will be moved to Deleted Records. You can restore them later.`}
           </p>
         </Modal>
       </div>

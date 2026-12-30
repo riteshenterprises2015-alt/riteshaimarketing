@@ -20,6 +20,28 @@ import {
   X,
 } from 'lucide-react';
 import { api, apiUpload, resolveMediaUrl } from '@/lib/api';
+import Modal from '@/components/ui/Modal';
+import ProductImportModal from '@/components/products/ProductImportModal';
+
+const EXTRA_PRODUCT_FIELDS: Array<{ key: ExtraKey; label: string; section: 'details' | 'pricing' | 'packing' | 'remark'; placeholder?: string }> = [
+  { key: 'itemCode', label: 'Item Code', section: 'details', placeholder: 'e.g. AG-1021' },
+  { key: 'barcode', label: 'Barcode', section: 'details', placeholder: 'e.g. 8901234567890' },
+  { key: 'partNo', label: 'Part No', section: 'details' },
+  { key: 'group', label: 'Group', section: 'details', placeholder: 'e.g. Lighting' },
+  { key: 'rackNo', label: 'Rack No', section: 'packing', placeholder: 'e.g. R-04' },
+  { key: 'wholeRate', label: 'Whole Rate (â‚¹)', section: 'pricing' },
+  { key: 'purchaseRate', label: 'Purchase Rate (â‚¹)', section: 'pricing' },
+  { key: 'hsn', label: 'HSN', section: 'pricing' },
+  { key: 'gst', label: 'GST %', section: 'pricing' },
+  { key: 'unit1', label: 'Unit 1', section: 'packing', placeholder: 'e.g. PCS' },
+  { key: 'unit2', label: 'Unit 2', section: 'packing', placeholder: 'e.g. BOX' },
+  { key: 'stock', label: 'Stock', section: 'packing' },
+  { key: 'remark', label: 'Remark', section: 'remark' },
+];
+
+type ExtraKey = 'itemCode' | 'barcode' | 'partNo' | 'group' | 'rackNo' | 'wholeRate' | 'purchaseRate' | 'hsn' | 'gst' | 'unit1' | 'unit2' | 'stock' | 'remark';
+
+const EXTRA_KEYS: ExtraKey[] = ['itemCode', 'barcode', 'partNo', 'group', 'rackNo', 'wholeRate', 'purchaseRate', 'hsn', 'gst', 'unit1', 'unit2', 'stock', 'remark'];
 
 interface ProductDraft {
   key: string;
@@ -31,6 +53,23 @@ interface ProductDraft {
   mrp: string;
   photos: string[];
   productUrl: string;
+  itemCode: string;
+  barcode: string;
+  partNo: string;
+  group: string;
+  rackNo: string;
+  wholeRate: string;
+  purchaseRate: string;
+  hsn: string;
+  gst: string;
+  unit1: string;
+  unit2: string;
+  stock: string;
+  remark: string;
+}
+
+function emptyExtras(): Pick<ProductDraft, ExtraKey> {
+  return { itemCode: '', barcode: '', partNo: '', group: '', rackNo: '', wholeRate: '', purchaseRate: '', hsn: '', gst: '', unit1: '', unit2: '', stock: '', remark: '' };
 }
 
 const MAX_IMAGE_MB = 4;
@@ -59,7 +98,7 @@ function cleanPhotos(raw: any, legacyPhotoUrl?: any): string[] {
 }
 
 function toDraft(item: any): ProductDraft {
-  return {
+  const draft: ProductDraft = {
     key: makeKey(),
     name: String(item?.name || ''),
     company: String(item?.company || ''),
@@ -69,7 +108,10 @@ function toDraft(item: any): ProductDraft {
     mrp: String(item?.mrp || ''),
     photos: cleanPhotos(item?.photos, item?.photoUrl),
     productUrl: String(item?.productUrl || ''),
+    ...emptyExtras(),
   };
+  for (const k of EXTRA_KEYS) draft[k] = String(item?.[k] ?? '');
+  return draft;
 }
 
 function isHttpUrl(value: string): boolean {
@@ -433,6 +475,44 @@ function ProductModal({
               </div>
             </div>
 
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-indigo-700">Item Details</p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {EXTRA_PRODUCT_FIELDS.filter((f) => f.section === 'details').map((f) => (
+                  <div key={f.key}>
+                    <label htmlFor={`pm-${f.key}`} className="mb-1 block text-xs font-semibold text-slate-700">{f.label}</label>
+                    <input id={`pm-${f.key}`} type="text" value={draft[f.key]} onChange={(e) => onPatch({ [f.key]: e.target.value })} placeholder={f.placeholder} className={smallInput()} />
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-indigo-700">Pricing &amp; Tax</p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {EXTRA_PRODUCT_FIELDS.filter((f) => f.section === 'pricing').map((f) => (
+                  <div key={f.key}>
+                    <label htmlFor={`pm-${f.key}`} className="mb-1 block text-xs font-semibold text-slate-700">{f.label}</label>
+                    <input id={`pm-${f.key}`} type="text" inputMode="decimal" value={draft[f.key]} onChange={(e) => onPatch({ [f.key]: e.target.value })} placeholder={f.placeholder} className={smallInput()} />
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-indigo-700">Packing &amp; Stock</p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {EXTRA_PRODUCT_FIELDS.filter((f) => f.section === 'packing').map((f) => (
+                  <div key={f.key}>
+                    <label htmlFor={`pm-${f.key}`} className="mb-1 block text-xs font-semibold text-slate-700">{f.label}</label>
+                    <input id={`pm-${f.key}`} type="text" value={draft[f.key]} onChange={(e) => onPatch({ [f.key]: e.target.value })} placeholder={f.placeholder} className={smallInput()} />
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label htmlFor="pm-remark" className="mb-1.5 block text-xs font-semibold text-slate-700">Remark</label>
+              <input id="pm-remark" type="text" value={draft.remark} onChange={(e) => onPatch({ remark: e.target.value })} placeholder="Any note about this item" className={smallInput()} />
+            </div>
+
             <div>
               <label htmlFor="pm-details" className="mb-1.5 block text-xs font-semibold text-slate-700">
                 Details / description
@@ -502,6 +582,12 @@ export default function ProductMasterPage() {
   const [modal, setModal] = useState<ModalState | null>(null);
   const [modalDraft, setModalDraft] = useState<ProductDraft | null>(null);
   const [modalErr, setModalErr] = useState('');
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [importOpen, setImportOpen] = useState(false);
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [bulkPatch, setBulkPatch] = useState<Record<string, string>>({});
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -512,6 +598,7 @@ export default function ProductMasterPage() {
       );
       setItems(Array.isArray(productsRes.items) ? productsRes.items.map(toDraft) : []);
       setUpdatedAt(productsRes.updatedAt || null);
+      setSelectedKeys(new Set());
     } catch (e: any) {
       setLoadError(e?.message || 'Could not load the product catalog.');
     } finally {
@@ -538,6 +625,7 @@ export default function ProductMasterPage() {
           photos,
           photoUrl: photos[0] || '',
           productUrl: item.productUrl.trim(),
+          ...Object.fromEntries(EXTRA_KEYS.map((k) => [k, item[k].trim()])),
         };
       })
       .filter((item) => item.name);
@@ -611,7 +699,8 @@ export default function ProductMasterPage() {
         item.details.toLowerCase().includes(query) ||
         item.mrp.toLowerCase().includes(query) ||
         item.price.toLowerCase().includes(query) ||
-        item.productUrl.toLowerCase().includes(query)
+        item.productUrl.toLowerCase().includes(query) ||
+        EXTRA_KEYS.some((k) => item[k].toLowerCase().includes(query))
       );
     });
   }, [items, search, categoryFilter]);
@@ -634,6 +723,7 @@ export default function ProductMasterPage() {
       mrp: '',
       photos: [],
       productUrl: '',
+      ...emptyExtras(),
     });
     setModalErr('');
     setOk('');
@@ -733,6 +823,67 @@ export default function ProductMasterPage() {
     }
   };
 
+  const selectedIndices = () =>
+    items.map((it, i) => (selectedKeys.has(it.key) ? i : -1)).filter((i) => i >= 0);
+
+  const toggleSelected = (key: string) =>
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  const toggleSelectAll = () =>
+    setSelectedKeys((prev) => {
+      if (prev.size >= visibleItems.length && visibleItems.length > 0) return new Set();
+      return new Set(visibleItems.map((it) => it.key));
+    });
+
+  const runBulkEdit = async () => {
+    const indices = selectedIndices();
+    const patch: Record<string, string> = {};
+    for (const [k, v] of Object.entries(bulkPatch)) {
+      if (v.trim() !== '') patch[k] = v.trim();
+    }
+    if (indices.length === 0 || Object.keys(patch).length === 0) {
+      setErr('Tick at least one field and enter a value for Bulk Edit.');
+      return;
+    }
+    setBulkBusy(true);
+    setErr('');
+    setOk('');
+    try {
+      const res = await api.post<{ message: string }>('/api/settings/business-profile/products/bulk-update', { indices, patch });
+      setBulkEditOpen(false);
+      setBulkPatch({});
+      await load();
+      setOk(res.message || 'Selected items updated.');
+    } catch (e: any) {
+      setErr(e?.message || 'Could not update the selected items.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const runBulkDelete = async () => {
+    const indices = selectedIndices();
+    if (indices.length === 0) return;
+    setBulkBusy(true);
+    setErr('');
+    setOk('');
+    try {
+      const res = await api.post<{ message: string }>('/api/settings/business-profile/products/bulk-delete', { indices });
+      setBulkDeleteOpen(false);
+      await load();
+      setOk(res.message || 'Selected items deleted.');
+    } catch (e: any) {
+      setErr(e?.message || 'Could not delete the selected items.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const removeItem = async (item: ProductDraft) => {
     const label = item.name.trim() || 'this product';
     if (!window.confirm(`Remove "${label}" from your catalog?`)) return;
@@ -762,6 +913,9 @@ export default function ProductMasterPage() {
             <Link href="/settings#business-profile" className="btn-secondary btn-sm">
               <Building2 className="h-4 w-4" /> Business Profile
             </Link>
+            <button type="button" onClick={() => setImportOpen(true)} data-product-import-open className="btn-secondary btn-sm">
+              <Upload className="h-4 w-4" /> Bulk Import
+            </button>
             <button type="button" onClick={() => void load()} disabled={loading || saving} className="btn-secondary btn-sm">
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
@@ -917,6 +1071,27 @@ export default function ProductMasterPage() {
             </button>
           </div>
         ) : (
+          <>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm shadow-sm">
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                aria-label="Select all visible products"
+                checked={visibleItems.length > 0 && visibleItems.every((it) => selectedKeys.has(it.key))}
+                onChange={toggleSelectAll}
+              />
+              Select all showing
+              {selectedKeys.size > 0 ? <span className="ml-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] text-indigo-700">{selectedKeys.size} selected</span> : null}
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className="btn-secondary btn-sm h-8" disabled={selectedKeys.size === 0} onClick={() => { setBulkPatch({}); setBulkEditOpen(true); }} data-product-bulk-edit>
+                <Pencil className="h-3.5 w-3.5" /> Bulk Edit
+              </button>
+              <button type="button" className="btn-danger btn-sm h-8" disabled={selectedKeys.size === 0} onClick={() => setBulkDeleteOpen(true)} data-product-bulk-delete>
+                <Trash2 className="h-3.5 w-3.5" /> Bulk Delete {selectedKeys.size > 0 ? `(${selectedKeys.size})` : ''}
+              </button>
+            </div>
+          </div>
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
             {visibleItems.map((item) => {
               const mainPhoto = item.photos[0] || '';
@@ -949,6 +1124,15 @@ export default function ProductMasterPage() {
                         <Tags className="h-3 w-3" /> {item.category}
                       </span>
                     )}
+                    <label className="absolute bottom-3 left-3 flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-white/95 shadow ring-1 ring-slate-200" title="Select product">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${item.name}`}
+                        checked={selectedKeys.has(item.key)}
+                        onChange={() => toggleSelected(item.key)}
+                        data-product-select
+                      />
+                    </label>
                     {item.photos.length > 1 && (
                       <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-slate-900/70 px-2 py-1 text-[10px] font-semibold text-white">
                         <ImageIcon className="h-3 w-3" /> {item.photos.length}
@@ -984,6 +1168,13 @@ export default function ProductMasterPage() {
                         </span>
                       )}
                     </div>
+                    {(item.itemCode.trim() || item.stock.trim() || item.gst.trim()) && (
+                      <p className="flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+                        {item.itemCode.trim() ? <span className="font-semibold text-slate-700">Code: {item.itemCode}</span> : null}
+                        {item.stock.trim() ? <span>Stock: {item.stock}</span> : null}
+                        {item.gst.trim() ? <span>GST: {item.gst}%</span> : null}
+                      </p>
+                    )}
                     {item.details.trim() && (
                       <p className="line-clamp-2 text-xs leading-relaxed text-slate-500">{item.details}</p>
                     )}
@@ -1025,6 +1216,7 @@ export default function ProductMasterPage() {
               );
             })}
           </div>
+          </>
         )}
       </div>
 
@@ -1060,6 +1252,85 @@ export default function ProductMasterPage() {
           onSubmit={() => void submitModal()}
         />
       )}
+
+      <ProductImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={() => {
+          void load().then(() => setOk('Products imported from Excel.'));
+        }}
+      />
+
+      <Modal
+        open={bulkEditOpen}
+        onClose={() => { if (!bulkBusy) setBulkEditOpen(false); }}
+        title="Bulk Edit Selected Items"
+        subtitle={`${selectedKeys.size} item(s) selected. Tick the fields to change and enter the new value. Blank fields are left unchanged.`}
+        icon={<Pencil className="h-4 w-4" />}
+        size="lg"
+        testId="product-bulk-edit-modal"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <button type="button" className="btn-secondary h-10" onClick={() => setBulkEditOpen(false)} disabled={bulkBusy}>Cancel</button>
+            <button type="button" className="btn-primary h-10" onClick={() => void runBulkEdit()} disabled={bulkBusy} data-product-bulk-edit-submit>
+              {bulkBusy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Apply Changes
+            </button>
+          </div>
+        }
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {[{ key: 'name', label: 'Item Name' }, { key: 'company', label: 'Company' }, { key: 'category', label: 'Category' }, ...EXTRA_PRODUCT_FIELDS.map((f) => ({ key: f.key as string, label: f.label }))].map((f) => {
+            const active = Object.prototype.hasOwnProperty.call(bulkPatch, f.key);
+            return (
+              <div key={f.key} className="rounded-lg border border-slate-200 p-2">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={active}
+                    onChange={(e) => setBulkPatch((prev) => {
+                      const next = { ...prev };
+                      if (e.target.checked) next[f.key] = '';
+                      else delete next[f.key];
+                      return next;
+                    })}
+                  />
+                  {f.label}
+                </label>
+                {active ? (
+                  <input
+                    className="input mt-1.5 !py-1.5 text-sm"
+                    placeholder={`New ${f.label}`}
+                    aria-label={`New ${f.label}`}
+                    value={bulkPatch[f.key] || ''}
+                    onChange={(e) => setBulkPatch((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                  />
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      </Modal>
+
+      <Modal
+        open={bulkDeleteOpen}
+        onClose={() => { if (!bulkBusy) setBulkDeleteOpen(false); }}
+        title="Delete selected products?"
+        icon={<Trash2 className="h-4 w-4" />}
+        size="sm"
+        testId="product-bulk-delete-modal"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <button type="button" className="btn-secondary h-10" onClick={() => setBulkDeleteOpen(false)} disabled={bulkBusy}>Cancel</button>
+            <button type="button" className="btn-danger h-10" onClick={() => void runBulkDelete()} disabled={bulkBusy} data-product-bulk-delete-confirm>
+              {bulkBusy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} Delete {selectedKeys.size} item(s)
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm text-slate-600">
+          {selectedKeys.size} selected item(s) will be removed from Product Master. This cannot be undone.
+        </p>
+      </Modal>
     </div>
   );
 }

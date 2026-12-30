@@ -721,7 +721,7 @@ describe('Deals API', () => {
     ]);
     const res = await request(app).get('/api/deals/summary').set('Authorization', `Bearer ${tokenFor(USER_A, 'MARKETER')}`);
     expect(res.status).toBe(200);
-    expect(dbMock.outletDeal.groupBy.mock.calls[0][0].where).toEqual({ ownerId: USER_A });
+    expect(dbMock.outletDeal.groupBy.mock.calls[0][0].where).toEqual({ ownerId: USER_A, deletedAt: null });
     expect(res.body.summary).toMatchObject({
       total: 8,
       byType: { ORDER: 2, OUTSTANDING: 3, COMPLAINT: 3, TASK: 0, LEAD: 0, EXPIRY: 0, HIGHLIGHT: 0 },

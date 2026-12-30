@@ -8,6 +8,9 @@ export interface AuthenticatedRequest extends Request {
     id: string;
     email: string;
     role: string;
+    /** Present only on staff portal tokens issued by /api/auth/staff-login. */
+    staffId?: string;
+    ownerId?: string;
   };
 }
 
@@ -44,7 +47,29 @@ export function authenticate(
       userId: string;
       email: string;
       role: string;
+      staffId?: string;
+      ownerId?: string;
     };
+    const role = String(decoded.role || '').toUpperCase();
+    if (role === 'STAFF') {
+      // Staff tokens are intentionally limited to the staff portal endpoints.
+      // They never grant access to the owner's general APIs.
+      const allowed = path.startsWith('/api/staff-portal') || path === '/api/auth/staff-logout';
+      if (!allowed) {
+        return res.status(403).json({ error: 'Staff accounts can only use the staff dashboard.' });
+      }
+      if (!decoded.staffId || !decoded.ownerId) {
+        return res.status(401).json({ error: 'Invalid or expired token' });
+      }
+      req.user = {
+        id: decoded.staffId,
+        email: decoded.email,
+        role: 'STAFF',
+        staffId: decoded.staffId,
+        ownerId: decoded.ownerId,
+      };
+      return next();
+    }
     req.user = {
       id: decoded.userId,
       email: decoded.email,
@@ -107,6 +132,8 @@ export function generateAccessToken(payload: {
   userId: string;
   email: string;
   role: string;
+  staffId?: string;
+  ownerId?: string;
 }): string {
   const options: SignOptions = {
     expiresIn: env.JWT_ACCESS_TTL as any,

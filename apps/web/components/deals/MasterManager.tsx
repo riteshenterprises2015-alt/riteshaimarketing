@@ -1,15 +1,19 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   AlertCircle,
   CheckCircle2,
   ClipboardList,
+  KeyRound,
+  LayoutDashboard,
   Loader2,
   Pencil,
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
   Store,
   Trash2,
   UserCheck,
@@ -20,12 +24,32 @@ import Modal from '@/components/ui/Modal';
 import {
   DEAL_PRIORITIES,
   DEAL_PRIORITY_LABELS,
+  STAFF_MENU_KEYS,
+  STAFF_MENU_LABELS,
+  STAFF_PERMISSION_LABELS,
+  STAFF_PERMISSION_LEVELS,
+  formatDate,
+  normalizeStaffPermissions,
   priorityBadgeClass,
   priorityLabel,
   type ComplaintMasterRow,
+  type StaffPermissionLevel,
+  type StaffPermissions,
   type StaffRow,
   type TaskMasterRow,
 } from '@/lib/deals';
+
+function allViewPermissions(): StaffPermissions {
+  const out = {} as StaffPermissions;
+  for (const key of STAFF_MENU_KEYS) out[key] = 'VIEW';
+  return out;
+}
+
+function allDeletePermissions(): StaffPermissions {
+  const out = {} as StaffPermissions;
+  for (const key of STAFF_MENU_KEYS) out[key] = 'DELETE';
+  return out;
+}
 
 export type MasterKind = 'staff' | 'task' | 'complaint';
 
@@ -112,6 +136,13 @@ interface MasterRow {
   category?: string;
   defaultPriority?: string;
   description?: string;
+  loginId?: string;
+  hasPassword?: boolean;
+  portalEnabled?: boolean;
+  permissions?: StaffPermissions;
+  lastLoginAt?: string | null;
+  defaultStaffId?: string | null;
+  defaultStaff?: { id: string; name: string } | null;
 }
 
 interface FormState {
@@ -127,6 +158,10 @@ interface FormState {
   defaultPriority: string;
   description: string;
   isActive: boolean;
+  loginId: string;
+  password: string;
+  permissions: StaffPermissions;
+  defaultStaffId: string;
 }
 
 const EMPTY_FORM: FormState = {
@@ -142,6 +177,10 @@ const EMPTY_FORM: FormState = {
   defaultPriority: 'MEDIUM',
   description: '',
   isActive: true,
+  loginId: '',
+  password: '',
+  permissions: allViewPermissions(),
+  defaultStaffId: '',
 };
 
 function formFromRow(kind: MasterKind, row: MasterRow): FormState {
@@ -158,6 +197,10 @@ function formFromRow(kind: MasterKind, row: MasterRow): FormState {
     defaultPriority: row.defaultPriority || 'MEDIUM',
     description: row.description || '',
     isActive: row.isActive !== false,
+    loginId: row.loginId || '',
+    password: '',
+    permissions: row.permissions ? normalizeStaffPermissions(row.permissions) : allViewPermissions(),
+    defaultStaffId: row.defaultStaffId || '',
   };
 }
 
@@ -186,6 +229,7 @@ export default function MasterManager({ kind }: { kind: MasterKind }) {
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const [staffOptions, setStaffOptions] = useState<StaffRow[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<MasterRow | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -221,6 +265,20 @@ export default function MasterManager({ kind }: { kind: MasterKind }) {
   useEffect(() => {
     void load();
   }, [load, reloadTick]);
+
+  useEffect(() => {
+    if (kind !== 'task') return;
+    let cancelled = false;
+    api
+      .get<{ staff: StaffRow[] }>('/api/staff?activeOnly=true')
+      .then((res) => {
+        if (!cancelled) setStaffOptions(Array.isArray(res?.staff) ? res.staff : []);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [kind, reloadTick]);
 
   useEffect(() => {
     setRows([]);
@@ -259,6 +317,18 @@ export default function MasterManager({ kind }: { kind: MasterKind }) {
         setFormError('Staff name is required.');
         return;
       }
+      if (form.loginId.trim() && form.password.trim() && form.password.trim().length < 4) {
+        setFormError('Password must be at least 4 characters.');
+        return;
+      }
+      if (!editRow && form.loginId.trim() && !form.password.trim()) {
+        setFormError('Set a password (at least 4 characters) for this User ID.');
+        return;
+      }
+      if (form.password.trim() && !form.loginId.trim()) {
+        setFormError('Enter a User ID before setting a password.');
+        return;
+      }
       payload = {
         name: form.name.trim(),
         phone: form.phone.trim(),
@@ -268,7 +338,10 @@ export default function MasterManager({ kind }: { kind: MasterKind }) {
         area: form.area.trim(),
         route: form.route.trim(),
         isActive: form.isActive,
+        loginId: form.loginId.trim(),
+        permissions: form.permissions,
       };
+      if (form.password.trim()) payload.password = form.password;
     } else if (kind === 'task') {
       if (!form.title.trim()) {
         setFormError('Task title is required.');
@@ -280,6 +353,7 @@ export default function MasterManager({ kind }: { kind: MasterKind }) {
         defaultPriority: form.defaultPriority,
         description: form.description.trim(),
         isActive: form.isActive,
+        defaultStaffId: form.defaultStaffId || null,
       };
     } else {
       if (!form.name.trim()) {
@@ -502,12 +576,15 @@ export default function MasterManager({ kind }: { kind: MasterKind }) {
                         <th className="th">Employee Code</th>
                         <th className="th">Area / Route</th>
                         <th className="th">Outlets</th>
+                        <th className="th">Portal Login</th>
+                        <th className="th">Last Login</th>
                         <th className="th">Status</th>
                       </>
                     ) : (
                       <>
                         <th className="th">{kind === 'task' ? 'Task' : 'Complaint Type'}</th>
                         <th className="th">{kind === 'task' ? 'Category' : 'Default Priority'}</th>
+                        {kind === 'task' ? <th className="th">Default Staff</th> : null}
                         {kind === 'task' ? <th className="th">Default Priority</th> : null}
                         <th className="th">Status</th>
                       </>
@@ -547,6 +624,29 @@ export default function MasterManager({ kind }: { kind: MasterKind }) {
                             </span>
                           </td>
                           <td className="td">
+                            {row.loginId ? (
+                              <>
+                                <p className="flex items-center gap-1 font-mono text-xs font-semibold text-slate-800">
+                                  <KeyRound className="h-3 w-3 text-indigo-500" /> {row.loginId}
+                                </p>
+                                <span
+                                  className={`badge mt-1 ${
+                                    row.portalEnabled
+                                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                      : 'border-amber-200 bg-amber-50 text-amber-800'
+                                  }`}
+                                >
+                                  {row.portalEnabled ? 'Enabled' : 'Password not set'}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="badge border-slate-200 bg-slate-50 text-slate-500">Not set</span>
+                            )}
+                          </td>
+                          <td className="td text-xs text-slate-600">
+                            {row.lastLoginAt ? formatDate(row.lastLoginAt) : <span className="text-slate-400">Never</span>}
+                          </td>
+                          <td className="td">
                             <span
                               className={`badge ${
                                 row.isActive !== false
@@ -577,6 +677,15 @@ export default function MasterManager({ kind }: { kind: MasterKind }) {
                               )}
                             </td>
                           ) : null}
+                          {kind === 'task' ? (
+                            <td className="td text-xs">
+                              {row.defaultStaff?.name ? (
+                                <span className="font-semibold text-slate-800">{row.defaultStaff.name}</span>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                          ) : null}
                           <td className="td">
                             <span className={`badge ${priorityBadgeClass(row.defaultPriority)}`}>
                               {priorityLabel(row.defaultPriority) || 'Medium'}
@@ -597,6 +706,16 @@ export default function MasterManager({ kind }: { kind: MasterKind }) {
                       )}
                       <td className="td">
                         <div className="flex items-center justify-end gap-1.5">
+                          {kind === 'staff' ? (
+                            <Link
+                              href={`/staff/${row.id}`}
+                              className="btn-secondary btn-sm h-8"
+                              aria-label={`Open dashboard for ${rowLabel(row)}`}
+                              data-master-dashboard={row.id}
+                            >
+                              <LayoutDashboard className="h-3.5 w-3.5" /> Dashboard
+                            </Link>
+                          ) : null}
                           <button
                             type="button"
                             onClick={() => openEdit(row)}
@@ -644,7 +763,7 @@ export default function MasterManager({ kind }: { kind: MasterKind }) {
                 : 'Complaint types appear as quick picks when logging a Complaint deal.'
           }
           icon={<Icon className="h-4 w-4" />}
-          size="md"
+          size={kind === 'staff' ? 'xl' : 'md'}
           testId={`master-form-modal-${kind}`}
           footer={
             <div className="flex items-center justify-end gap-2">
@@ -772,6 +891,110 @@ export default function MasterManager({ kind }: { kind: MasterKind }) {
                     maxLength={120}
                   />
                 </div>
+
+                <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 sm:col-span-2">
+                  <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-indigo-700">
+                    <KeyRound className="h-3.5 w-3.5" /> Staff Portal Login
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="label" htmlFor="master-login-id">
+                        User ID
+                      </label>
+                      <input
+                        id="master-login-id"
+                        className={inputCls}
+                        placeholder="e.g. rahul01"
+                        value={form.loginId}
+                        onChange={(e) => set({ loginId: e.target.value })}
+                        maxLength={60}
+                        autoComplete="off"
+                      />
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Staff sign in at /staff/login with this User ID. Leave blank to disable portal login.
+                      </p>
+                    </div>
+                    <div>
+                      <label className="label" htmlFor="master-password">
+                        Password {editRow ? '(leave blank to keep)' : ''}
+                      </label>
+                      <input
+                        id="master-password"
+                        type="password"
+                        className={inputCls}
+                        placeholder={editRow && editRow.hasPassword ? '•••••••• (unchanged)' : 'At least 4 characters'}
+                        value={form.password}
+                        onChange={(e) => set({ password: e.target.value })}
+                        maxLength={120}
+                        autoComplete="new-password"
+                      />
+                      {editRow?.hasPassword ? (
+                        <p className="mt-1 text-[11px] text-emerald-700">A password is already set. Enter a new one only to change it.</p>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:col-span-2">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-700">
+                      <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" /> Menu Permissions
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm h-7 text-[11px]"
+                        onClick={() => set({ permissions: allViewPermissions() })}
+                      >
+                        View Only
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm h-7 text-[11px]"
+                        onClick={() => set({ permissions: allDeletePermissions() })}
+                      >
+                        Full Access
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost btn-sm h-7 text-[11px]"
+                        onClick={() => {
+                          const hidden = {} as StaffPermissions;
+                          for (const key of STAFF_MENU_KEYS) hidden[key] = 'HIDDEN';
+                          set({ permissions: hidden });
+                        }}
+                      >
+                        Hide All
+                      </button>
+                    </div>
+                  </div>
+                  <p className="mb-2 text-[11px] text-slate-500">
+                    Not Seen = hidden from the staff menu. Only Print = can open and print records. View = can see.
+                    New = can add and edit. Delete = can add, edit and delete.
+                  </p>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {STAFF_MENU_KEYS.map((key) => (
+                      <div key={key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                        <span className="text-xs font-semibold text-slate-700">{STAFF_MENU_LABELS[key]}</span>
+                        <select
+                          className="input !w-auto !py-1 text-xs"
+                          value={form.permissions[key] || 'VIEW'}
+                          onChange={(e) =>
+                            set({ permissions: { ...form.permissions, [key]: e.target.value as StaffPermissionLevel } })
+                          }
+                          aria-label={`Permission for ${STAFF_MENU_LABELS[key]}`}
+                          data-staff-perm={key}
+                        >
+                          {STAFF_PERMISSION_LEVELS.map((lvl) => (
+                            <option key={lvl} value={lvl}>
+                              {STAFF_PERMISSION_LABELS[lvl]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
             ) : kind === 'task' ? (
               <div className={GRID_CLS}>
@@ -818,6 +1041,29 @@ export default function MasterManager({ kind }: { kind: MasterKind }) {
                       </option>
                     ))}
                   </select>
+                </div>
+                <div>
+                  <label className="label" htmlFor="master-default-staff">
+                    Default Staff
+                  </label>
+                  <select
+                    id="master-default-staff"
+                    className={inputCls}
+                    value={form.defaultStaffId}
+                    onChange={(e) => set({ defaultStaffId: e.target.value })}
+                    data-task-default-staff
+                  >
+                    <option value="">No default staff</option>
+                    {staffOptions.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.name}
+                        {st.designation ? ` — ${st.designation}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    When this task type is picked while adding a Task deal, this staff member is selected automatically.
+                  </p>
                 </div>
                 <div className="sm:col-span-2">
                   <label className="label" htmlFor="master-description">

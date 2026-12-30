@@ -5,7 +5,15 @@
  * so dropdowns only offer statuses the server accepts.
  */
 
-export type DealType = 'ORDER' | 'COMPLAINT' | 'TASK' | 'LEAD' | 'OUTSTANDING' | 'EXPIRY' | 'HIGHLIGHT';
+export type DealType =
+  | 'ORDER'
+  | 'COMPLAINT'
+  | 'TASK'
+  | 'LEAD'
+  | 'OUTSTANDING'
+  | 'EXPIRY'
+  | 'HIGHLIGHT'
+  | 'QUOTATION';
 
 export const DEAL_TYPES: DealType[] = [
   'ORDER',
@@ -15,6 +23,7 @@ export const DEAL_TYPES: DealType[] = [
   'OUTSTANDING',
   'EXPIRY',
   'HIGHLIGHT',
+  'QUOTATION',
 ];
 
 export const DEAL_TYPE_LABELS: Record<DealType, string> = {
@@ -25,6 +34,7 @@ export const DEAL_TYPE_LABELS: Record<DealType, string> = {
   OUTSTANDING: 'Outstanding',
   EXPIRY: 'Expiry',
   HIGHLIGHT: 'Highlight Point',
+  QUOTATION: 'Quotation',
 };
 
 export const DEAL_TYPE_DESCRIPTIONS: Partial<Record<DealType, string>> = {
@@ -34,6 +44,7 @@ export const DEAL_TYPE_DESCRIPTIONS: Partial<Record<DealType, string>> = {
   EXPIRY: 'Record near-expiry or expired stock at this outlet and track its claim status.',
   HIGHLIGHT: 'Note an important observation about this outlet, such as preferred timing or competition.',
   OUTSTANDING: 'Track pending payment from this outlet and record part or full recovery.',
+  QUOTATION: 'Prepare a price quotation for this outlet. Print or share it, then mark it accepted or rejected.',
 };
 
 export const DEAL_STATUSES: Record<DealType, string[]> = {
@@ -44,6 +55,7 @@ export const DEAL_STATUSES: Record<DealType, string[]> = {
   OUTSTANDING: ['OPEN', 'PARTIAL', 'PAID', 'WRITTEN_OFF'],
   EXPIRY: ['OPEN', 'CLAIMED', 'SETTLED', 'REJECTED'],
   HIGHLIGHT: ['ACTIVE', 'RESOLVED'],
+  QUOTATION: ['DRAFT', 'SENT', 'ACCEPTED', 'REJECTED', 'EXPIRED'],
 };
 
 export const DEAL_STATUS_LABELS: Record<string, string> = {
@@ -69,6 +81,9 @@ export const DEAL_STATUS_LABELS: Record<string, string> = {
   CLAIMED: 'Claimed',
   SETTLED: 'Settled',
   ACTIVE: 'Active',
+  DRAFT: 'Draft',
+  SENT: 'Sent',
+  EXPIRED: 'Expired',
 };
 
 export const DEAL_STATUS_BADGES: Record<string, string> = {
@@ -94,6 +109,9 @@ export const DEAL_STATUS_BADGES: Record<string, string> = {
   CLAIMED: 'bg-sky-50 text-sky-800 border-sky-200',
   SETTLED: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   ACTIVE: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  DRAFT: 'bg-slate-100 text-slate-700 border-slate-200',
+  SENT: 'bg-sky-50 text-sky-800 border-sky-200',
+  EXPIRED: 'bg-amber-50 text-amber-800 border-amber-200',
 };
 
 export const DEAL_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const;
@@ -212,6 +230,7 @@ export interface OutletRow {
   longitude: number | null;
   creditLimit: number | null;
   notes: string;
+  color?: string;
   isActive: boolean;
   source: string;
   salesmanId: string | null;
@@ -247,7 +266,66 @@ export interface OutletOption {
   route: string;
   city: string;
   phone: string;
+  color?: string;
   salesman: { id: string; name: string } | null;
+}
+
+export type StaffPermissionLevel = 'HIDDEN' | 'PRINT' | 'VIEW' | 'NEW' | 'DELETE';
+
+export const STAFF_MENU_KEYS = [
+  'dashboard',
+  'outlets',
+  'orders',
+  'quotations',
+  'complaints',
+  'tasks',
+  'leads',
+  'outstanding',
+  'expiry',
+  'highlights',
+  'stockCount',
+] as const;
+export type StaffMenuKey = (typeof STAFF_MENU_KEYS)[number];
+
+export const STAFF_MENU_LABELS: Record<StaffMenuKey, string> = {
+  dashboard: 'Dashboard',
+  outlets: 'Outlets',
+  orders: 'Orders',
+  quotations: 'Quotations',
+  complaints: 'Complaints',
+  tasks: 'Tasks',
+  leads: 'Leads',
+  outstanding: 'Outstanding',
+  expiry: 'Expiry',
+  highlights: 'Highlight Points',
+  stockCount: 'Stock Count',
+};
+
+export const STAFF_PERMISSION_LEVELS: StaffPermissionLevel[] = ['HIDDEN', 'PRINT', 'VIEW', 'NEW', 'DELETE'];
+export const STAFF_PERMISSION_LABELS: Record<StaffPermissionLevel, string> = {
+  HIDDEN: 'Not Seen',
+  PRINT: 'Only Print',
+  VIEW: 'View',
+  NEW: 'New (Add / Edit)',
+  DELETE: 'Delete',
+};
+export type StaffPermissions = Record<StaffMenuKey, StaffPermissionLevel>;
+
+export function emptyStaffPermissions(): StaffPermissions {
+  const out = {} as StaffPermissions;
+  for (const key of STAFF_MENU_KEYS) out[key] = 'HIDDEN';
+  return out;
+}
+
+export function normalizeStaffPermissions(input: any): StaffPermissions {
+  const out = emptyStaffPermissions();
+  if (input && typeof input === 'object') {
+    for (const key of STAFF_MENU_KEYS) {
+      const v = String(input[key] || '').toUpperCase();
+      if ((STAFF_PERMISSION_LEVELS as string[]).includes(v)) out[key] = v as StaffPermissionLevel;
+    }
+  }
+  return out;
 }
 
 export interface StaffRow {
@@ -261,6 +339,11 @@ export interface StaffRow {
   route: string;
   isActive: boolean;
   outletCount: number;
+  loginId?: string;
+  hasPassword?: boolean;
+  portalEnabled?: boolean;
+  permissions?: StaffPermissions;
+  lastLoginAt?: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 }
@@ -271,6 +354,8 @@ export interface TaskMasterRow {
   category: string;
   defaultPriority: string;
   description: string;
+  defaultStaffId?: string | null;
+  defaultStaff?: { id: string; name: string } | null;
   isActive: boolean;
   createdAt: string | null;
   updatedAt: string | null;
@@ -291,9 +376,27 @@ export interface DealOrderItem {
   productIndex?: number;
   name: string;
   company: string;
+  category?: string;
+  itemCode?: string;
+  hsn?: string;
   quantity: number;
+  freeQty?: number;
+  discountPercent?: number | null;
+  gstRate?: number | null;
   unitPrice: number | null;
+  taxableValue?: number | null;
+  gstAmount?: number | null;
+  batchNo?: string;
+  expiryDate?: string | null;
   lineTotal: number | null;
+}
+
+export interface QuotationTotals {
+  subtotal: number;
+  discountTotal: number;
+  taxableTotal: number;
+  gstTotal: number;
+  grandTotal: number;
 }
 
 export interface DealRow {
@@ -315,6 +418,19 @@ export interface DealRow {
   expiryDate: string | null;
   orderId: string | null;
   outletId: string;
+  billNo?: string;
+  billDate?: string | null;
+  remark?: string;
+  billValue?: number | null;
+  recd?: number | null;
+  due?: number | null;
+  deletedAt?: string | null;
+  quoteNo?: string;
+  validUntil?: string | null;
+  items?: DealOrderItem[];
+  totals?: QuotationTotals | null;
+  highlightedBy?: string;
+  highlightedAt?: string | null;
   outlet: {
     id: string;
     name: string;
@@ -323,6 +439,7 @@ export interface DealRow {
     route: string;
     city: string;
     phone: string;
+    color?: string;
   } | null;
   assignedToId: string | null;
   assignedTo: { id: string; name: string } | null;
