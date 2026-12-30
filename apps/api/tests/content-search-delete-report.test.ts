@@ -160,8 +160,10 @@ describe('DELETE /api/content/items/:id', () => {
 describe('GET /api/content/schedule/report', () => {
   it('builds day-wise live/failed/views/leads report and summary counts', async () => {
     const future = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
-    const pastDue = new Date(Date.now() - 4 * 24 * 60 * 60 * 1000);
     const publishedAt = new Date('2026-12-26T06:48:00.000Z');
+    // Keep the overdue fixture in the past without landing on the same calendar
+    // day as the fixed publishedAt fixture (which changes with the run date).
+    const pastDue = new Date(publishedAt.getTime() - 2 * 24 * 60 * 60 * 1000);
     dbMock.contentItem.findMany.mockResolvedValue([
       {
         id: 'ci-live',

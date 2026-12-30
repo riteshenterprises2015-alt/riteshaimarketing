@@ -26,6 +26,9 @@ import adminRoutes from './modules/admin';
 import catalogPublicRoutes from './modules/catalog/public-routes';
 import ordersRoutes from './modules/orders/routes';
 import activityRoutes from './modules/activity/routes';
+import dealsMastersRoutes from './modules/deals/masters-routes';
+import outletsRoutes from './modules/deals/outlets-routes';
+import dealsRoutes from './modules/deals/deals-routes';
 
 const app = express();
 
@@ -151,6 +154,9 @@ app.use('/api', businessProfileRoutes);
 app.use('/api', catalogPublicRoutes);
 app.use('/api', ordersRoutes);
 app.use('/api', activityRoutes);
+app.use('/api', dealsMastersRoutes);
+app.use('/api', outletsRoutes);
+app.use('/api', dealsRoutes);
 app.use('/api', publishControlRoutes);
 app.use('/api', leadsRoutes);
 app.use('/api/admin', adminRoutes);

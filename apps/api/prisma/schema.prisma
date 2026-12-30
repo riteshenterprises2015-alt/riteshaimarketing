@@ -121,6 +121,11 @@ model User {
   businessProfile   BusinessProfile? @relation("BusinessProfileOwner")
   generatedMedia    GeneratedMedia[] @relation("GeneratedMediaCreator")
   orders            Order[] @relation("OrderOwner")
+  staffMembers      Staff[] @relation("StaffOwner")
+  outlets           Outlet[] @relation("OutletOwner")
+  taskMasters       TaskMaster[] @relation("TaskMasterCreator")
+  complaintMasters  ComplaintMaster[] @relation("ComplaintMasterCreator")
+  outletDeals       OutletDeal[] @relation("OutletDealOwner")
 }
 
 model BusinessProfile {
@@ -570,6 +575,7 @@ model Order {
 
   owner           User      @relation("OrderOwner", fields: [ownerId], references: [id])
   items           OrderItem[]
+  outletDeal      OutletDeal? @relation("OutletDealOrder")
 
   @@index([ownerId, createdAt])
   @@index([ownerId, status])
@@ -709,4 +715,144 @@ model IntegrationConfig {
   updatedBy          String?  @db.Uuid
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
+}
+
+// ============================================================================
+// Field Sales: Master (Outlet / Staff / Task Master / Complaint Master) and
+// Deal (Order / Complaint / Task / Lead / Outstanding / Expiry / Highlight).
+// Per-user isolated: every row belongs to one User via ownerId.
+// ============================================================================
+
+model Staff {
+  id           String   @id() @default(uuid()) @db.Uuid
+  ownerId      String   @db.Uuid
+  name         String
+  phone        String?
+  email        String?
+  designation  String?
+  employeeCode String?
+  area         String?
+  route        String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  owner     User         @relation("StaffOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  outlets   Outlet[]     @relation("OutletSalesman")
+  deals     OutletDeal[] @relation("OutletDealAssignee")
+
+  @@index([ownerId, name])
+  @@index([ownerId, isActive])
+  @@map("staff")
+}
+
+model Outlet {
+  id            String   @id() @default(uuid()) @db.Uuid
+  ownerId       String   @db.Uuid
+  outletCode    String
+  name          String
+  contactPerson String?
+  phone         String?
+  email         String?
+  address       String?
+  area          String?
+  route         String?
+  city          String?
+  state         String?
+  pincode       String?
+  category      String?
+  gstin         String?
+  latitude      Float?
+  longitude     Float?
+  creditLimit   Float?
+  notes         String?
+  isActive      Boolean  @default(true)
+  source        String   @default("MANUAL")
+  salesmanId    String?  @db.Uuid
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  owner    User         @relation("OutletOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  salesman Staff?       @relation("OutletSalesman", fields: [salesmanId], references: [id], onDelete: SetNull)
+  deals    OutletDeal[] @relation("OutletDeals")
+
+  @@unique([ownerId, outletCode])
+  @@index([ownerId, name])
+  @@index([ownerId, area])
+  @@index([ownerId, route])
+  @@index([ownerId, salesmanId])
+  @@index([ownerId, createdAt])
+  @@map("outlets")
+}
+
+model TaskMaster {
+  id              String   @id() @default(uuid()) @db.Uuid
+  ownerId         String   @db.Uuid
+  title           String
+  category        String?
+  defaultPriority String   @default("MEDIUM")
+  description     String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  owner User @relation("TaskMasterCreator", fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, title])
+  @@map("task_masters")
+}
+
+model ComplaintMaster {
+  id              String   @id() @default(uuid()) @db.Uuid
+  ownerId         String   @db.Uuid
+  name            String
+  defaultPriority String   @default("MEDIUM")
+  description     String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  owner User @relation("ComplaintMasterCreator", fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, name])
+  @@map("complaint_masters")
+}
+
+// One unified Deal row per outlet activity. type selects the deal kind
+// (ORDER, COMPLAINT, TASK, LEAD, OUTSTANDING, EXPIRY, HIGHLIGHT_POINT) and
+// status is always validated against that type's allowed statuses in the API.
+model OutletDeal {
+  id           String    @id() @default(uuid()) @db.Uuid
+  ownerId      String    @db.Uuid
+  outletId     String    @db.Uuid
+  type         String
+  title        String
+  description  String?
+  status       String    @default("OPEN")
+  priority     String?
+  amount       Float?
+  paidAmount   Float?
+  quantity     Int?
+  productName  String?
+  batchNo      String?
+  dueDate      DateTime?
+  expiryDate   DateTime?
+  orderId      String?   @unique @db.Uuid
+  assignedToId String?   @db.Uuid
+  createdBy    String?   @db.Uuid
+  metadata     Json?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  owner      User    @relation("OutletDealOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  outlet     Outlet  @relation("OutletDeals", fields: [outletId], references: [id], onDelete: Cascade)
+  assignedTo Staff?  @relation("OutletDealAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  order      Order?  @relation("OutletDealOrder", fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId, type, status])
+  @@index([outletId, type])
+  @@index([ownerId, outletId])
+  @@index([ownerId, dueDate])
+  @@index([ownerId, createdAt])
+  @@map("outlet_deals")
 }

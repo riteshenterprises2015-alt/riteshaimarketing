@@ -160,7 +160,29 @@ describe('GET /api/activity', () => {
     expect(res.status).toBe(200);
     const where = dbMock.auditLog.findMany.mock.calls[0][0].where;
     expect(where.userId).toBe(USER_B);
-    expect(where.action).toEqual({ in: ['order_placed', 'order_status_updated', 'orders_exported'] });
+    expect(where.action).toEqual({
+      in: [
+        'order_placed',
+        'order_status_updated',
+        'orders_exported',
+        'outlet_created',
+        'outlet_updated',
+        'outlet_deleted',
+        'outlets_imported',
+        'staff_created',
+        'staff_updated',
+        'staff_deleted',
+        'task_master_created',
+        'task_master_updated',
+        'task_master_deleted',
+        'complaint_master_created',
+        'complaint_master_updated',
+        'complaint_master_deleted',
+        'deal_created',
+        'deal_updated',
+        'deal_deleted',
+      ],
+    });
     expect(where.createdAt.gte.toISOString()).toBe('2026-11-30T18:30:00.000Z');
     expect(where.createdAt.lte.toISOString()).toBe('2026-12-31T18:29:59.999Z');
     expect(where.OR).toEqual([

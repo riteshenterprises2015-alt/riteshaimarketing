@@ -452,6 +452,20 @@ router.patch('/orders/:id/status', async (req: AuthenticatedRequest, res: Respon
     },
   });
 
+  // Keep the outlet-linked deal row (created from Outlet Master) in sync with
+  // the order status. Older databases/tests without the table simply skip it.
+  try {
+    const outletDeal: any = (db as any).outletDeal;
+    if (outletDeal && typeof outletDeal.updateMany === 'function') {
+      await outletDeal.updateMany({
+        where: { orderId: existing.id, ownerId: user.id },
+        data: { status: target },
+      });
+    }
+  } catch {
+    /* order status update must not fail because the outlet deal link could not sync */
+  }
+
   res.json({
     message: `Order ${existing.orderNo} marked as ${orderStatusLabel(target)}.`,
     order: serializeOrder(updated),
