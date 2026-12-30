@@ -89,6 +89,18 @@ function parseOptionalDate(value: unknown): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+/** Date-only filter bounds: from = start of day UTC, to = end of day UTC (countDate is stored at 00:00 UTC). */
+function parseFilterDate(value: unknown, endOfDay: boolean): Date | null {
+  if (value === '' || value === null || value === undefined) return null;
+  const raw = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const d = new Date(raw + (endOfDay ? 'T23:59:59.999Z' : 'T00:00:00.000Z'));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 function parseCountDate(value: unknown): Date | null {
   if (value === '' || value === null || value === undefined) return null;
   const raw = String(value).trim();
@@ -443,7 +455,7 @@ export async function updateStockItem(
     data.difference = typeof physical === 'number' ? roundQty(physical - roundQty(n)) : null;
   }
   // Optional field corrections (company, unit1, unit2, rackNo, rate, mrp)
-  const rawFields = body.fields && typeof body.fields === 'object' ? body.fields : body;
+  const rawFields = body.fields && typeof body.fields === 'object' && !Array.isArray(body.fields) ? body.fields : body;
   let fieldTouched = false;
   const strFields: Array<[string, number]> = [
     ['company', 160],
@@ -578,7 +590,8 @@ export async function approveStockItem(
     return { ok: false, status: 409, error: 'This stock count is closed. Reopen it to approve items.' };
   }
   // Apply any inline edits sent with the approval first.
-  const inlineKeys = ['physicalStock', 'batchNo', 'expiryDate', 'remark', 'fields', 'company', 'unit1', 'unit2', 'rackNo', 'rate', 'mrp'];
+  // `fields` is the list of Product Master fields to apply on approval, not an inline item edit.
+  const inlineKeys = ['physicalStock', 'batchNo', 'expiryDate', 'remark', 'company', 'unit1', 'unit2', 'rackNo', 'rate', 'mrp'];
   const hasInline = inlineKeys.some((k) => Object.prototype.hasOwnProperty.call(body, k));
   if (hasInline) {
     const updated = await updateStockItem(ownerId, sessionId, itemId, body, { userId: approver.userId, staffId: approver.staffId || undefined });
@@ -885,8 +898,8 @@ router.post('/stock-counts/import/preview', async (req: AuthenticatedRequest, re
 // GET /api/stock-counts — sessions by date
 router.get('/stock-counts', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const from = parseOptionalDate(req.query.from);
-  const to = parseOptionalDate(req.query.to);
+  const from = parseFilterDate(req.query.from, false);
+  const to = parseFilterDate(req.query.to, true);
   const where: Record<string, any> = { ownerId: user.id };
   if (from || to) {
     where.countDate = {};
@@ -936,8 +949,8 @@ router.post('/stock-counts', async (req: AuthenticatedRequest, res: Response) =>
 // GET /api/stock-counts/history — item-level history across sessions
 router.get('/stock-counts/history', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const from = parseOptionalDate(req.query.from);
-  const to = parseOptionalDate(req.query.to);
+  const from = parseFilterDate(req.query.from, false);
+  const to = parseFilterDate(req.query.to, true);
   const q = String(req.query.q ?? '').trim().slice(0, 120);
   const itemCode = String(req.query.itemCode ?? '').trim().slice(0, 120);
   const barcode = String(req.query.barcode ?? '').trim().slice(0, 120);
